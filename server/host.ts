@@ -6,6 +6,7 @@
  * - /riff/sync?board=name  a WebSocket that keeps a browser tab and the board in step
  * - /riff/info             which boards are open here, and where
  * - /riff/tool             runs a board tool for an agent
+ * - /riff/unfurl?url=      a link card's title, summary and picture, for the page
  *
  * Boards are files in one folder (~/boards unless RIFF_BOARDS says otherwise).
  * A small note in ~/.riff/hosts tells agents where each running Riff is.
@@ -20,6 +21,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import * as Y from 'yjs'
 import { AGENT_ORIGIN, applyOps, findItems, readBoard, summarize, type BoardOp } from '../src/agent/boardTools'
 import { BoardFile } from './boardFile'
+import { allowsFraming, bareUnfurl, parseUnfurl, type Unfurl } from '../src/core/unfurl'
 
 export const boardsDir = () => resolve(process.env.RIFF_BOARDS ?? join(homedir(), 'boards'))
 export const hostsDir = () => join(process.env.RIFF_HOME ?? join(homedir(), '.riff'), 'hosts')
@@ -210,9 +212,13 @@ export class RiffHost {
     }
   }
 
-  /** Handles /riff/info and /riff/tool. Returns false when the request isn't ours. */
+  /** Handles /riff/info, /riff/tool and /riff/unfurl. Returns false when the request isn't ours. */
   handle(req: IncomingMessage, res: ServerResponse): boolean {
     const path = (req.url ?? '').split('?')[0]
+    if (path === '/riff/unfurl') {
+      this.unfurlRequest(req, res)
+      return true
+    }
     if (path !== '/riff/info' && path !== '/riff/tool') return false
     const send = (code: number, body: unknown) => void res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body))
     // For programs on this computer only. Browsers always say where a cross-site
@@ -241,6 +247,31 @@ export class RiffHost {
       void this.tool(msg.name, msg.args ?? {}).then((r) => send(200, r))
     })
     return true
+  }
+
+  private unfurls = new Map<string, { at: number; value: Promise<Unfurl> }>()
+
+  /**
+   * Link previews for the board page. Only the page this server serves may
+   * ask: it must send the x-riff header, which another site can't add
+   * without a preflight this server never answers.
+   */
+  private unfurlRequest(req: IncomingMessage, res: ServerResponse) {
+    const send = (code: number, body: unknown) => void res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
+    const site = req.headers['sec-fetch-site']
+    if (req.headers['x-riff'] !== '1' || (site && site !== 'same-origin') || !isSafeName(hostname(req.headers.host))) return send(403, { error: 'Only for the Riff page.' })
+    const raw = new URL(req.url ?? '/', 'http://x').searchParams.get('url') ?? ''
+    let url: URL
+    try {
+      url = new URL(raw)
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error()
+    } catch {
+      return send(400, { error: 'Need an http(s) url.' })
+    }
+    const key = url.href
+    const hit = this.unfurls.get(key)
+    if (!hit || Date.now() - hit.at > 10 * 60_000) this.unfurls.set(key, { at: Date.now(), value: unfurl(key) })
+    void this.unfurls.get(key)!.value.then((u) => send(200, u))
   }
 
   info(): HostInfo {
@@ -403,4 +434,36 @@ export const findRunning = async (opts: { url?: string; dir?: string } = {}): Pr
   const found = (await Promise.all(urls.map(probe))).filter((r): r is RunningRiff => !!r && (!opts.dir || r.info.dir === opts.dir))
   const active = (r: RunningRiff) => Math.max(0, ...r.info.boards.filter((b) => b.openViews).map((b) => b.lastActive || 1))
   return found.sort((a, b) => active(b) - active(a) || Number(b.info.kind === 'app') - Number(a.info.kind === 'app') || a.info.pid - b.info.pid)
+}
+
+/** Fetch a page's head and read its link card. Never throws: a page we can't read gets a bare card. */
+export const unfurl = async (url: string): Promise<Unfurl> => {
+  try {
+    const r = await fetch(url, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(6000),
+      headers: { 'user-agent': 'Mozilla/5.0 (compatible; RiffLinkPreview/1.0)', accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5' },
+    })
+    const embeddable = allowsFraming(r.headers)
+    const type = r.headers.get('content-type') ?? ''
+    if (!r.ok || !type.includes('html') || !r.body) {
+      void r.body?.cancel().catch(() => {})
+      return { ...bareUnfurl(url), embeddable }
+    }
+    // The head is all we need: stop reading after 512 KB.
+    const reader = r.body.getReader()
+    const chunks: Uint8Array[] = []
+    let n = 0
+    while (n < 512 * 1024) {
+      const { done, value } = await reader.read()
+      if (done) break
+      chunks.push(value)
+      n += value.length
+      if (Buffer.from(value).includes('</head>')) break
+    }
+    void reader.cancel().catch(() => {})
+    return { ...parseUnfurl(Buffer.concat(chunks).toString('utf8'), r.url || url, embeddable), url }
+  } catch {
+    return bareUnfurl(url)
+  }
 }

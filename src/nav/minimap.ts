@@ -159,6 +159,9 @@ export class Minimap {
           g.fillRect(x, y, w, h)
           break
         case 'doc':
+        case 'pdf':
+        case 'file':
+        case 'link':
           g.fillStyle = '#fff'
           g.fillRect(x, y, w, h)
           g.strokeStyle = '#c8c8cc'
@@ -166,7 +169,12 @@ export class Minimap {
           g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1)
           break
         case 'embed':
+        case 'media':
           g.fillStyle = '#2a2a2e'
+          g.fillRect(x, y, w, h)
+          break
+        case 'image':
+          g.fillStyle = '#9db4d6'
           g.fillRect(x, y, w, h)
           break
         case 'shape':
