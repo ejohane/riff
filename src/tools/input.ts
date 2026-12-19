@@ -125,6 +125,12 @@ export class InputManager {
 
   private down(e: PointerEvent) {
     if (this.insideEditing(e) || this.onDocCheckbox(e)) return
+    // Clicking the margin of an open page keeps you writing, like any document editor.
+    const page = this.state.page.peek()
+    if (page && this.state.editing.peek() === page && this.state.tool.peek() === 'select' && e.button === 0 && e.pointerType !== 'touch') {
+      e.preventDefault()
+      return
+    }
     if (this.state.editing.peek()) this.state.editing.value = null
     this.renderer.root.focus({ preventScroll: true })
     this.measure()
@@ -306,8 +312,20 @@ export class InputManager {
   }
 
   private wheel(e: WheelEvent) {
-    if (this.insideEditing(e)) return
+    const zoom = e.ctrlKey || e.metaKey
+    // Pinching over the open page zooms the board too (never the browser page), so you can zoom out of it.
+    if (this.insideEditing(e) && !zoom) return
     e.preventDefault()
+    // An open page scrolls like a page, wherever the pointer is.
+    const page = this.state.page.peek()
+    if (page && !zoom) {
+      const body = this.renderer.getElement(page)?.querySelector('.riff-doc-body')
+      if (body) {
+        const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
+        body.scrollBy({ top: e.deltaY * k, behavior: 'instant' as ScrollBehavior })
+        return
+      }
+    }
     this.measure()
     const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
     const dx = e.deltaX * k

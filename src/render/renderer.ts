@@ -61,6 +61,8 @@ export class Renderer {
   /** Items currently drawn as title cards. */
   private cards = new Set<string>()
   private fsShown: string | null = null
+  private pageShown: string | null = null
+  private pageFxTimer = 0
 
   constructor(
     container: HTMLElement,
@@ -119,6 +121,7 @@ export class Renderer {
         this.schedule()
       }),
     )
+    this.disposers.push(effect(() => this.showPage(state.page.value, state.pageHeight.value)))
     let prevEditing: string | null = null
     this.disposers.push(
       effect(() => {
@@ -276,6 +279,7 @@ export class Renderer {
     }
     if (v.el.parentNode !== this.world) this.world.append(v.el)
     else v.el.style.display = ''
+    v.el.classList.toggle('page-off', this.offPage(id))
     this.mounted.add(id)
     if (v instanceof DocView) v.ensureEditor()
   }
@@ -357,6 +361,39 @@ export class Renderer {
     }
     this.updateCards()
     this.updateLiveEmbeds()
+  }
+
+  /** While a document is open as a page, everything but it and what belongs to it steps back. */
+  private offPage(id: string) {
+    const p = this.state.page.peek()
+    return !!p && id !== p && !this.board.ancestors(id).some((a) => a.id === p)
+  }
+
+  /**
+   * Open a document as a page, or (null) put it back on the board. The board
+   * fades rather than disappears, so it reads as one world, not a new screen.
+   */
+  private showPage(id: string | null, height: number) {
+    const prev = this.pageShown
+    if (prev && prev !== id) {
+      const v = this.views.get(prev)
+      v?.el.classList.remove('page-doc')
+      if (v instanceof DocView) v.setPageHeight(null)
+    }
+    this.pageShown = id
+    this.root.classList.toggle('page', !!id)
+    // Transitions only around the switch, so they never slow everyday editing.
+    this.root.classList.add('page-fx')
+    clearTimeout(this.pageFxTimer)
+    this.pageFxTimer = window.setTimeout(() => this.root.classList.remove('page-fx'), 450)
+    for (const m of this.mounted) this.views.get(m)?.el.classList.toggle('page-off', this.offPage(m))
+    if (id) {
+      this.mountNow(id)
+      const v = this.views.get(id)
+      v?.el.classList.add('page-doc')
+      if (v instanceof DocView) v.setPageHeight(height)
+    }
+    this.schedule()
   }
 
   /** Is this item drawn as a title card at the current zoom? */

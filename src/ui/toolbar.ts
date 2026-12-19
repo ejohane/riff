@@ -8,7 +8,7 @@ import type { Item } from '../core/board'
 const svg = (body: string) =>
   `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
 
-const ICONS: Record<string, string> = {
+export const ICONS: Record<string, string> = {
   select: svg('<path d="M5 3l14 8-6 1.5L10 19z"/>'),
   hand: svg('<path d="M8 12V5.5a1.5 1.5 0 013 0V11m0-5.5v-1a1.5 1.5 0 013 0V11m0-4.5a1.5 1.5 0 013 0V14a6 6 0 01-6 6h-1a6 6 0 01-5-2.7L4.6 15a1.5 1.5 0 012.4-1.8L8 14.5"/>'),
   draw: svg('<path d="M4 20c3-1 4-3 6-6l7.5-7.5a2.1 2.1 0 00-3-3L7 11c-3 2-5 3-6 6"/><path d="M13 5l3 3"/>'),

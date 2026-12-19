@@ -2,6 +2,9 @@ import { effect, signal } from '@preact/signals-core'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import { Board } from './core/board'
 import { Camera, MAX_ZOOM, unitFor, type CameraState } from './core/camera'
+
+/** How big a page's text is when you open a document: 110%, so 16px body text reads at about 17.6px. */
+const PAGE_TEXT_SCALE = 1.1
 import { resolveEmbed } from './core/embeds'
 import { ARROW_LABEL_SIZES, AppState, LABEL_SIZES, TEXT_SIZES, type TextSize, type ToolId } from './core/state'
 import { alignPatches, distributePatches, type AlignKind } from './core/arrange'
@@ -21,6 +24,7 @@ import type { ShapeKind } from './core/arrows'
 import type { Tool } from './tools/types'
 import { Toolbar } from './ui/toolbar'
 import { ExpandButton, ICON_EXIT_FULLSCREEN, ICON_FULLSCREEN } from './ui/expand'
+import { PageBar } from './ui/pageBar'
 import { DocBar } from './ui/docBar'
 import { docMarkdown } from './agent/docRead'
 import { docKeysUsed, loadDocEditor } from './doc/shared'
@@ -164,10 +168,12 @@ export class App {
       this.live.watchView()
     }
     this.watchZoomForDive()
+    this.watchPage()
     this.watchFullscreen()
     this.buildBreadcrumb()
     new ExpandButton(this.container, this)
     new DocBar(this.container, this)
+    new PageBar(this.container, this)
     effect(() => {
       // Whatever you make while dived into something belongs to it.
       this.board.defaultParent = this.state.focus.value
@@ -351,14 +357,79 @@ export class App {
     this.camera.animateTo(this.diveView(it), 420)
     this.state.focus.value = id
     this.state.select([])
+    if (it.type === 'doc') this.openPage(it)
     if (it.type !== 'board' && this.state.tool.peek() === 'select') this.state.editing.value = id
   }
 
   /** Camera for being inside an item: room around documents for notes in the margin; boards fill the screen. */
   diveView(it: Item) {
+    if (it.type === 'doc') return this.pageView(it)
     const { w, h } = this.camera.viewport.peek()
     const pad = it.type === 'board' ? Math.max(56, Math.min(w, h) * 0.06) : Math.max(56, Math.min(w, h) * 0.1)
     return this.camera.fitState(itemBox(it), pad, MAX_ZOOM)
+  }
+
+  /**
+   * Camera for a document opened as a page: its text at reading size (never
+   * larger than 110%), centred, its top just under the breadcrumb. Nothing
+   * reflows: it is the same document you see on the board, only closer.
+   */
+  pageView(it: Item): CameraState {
+    const { w: vw } = this.camera.viewport.peek()
+    const s = it.s ?? 1
+    const narrow = vw < 640
+    const side = narrow ? 10 : 48
+    const k = Math.min(PAGE_TEXT_SCALE, (vw - side * 2) / (it.w / s))
+    const z = k / s
+    const top = narrow ? 58 : 68
+    return { x: (vw - it.w * z) / 2 / z - it.x, y: top / z - it.y, z }
+  }
+
+  /** Show a document as a page: the board steps back and the page reaches the bottom of the window. */
+  private openPage(it: Item) {
+    const cam = this.pageView(it)
+    const { h: vh } = this.camera.viewport.peek()
+    const k = cam.z * (it.s ?? 1)
+    this.state.pageHeight.value = Math.ceil((vh - (it.y + cam.y) * cam.z) / k)
+    this.state.page.value = it.id
+  }
+
+  /**
+   * The page follows the camera: zoom out from it and the board comes back
+   * around the document; zoom back in and it is a page again.
+   */
+  private watchPage() {
+    effect(() => {
+      const f = this.state.focus.value
+      const { z } = this.camera.state.value
+      const it = f ? this.board.get(f) : undefined
+      const page = this.state.page.peek()
+      if (!it || it.type !== 'doc') {
+        if (page) this.state.page.value = null
+        return
+      }
+      if (this.camera.isAnimating) return
+      const pz = this.pageView(it).z
+      if (page === f && z < pz * 0.85) this.state.page.value = null
+      else if (page !== f && z >= pz * 0.88) this.openPage(it)
+    })
+    // The window changed size: stay a page.
+    effect(() => {
+      void this.camera.viewport.value
+      const p = this.state.page.peek()
+      const it = p ? this.board.get(p) : undefined
+      if (!it || this.camera.isAnimating) return
+      this.camera.set(this.pageView(it))
+      this.openPage(it)
+    })
+  }
+
+  /** Back to writing in the open page (from a markup tool). */
+  writeOnPage() {
+    const p = this.state.page.peek()
+    if (!p) return
+    this.state.tool.value = 'select'
+    this.state.editing.value = p
   }
 
   /**
@@ -367,7 +438,8 @@ export class App {
    * colour, so their edges disappear either way.
    */
   private fullscreenView(it: Item) {
-    const cap = it.type === 'note' || it.type === 'doc' ? 2.5 / (it.s ?? 1) : MAX_ZOOM
+    if (it.type === 'doc') return this.pageView(it)
+    const cap = it.type === 'note' ? 2.5 / (it.s ?? 1) : MAX_ZOOM
     return this.camera.fitState(itemBox(it), 0, cap)
   }
 
@@ -491,7 +563,9 @@ export class App {
       // Leaving: the item you are in has shrunk well below the screen.
       const f = this.state.focus.peek()
       const fi = f ? this.board.get(f) : undefined
-      if (fi && fill(fi) < 0.5) {
+      // A page sits at reading size, often narrower than the window, so it leaves by zoom instead.
+      const away = fi && (fi.type === 'doc' ? z < this.pageView(fi).z * 0.6 : fill(fi) < 0.5)
+      if (fi && away) {
         this.diveStack = this.diveStack.filter((d) => d.id !== f)
         this.state.editing.value = null
         const parent = this.board.ancestors(f!).find((a) => DIVEABLE.has(a.type))
@@ -506,15 +580,21 @@ export class App {
         const hits = this.renderer.index
           .query({ x: c.x - 0.5 / z2, y: c.y - 0.5 / z2, w: 1 / z2, h: 1 / z2 })
         let best: Item | undefined
+        const f2 = this.state.focus.peek()
+        const inside = new Set(f2 ? this.board.ancestors(f2).map((a) => a.id) : [])
         for (const id of hits) {
           const it = this.board.get(id)
           if (!it || !DIVEABLE.has(it.type) || it.id === this.state.focus.peek()) continue
+          // Already inside it: the board around the open item is not somewhere to dive.
+          if (inside.has(it.id)) continue
           if (this.renderer.hiddenByCard(it.id)) continue
           const b = itemBox(it)
           if (c.x < b.x || c.y < b.y || c.x > b.x + b.w || c.y > b.y + b.h) continue
           if (!best || it.z > best.z) best = it
         }
-        if (best && fill(best) >= 0.6) this.diveInto(best.id)
+        // A document opens once it reaches its page size, even when that is narrower than the window.
+        const ready = (it: Item) => fill(it) >= 0.6 || (it.type === 'doc' && z2 >= this.pageView(it).z * 0.88)
+        if (best && ready(best)) this.diveInto(best.id)
       }, 220)
     })
   }
@@ -875,6 +955,14 @@ export class App {
         if (this.state.fullscreen.peek()) {
           this.state.editing.value = null
           this.exitFullscreen()
+        } else if (this.state.page.peek() && this.state.tool.peek() !== 'select') {
+          // Done marking up: back to writing, caret and all.
+          this.writeOnPage()
+          return
+        } else if (this.state.page.peek()) {
+          // An open page closes in one step, like closing a document.
+          this.state.editing.value = null
+          this.exitFocus()
         } else if (this.state.editing.peek()) this.state.editing.value = null
         else if (this.state.tool.peek() !== 'select') this.state.tool.value = 'select'
         else if (this.state.selection.peek().size) this.state.select([])

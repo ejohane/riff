@@ -17,6 +17,8 @@ export class DocView implements ItemView {
   private creating = false
   private destroyed = false
   private wantEdit = false
+  /** Height while open as a page, so the page reaches the bottom of the window. */
+  private pageH: number | null = null
 
   constructor(
     item: DocItem,
@@ -52,6 +54,19 @@ export class DocView implements ItemView {
   update(item: Item) {
     applyFrame(this.el, item, this.prev)
     this.prev = item as DocItem
+    if (this.pageH !== null) this.applyPageHeight()
+  }
+
+  /** Open as a page (a height in CSS pixels), or back on the board (null). */
+  setPageHeight(h: number | null) {
+    this.pageH = h
+    this.applyPageHeight()
+  }
+
+  private applyPageHeight() {
+    if (!this.prev) return
+    const own = this.prev.h / (this.prev.s ?? 1)
+    this.el.style.height = Math.max(own, this.pageH ?? 0) + 'px'
   }
 
   setEditing(on: boolean) {
