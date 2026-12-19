@@ -13,6 +13,25 @@ export const createDocEditor = (host: HTMLElement, fragment: Y.XmlFragment) => {
     extensions: docExtensions(fragment),
     editorProps: {
       attributes: { spellcheck: 'true' },
+      // Keep the caret in view by scrolling the document itself, never the
+      // board around it (the board only moves with the camera).
+      handleScrollToSelection: (view) => {
+        const body = host
+        const { head } = view.state.selection
+        let r: { top: number; bottom: number }
+        try {
+          r = view.coordsAtPos(head)
+        } catch {
+          return true
+        }
+        const b = body.getBoundingClientRect()
+        // Screen pixels to the document's own pixels (it may be zoomed).
+        const k = body.offsetHeight ? b.height / body.offsetHeight : 1
+        const margin = 24 * k
+        if (r.bottom > b.bottom - margin) body.scrollTop += (r.bottom - b.bottom + margin) / k
+        else if (r.top < b.top + margin) body.scrollTop -= (b.top + margin - r.top) / k
+        return true
+      },
       // Cmd/Ctrl-click opens a link (a plain click puts the caret in it).
       handleClick: (view, pos, event) => {
         if (!(event.metaKey || event.ctrlKey)) return false

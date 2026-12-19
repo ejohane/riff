@@ -67,6 +67,11 @@ export class Renderer {
     readonly state: AppState,
   ) {
     this.root = document.createElement('div')
+    // The board moves only with the camera: never let focusing or typing in an item scroll it.
+    this.root.addEventListener('scroll', () => {
+      this.root.scrollTop = 0
+      this.root.scrollLeft = 0
+    })
     this.root.className = 'riff-viewport'
     this.root.tabIndex = 0
     this.world = document.createElement('div')

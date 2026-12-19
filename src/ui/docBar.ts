@@ -265,6 +265,9 @@ export class DocBar {
       let b = off
       while (a > 0 && /\S/.test(text[a - 1])) a--
       while (b < text.length && /\S/.test(text[b])) b++
+      // Not the punctuation around it.
+      while (b > a && /[.,;:!?)"'\]]/.test(text[b - 1])) b--
+      while (a < b && /[("'[]/.test(text[a])) a++
       if (b > a) ed.commands.setTextSelection({ from: from - (off - a), to: from + (b - off) })
     }
     if (ed.isActive('link')) ed.commands.extendMarkRange('link')
