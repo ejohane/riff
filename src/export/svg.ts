@@ -8,6 +8,7 @@ import { frameCenter } from '../core/rotation'
 import { inkPath } from '../render/ink'
 import { arrowSvg } from '../render/items/arrow'
 import { docPlainText } from '../agent/docRead'
+import { NOTE_FONT, NOTE_LINE, NOTE_MIN_SCALE, NOTE_PAD } from '../render/items/fitText'
 
 const FONT = `ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`
 const BG = '#f7f7f5'
@@ -53,6 +54,25 @@ export const wrapLines = (text: string, size: number, max: number, weight = 400)
     out.push(line)
   }
   return out
+}
+
+/** Note text shrinks to fit its note, as on the board (see render/items/fitText). */
+export const noteFontSize = (text: string, w: number, h: number, full: number) => {
+  const fits = (size: number) => {
+    const lines = wrapLines(text, size, w)
+    if (lines.length * size * NOTE_LINE > h + 1) return false
+    return text.split(/\s+/).every((word) => measure(word, size) <= w + 1)
+  }
+  if (!text.trim() || fits(full)) return full
+  let lo = full * NOTE_MIN_SCALE
+  let hi = full
+  if (!fits(lo)) return lo
+  for (let i = 0; i < 9; i++) {
+    const mid = (lo + hi) / 2
+    if (fits(mid)) lo = mid
+    else hi = mid
+  }
+  return lo
 }
 
 /** A block of text as an SVG <text>, aligned in a box. */
@@ -118,12 +138,16 @@ export const itemSvg = (board: Board, it: Item): string => {
     }
     case 'text':
       return `<g${r}>${textBlock(it.text, it, { size: it.fontSize, color: it.color, align: it.align ?? 'start', valign: 'top', wrap: !!it.wrap, weight: 500 })}</g>`
-    case 'note':
+    case 'note': {
+      const s = it.s ?? 1
+      const pad = NOTE_PAD * s
+      const box = { x: it.x + pad, y: it.y + pad, w: it.w - pad * 2, h: it.h - pad * 2 }
       return (
-        `<g${r}><rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" rx="4" fill="${it.color}"/>` +
-        textBlock(it.text, { x: it.x + 16, y: it.y + 16, w: it.w - 32, h: it.h - 32 }, { size: 18, color: INK, align: 'start', valign: 'top', wrap: true }) +
+        `<g${r}><rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" rx="${4 * s}" fill="${it.color}"/>` +
+        textBlock(it.text, box, { size: noteFontSize(it.text, box.w, box.h, NOTE_FONT * s), color: INK, align: 'start', valign: 'top', wrap: true }) +
         `</g>`
       )
+    }
     case 'doc':
       return (
         `<g${r}><rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" rx="10" fill="#fff" stroke="#e4e4e0"/>` +
