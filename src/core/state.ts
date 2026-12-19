@@ -3,7 +3,7 @@ import { signal } from '@preact/signals-core'
 import type { ShapeKind } from './arrows'
 import type { FillStyle } from './board'
 
-export type ToolId = 'select' | 'draw' | 'highlight' | 'eraser' | 'hand' | 'shape' | 'arrow' | 'line' | 'text' | 'note'
+export type ToolId = 'select' | 'draw' | 'highlight' | 'eraser' | 'hand' | 'shape' | 'arrow' | 'line' | 'text' | 'note' | 'comment'
 
 export type TextSize = 'S' | 'M' | 'L' | 'XL'
 export const STROKE_SIZES = { S: 1.5, M: 2.5, L: 4, XL: 7 } as const

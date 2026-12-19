@@ -34,6 +34,8 @@ import { LibraryScreen } from './ui/library'
 import { RIFF_ICON_SMALL } from './ui/brand'
 import { Ingest } from './ingest/ingest'
 import { Navigator } from './nav/navigator'
+import { CommentLayer } from './comments/ui'
+import { CommentTool } from './comments/tool'
 
 export interface AppOptions {
   boardName: string
@@ -62,6 +64,8 @@ export class App {
   ingest!: Ingest
   /** Search, minimap, links and bookmarks. */
   nav!: Navigator
+  /** Comments you and the agent talk in, pinned on the board. */
+  comments!: CommentLayer
   /** ms from navigation start until the board was on screen and taking input. */
   openMs = 0
   library?: LibraryScreen
@@ -119,6 +123,7 @@ export class App {
       line: new ArrowTool(ctx, 'line'),
       text: new TextTool(ctx),
       note: new NoteTool(ctx),
+      comment: new CommentTool(ctx, () => this.comments),
     }
     this.input = new InputManager(this.renderer, this.camera, this.state, () => this.tools[this.state.tool.value])
 
@@ -181,6 +186,7 @@ export class App {
     this.menu = new ContextMenu(this.container, this)
     this.sheet = new ShortcutSheet(this.container)
     this.nav = new Navigator(this, this.container)
+    this.comments = new CommentLayer(this, this.container)
     this.renderer.root.addEventListener('contextmenu', (e) => {
       e.preventDefault()
       this.openContextMenu(e.clientX, e.clientY)
@@ -941,12 +947,16 @@ export class App {
       const a = document.activeElement as HTMLElement | null
       return !!a && (a.isContentEditable || a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')
     }
-    const toolKeys: Record<string, ToolId> = { v: 'select', d: 'draw', p: 'draw', e: 'eraser', h: 'hand', a: 'arrow', l: 'line', t: 'text', n: 'note' }
+    const toolKeys: Record<string, ToolId> = { v: 'select', d: 'draw', p: 'draw', e: 'eraser', h: 'hand', a: 'arrow', l: 'line', t: 'text', n: 'note', c: 'comment' }
     const shapeKeys: Record<string, ShapeKind> = { r: 'rect', o: 'ellipse', g: 'diamond' }
     window.addEventListener('keydown', (e) => {
       // A document's own menu (the / menu) used this key.
       if (docKeysUsed.has(e)) return
       if (e.key === 'Escape') {
+        if (this.comments?.isOpen) {
+          this.comments.close()
+          return
+        }
         if (this.menu.isOpen || this.sheet.isOpen) {
           this.menu.close()
           this.sheet.close()
@@ -1074,6 +1084,9 @@ export class App {
       } else if (!mod && !e.altKey && shapeKeys[k]) {
         this.state.shapeKind.value = shapeKeys[k]
         this.state.tool.value = 'shape'
+      } else if (!mod && !e.altKey && e.shiftKey && k === 'c' && this.state.selection.peek().size) {
+        e.preventDefault()
+        this.comments.commentOnSelection()
       } else if (!mod && !e.altKey && toolKeys[k]) {
         this.state.tool.value = toolKeys[k]
       }

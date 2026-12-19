@@ -8,6 +8,7 @@
  * - /riff/tool             runs a board tool for an agent
  * - /riff/library          lists, creates, renames and deletes boards (for Riff's own pages)
  * - /riff/unfurl?url=      a link card's title, summary and picture, for the page
+ * - /riff/agents           which agent answers comments (for Riff's own pages)
  *
  * Boards are files in one folder (~/boards unless RIFF_BOARDS says otherwise).
  * A small note in ~/.riff/hosts tells agents where each running Riff is.
@@ -24,6 +25,9 @@ import { AGENT_ORIGIN, applyOps, findItems, readBoard, summarize, type BoardOp }
 import { BoardFile } from './boardFile'
 import { LibraryError, boardPath, createBoardFile, listSaved, renameBoardFile, restoreBoardFile, trashBoardFile } from './library'
 import { allowsFraming, bareUnfurl, parseUnfurl, type Unfurl } from '../src/core/unfurl'
+import { CommentRunner } from './comments'
+import { agentList, chooseAgent } from './agents'
+import { commentContext } from '../src/comments/prompt'
 
 export const boardsDir = () => resolve(process.env.RIFF_BOARDS ?? join(homedir(), 'boards'))
 export const hostsDir = () => join(process.env.RIFF_HOME ?? join(homedir(), '.riff'), 'hosts')
@@ -64,6 +68,8 @@ class Room {
   readonly file: BoardFile
   readonly views = new Map<WebSocket, ViewState | null>()
   lastView: ViewState | null = null
+  /** Answers comments on this board with the chosen agent. */
+  comments?: CommentRunner
   private pending = new Map<string, { ws: WebSocket; resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>()
   private seq = 0
 
@@ -209,6 +215,7 @@ export class RiffHost {
     process.off('exit', this.onExit)
     if (this.note) rmSync(this.note, { force: true })
     for (const r of this.rooms.values()) {
+      r.comments?.close()
       r.file.close()
       for (const ws of r.views.keys()) ws.terminate()
     }
@@ -218,6 +225,7 @@ export class RiffHost {
   handle(req: IncomingMessage, res: ServerResponse): boolean {
     const path = (req.url ?? '').split('?')[0]
     if (path === '/riff/library' || path === '/riff/library/board') return this.library(req, res, path), true
+    if (path === '/riff/agents') return this.agents(req, res), true
     if (path === '/riff/unfurl') {
       this.unfurlRequest(req, res)
       return true
@@ -298,6 +306,13 @@ export class RiffHost {
       // Encoded, so a name can never reach outside the boards folder.
       r = new Room(name, boardPath(this.dir, name), this.log)
       this.rooms.set(name, r)
+      const room = r
+      room.comments = new CommentRunner(room.board, {
+        boardName: () => room.name,
+        url: () => this.url,
+        snapshot: (region) => room.ask({ t: 'snapshot', region, maxSize: 1200 }, this.boardUrl(room.name), 10_000).then((x) => x.png as string),
+        log: this.log,
+      })
     }
     return r
   }
@@ -379,11 +394,34 @@ export class RiffHost {
     })
   }
 
+  /** Which agent answers comments. Like the library, only for pages this server served. */
+  private agents(req: IncomingMessage, res: ServerResponse) {
+    const send = (code: number, body: unknown) => void res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
+    const { origin, host } = req.headers
+    const site = req.headers['sec-fetch-site']
+    const ok = isSafeName(hostname(host)) && (!origin || origin === `http://${host}` || origin === `https://${host}`) && (!site || site === 'same-origin' || site === 'none')
+    if (!ok || this.closed) return send(403, { error: 'Only for Riff itself.' })
+    if (req.method === 'GET') return send(200, agentList())
+    if (req.method !== 'POST' || !req.headers['content-type']?.startsWith('application/json')) return send(405, { error: 'POST JSON.' })
+    const chunks: Buffer[] = []
+    req.on('data', (c) => chunks.push(c))
+    req.on('end', () => {
+      try {
+        const a = chooseAgent(JSON.parse(Buffer.concat(chunks).toString('utf8')).agent)
+        this.log(`comments are answered by ${a.name}`)
+        send(200, agentList())
+      } catch (e) {
+        send(400, { error: (e as Error).message })
+      }
+    })
+  }
+
   /** Save and let go of an open board, so its file can move. Returns the tabs that were showing it. */
   private closeRoom(name: string): WebSocket[] {
     const r = this.rooms.get(name)
     if (!r) return []
     this.rooms.delete(name)
+    r.comments?.close()
     r.file.close()
     return [...r.views.keys()]
   }
@@ -451,6 +489,34 @@ export class RiffHost {
       case 'show':
         await room.ask({ ...input, t: 'show' }, url)
         return out({ ok: true })
+      case 'list_comments': {
+        const store = room.comments!.store
+        const all = store.all().filter((t) => (input.include === 'all' ? true : input.include === 'waiting' ? t.status === 'waiting' : !t.resolved))
+        return out({
+          count: all.length,
+          comments: all.map((t) => ({
+            id: t.id,
+            status: t.status,
+            resolved: !!t.resolved,
+            ...(t.error ? { error: t.error } : {}),
+            messages: t.messages.map((m) => ({ who: m.who, text: m.text, at: new Date(m.at).toISOString(), ...(m.by ? { by: m.by } : {}) })),
+            ...(() => {
+              const c = commentContext(store, t, room.name)
+              return { where: c.where, path: c.path, inside: c.inside, area: c.area, pinnedOn: c.pinnedOn, ...(input.items === false ? {} : { target: c.target, nearby: c.nearby, outline: c.outline }) }
+            })(),
+          })),
+        })
+      }
+      case 'reply_comment': {
+        const store = room.comments!.store
+        const t = store.get(String(input.id ?? ''))
+        if (!t) throw new Error(`No comment with id "${input.id}". Call list_comments for the ids.`)
+        const text = String(input.text ?? '').trim()
+        if (!text) throw new Error('The reply is empty.')
+        store.add(t.id, 'agent', text, { by: typeof input.by === 'string' && input.by.trim() ? input.by.trim().slice(0, 40) : 'Agent' })
+        if (input.resolve) store.set(t.id, { resolved: true })
+        return out({ ok: true, comment: t.id })
+      }
       case 'snapshot': {
         const r = await room.ask({ ...input, t: 'snapshot' }, url)
         return { content: [{ type: 'image', data: r.png, mimeType: 'image/png' }, { type: 'text', text: JSON.stringify({ board: room.name, ...r.info }) }] }

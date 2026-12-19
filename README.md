@@ -58,6 +58,30 @@ Useful URLs:
 | Undo / redo | Cmd+Z, Shift+Cmd+Z | | |
 | Library: all your boards | The board button (top left) or Cmd+O. Newest first, each with a picture of what is on it. Type to search names and everything written on the boards; arrows and Enter open one (Cmd+O, Enter goes back to the board you were on). New board, Rename (F2 or the card's menu) and Delete (with Undo; files go to `~/boards/.trash`). Esc goes back to your board | | Tap the board button |
 | Embed | Paste a link, or the embed button. YouTube and Figma links are recognised | | |
+| Comment and ask your agent | C (or the speech bubble), then click an item, drag around an area, or click a spot, and type. Enter sends; your agent answers in the same thread, and you carry on there. Shift+C comments on the selection. The bubble in the top bar lists every comment, at any depth | | Tap |
+
+## Comments your agent answers
+
+Comment on anything, at any depth, and talk it through with your agent in the comment. Riff's local server (`npm run dev` or `npm start`) starts the agent's own command line in the background, signed in as you already are, and puts its answer in the thread. Riff never handles your sign-in.
+
+| Agent | What Riff runs | Can change the board |
+| --- | --- | --- |
+| Claude Code | `claude -p` (headless), with only the Riff tools allowed. Follow-ups resume the same session | Yes |
+| GitHub Copilot | `copilot -p … -s`, the picture as an attachment, the Riff tools added | Yes (untested so far) |
+| pi | `pi --print`, one named session per comment | No |
+| Any command | `RIFF_AGENT_COMMAND`: the prompt on stdin, the reply on stdout, the picture's path in `RIFF_COMMENT_IMAGE` | No |
+| An agent you have open | Nothing: comments wait until an agent with riff-mcp answers them (`list_comments`, `reply_comment`) | Yes |
+
+Pick one under any comment ("Answered by"); Riff remembers it in `~/.riff/agent.json`. Otherwise it uses `RIFF_AGENT`, else the first one installed.
+
+What a comment sends is never the whole board:
+
+1. **The target, in full**: the item, or everything in the area you dragged around, with document text, and a picture of that area.
+2. **Its neighbourhood, as data**: items within about one target-width, and anything joined to it by an arrow or a link.
+3. **An outline** of the board it sits in (kind and title only) and the path of nested boards above it. The board you are in is the outer edge.
+4. **Everything else on demand**, through the Riff tools.
+
+Each part has a cap (`CONTEXT_LIMITS` in `src/comments/prompt.ts`). Follow-ups to an agent that keeps the conversation send only the new message, a new picture and what changed. Each comment's last prompt and picture are in `~/.riff/comments/<board>/<id>/`.
 
 ## Work on a board with any agent
 
@@ -96,6 +120,8 @@ The pill in the top right of the board says **Live** while the tab is connected 
 | `get_view` | What you are looking at: visible region, zoom, the item you dived into, your selection |
 | `show` | Glides your view to items or dives into one |
 | `snapshot` | A PNG of what you see, of some items, or of a region |
+| `list_comments` | Comments on the board: the conversation, whether it waits for an answer, what it is pinned on and the items around it |
+| `reply_comment` | Answer in a comment thread |
 
 `server/host.ts` is the part of a running Riff that shares boards, and `server/boardFile.ts` the saving and merging. `src/agent/boardTools.ts` holds the tools as plain functions over the board, with no browser needed, so a model built into Riff later can call the same ones. `node scripts/agent-studio.mjs` records an agent session for proof.
 
