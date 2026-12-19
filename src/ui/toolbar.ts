@@ -58,6 +58,7 @@ const ICONS: Record<string, string> = {
   alignM: svg('<path d="M3 12h18"/><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="8" width="4" height="8" rx="1"/>'),
   alignB: svg('<path d="M3 20h18"/><rect x="6" y="5" width="4" height="12" rx="1"/><rect x="14" y="10" width="4" height="7" rx="1"/>'),
   distX: svg('<path d="M4 4v16M20 4v16"/><rect x="9.5" y="7" width="5" height="10" rx="1"/>'),
+  comment: svg('<path d="M4 5.5A2.5 2.5 0 016.5 3h11A2.5 2.5 0 0120 5.5v8a2.5 2.5 0 01-2.5 2.5H10l-4.5 4v-4A1.5 1.5 0 014 14.5z"/><path d="M8.5 8.5h7M8.5 11.5h4.5"/>'),
   distY: svg('<path d="M4 4h16M4 20h16"/><rect x="7" y="9.5" width="10" height="5" rx="1"/>'),
 }
 for (const k of SHAPE_KINDS) ICONS[k.kind] = svg(`<path transform="translate(3 5)" d="${shapePath(k.kind, 18, 14, 0)}"/>`)
@@ -80,6 +81,7 @@ const TOOLS: { id: ToolId; label: string; key: string }[] = [
   { id: 'line', label: 'Line', key: 'L' },
   { id: 'text', label: 'Text', key: 'T' },
   { id: 'note', label: 'Sticky note', key: 'N' },
+  { id: 'comment', label: 'Comment: click an item or drag around an area, and ask your agent', key: 'C' },
 ]
 
 const button = (icon: string, title: string, onClick: () => void, testId?: string) => {

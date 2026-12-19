@@ -82,7 +82,8 @@ const mcp = new McpServer(
       'If no browser tab shows the board (openViews is 0), call open_board and give the person the link. ' +
       'Use get_view to see what they are looking at and what they selected, read_board to read items, apply_ops to change the board ' +
       '(batch related changes into one call), show to move their view, and snapshot to look at the board as an image. ' +
-      'Only change the board when the person asks.',
+      'Only change the board when the person asks. ' +
+      'The person can also leave comments on the board: list_comments shows them, reply_comment answers one.',
   },
 )
 
@@ -201,6 +202,39 @@ mcp.registerTool(
     },
   },
   (input) => forward('snapshot', input),
+)
+
+mcp.registerTool(
+  'list_comments',
+  {
+    title: 'Read comments',
+    description:
+      'Comments the person left on the board. Each has its conversation (person and agent messages), its status ' +
+      '(waiting = the person asked and nobody has answered yet), what it is pinned on, the area it is about and the items in that area. ' +
+      'Answer a waiting comment with reply_comment. Use snapshot with the area as `region` (top-level coordinates, when `inside` is null) to see it.',
+    inputSchema: {
+      board: boardArg,
+      include: z.enum(['open', 'waiting', 'all']).optional().describe('open (default): not resolved. waiting: only ones waiting for an answer. all: resolved ones too.'),
+      items: z.boolean().optional().describe('Include the items in each comment\'s area (default true).'),
+    },
+  },
+  (input) => forward('list_comments', input),
+)
+
+mcp.registerTool(
+  'reply_comment',
+  {
+    title: 'Answer a comment',
+    description: 'Reply in a comment thread on the board. The reply shows up in the thread right away, next to what the person pointed at. Keep it short, like a comment.',
+    inputSchema: {
+      board: boardArg,
+      id: z.string().describe('The comment id from list_comments.'),
+      text: z.string().min(1).describe('Your reply. Plain text; **bold**, `code` and - bullets are fine.'),
+      by: z.string().optional().describe('Your name as shown on the reply, e.g. "Claude Code" or "Copilot".'),
+      resolve: z.boolean().optional().describe('Also mark the comment resolved.'),
+    },
+  },
+  (input) => forward('reply_comment', input),
 )
 
 // When the agent goes away, so does this process.

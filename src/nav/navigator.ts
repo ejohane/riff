@@ -2,7 +2,7 @@ import './nav.css'
 import type { App } from '../app'
 import { MAX_ZOOM, MIN_ZOOM, type CameraState } from '../core/camera'
 import { DIVEABLE, itemBox, type Item } from '../core/board'
-import { clamp } from '../core/geom'
+import { clamp, type Box } from '../core/geom'
 import { BOOKMARK_LINK, Bookmarks, type Bookmark } from './bookmarks'
 import { easeInOut, flight, flightMs, type View } from './flight'
 import { itemTitle } from './search'
@@ -188,6 +188,16 @@ export class Navigator {
     }
     this.links.pulse(id, this.lastFlightMs)
     return true
+  }
+
+  /** Go to a part of the board (a comment's area), inside the item it belongs to. */
+  goToArea(box: Box, focus: string | null) {
+    const ctx = focus ? (this.app.board.get(focus) ?? null) : null
+    this.record()
+    this.app.setFocus(ctx?.id ?? null)
+    this.app.state.select([])
+    const fake = { ...box, id: '', type: 'shape', z: 0, s: ctx?.s } as unknown as Item
+    return this.flyTo(this.landing(fake, ctx))
   }
 
   goToBookmark(id: string, opts: { record?: boolean } = {}) {
