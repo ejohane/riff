@@ -40,7 +40,12 @@ export class ContextMenu {
     const any = () => n > 0
     const grouped = sel.some((i) => i.groupId)
     const allLocked = n > 0 && sel.every((i) => i.locked)
+    const open = n === 1 && a.expandTarget() === sel[0].id && !sel[0].locked
     return [
+      [
+        { id: 'open', label: 'Open', keys: 'Enter', show: () => open, run: () => a.diveInto(sel[0].id) },
+        { id: 'fullscreen', label: a.state.fullscreen.peek() ? 'Exit full screen' : 'Full screen', keys: 'F', show: () => open || (!n && !!a.state.focus.peek()), run: () => a.toggleFullscreen() },
+      ],
       [
         { id: 'cut', label: 'Cut', keys: `${MOD}X`, show: any, run: () => (a.copy(), a.deleteSelection()) },
         { id: 'copy', label: 'Copy', keys: `${MOD}C`, show: any, run: () => a.copy() },
@@ -176,6 +181,8 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['Zoom to 100%', `${MOD}0`],
       ['Zoom to fit', `${SHIFT}1`],
       ['Zoom to selection', `${SHIFT}2`],
+      ['Open note, doc or board', 'Enter / double-click'],
+      ['Full screen (Esc to leave)', 'F'],
       ['Grid', `${MOD}'`],
       ['Export PNG', `${SHIFT}${MOD}E`],
       ['Copy as PNG', `${SHIFT}${MOD}C`],

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { addItem, camera, clearBoard, drag, freshBoard, items, nextFrames } from './helpers'
+import { addItem, camera, clearBoard, drag, freshBoard, isColor, items, nextFrames, pixel } from './helpers'
 
 const start = async (page: Page) => {
   await freshBoard(page)
@@ -189,5 +189,140 @@ test.describe('semantic zoom and boards inside boards', () => {
     const copies = all.length - before
     const original = await page.evaluate((id) => (window as any).__riff.app.board.withDescendants([id]).length, launch)
     expect(copies).toBe(original)
+  })
+})
+
+test.describe('expand and full screen', () => {
+  test('double-clicking a note glides into it and starts typing', async ({ page }) => {
+    await start(page)
+    const n = await addItem(page, { type: 'note', x: 300, y: 200, w: 200, h: 200, text: 'Idea', color: '#fde68a' })
+    await nextFrames(page)
+    await page.mouse.dblclick(400, 300)
+    await settle(page)
+    expect(await focus(page)).toBe(n)
+    await expect(page.locator('.riff-note.editing')).toHaveCount(1)
+    await expect(page.locator('[data-testid=crumbs]')).toContainText('Idea')
+  })
+
+  test('selecting a note shows an expand button; Open glides in', async ({ page }) => {
+    await start(page)
+    const n = await addItem(page, { type: 'note', x: 300, y: 200, w: 200, h: 200, text: 'Idea', color: '#fde68a' })
+    await addItem(page, { type: 'shape', kind: 'rect', x: 700, y: 200, w: 100, h: 80, color: '#1d1d1f' })
+    await nextFrames(page)
+    await expect(page.locator('[data-testid=expand]')).toBeHidden()
+    await page.mouse.click(400, 300)
+    const btn = page.locator('[data-testid=expand]')
+    await expect(btn).toBeVisible()
+    // Beside the note's top-right corner, not on top of it.
+    const bb = (await btn.boundingBox())!
+    expect(bb.x).toBeGreaterThan(500)
+    expect(bb.y).toBeLessThan(260)
+    // Shapes don't get one.
+    await page.mouse.click(750, 240)
+    await expect(btn).toBeHidden()
+    await page.mouse.click(400, 300)
+    await page.locator('[data-testid=expand-open]').click()
+    await settle(page)
+    expect(await focus(page)).toBe(n)
+    await expect(btn).toBeHidden()
+    const vp = page.viewportSize()!
+    const b = await screenBox(page, n)
+    expect(Math.max(b.w / vp.width, b.h / vp.height)).toBeGreaterThan(0.7)
+  })
+
+  test('full screen: the note is the whole window, the rest of the board is gone, Escape brings it back', async ({ page }) => {
+    await start(page)
+    const n = await addItem(page, { type: 'note', x: 300, y: 200, w: 200, h: 200, text: 'Idea', color: '#fde68a' })
+    await addItem(page, { type: 'note', x: 540, y: 200, w: 200, h: 200, text: 'Other', color: '#bfdbfe' })
+    await addItem(page, { type: 'shape', kind: 'rect', x: 300, y: 440, w: 100, h: 80, color: '#e5484d' })
+    await nextFrames(page)
+    const before = await camera(page)
+    await page.mouse.click(400, 300)
+    await page.locator('[data-testid=expand-fullscreen]').click()
+    await settle(page)
+    expect(await focus(page)).toBe(n)
+    expect(await page.evaluate(() => (window as any).__riff.app.state.fullscreen.peek())).toBe(true)
+    // Nothing else is drawn, and every corner of the window is the note's colour.
+    await expect(page.locator('.riff-item:visible')).toHaveCount(1)
+    await expect(page.locator('.riff-item.fs')).toHaveCount(1)
+    const vp = page.viewportSize()!
+    for (const [x, y] of [[4, 4], [vp.width - 4, vp.height / 2], [vp.width / 2, vp.height - 4], [4, vp.height - 4]])
+      expect(isColor(await pixel(page, x, y), '#fde68a', 12), `pixel ${x},${y}`).toBe(true)
+    // The note itself is big: comfortably readable text.
+    const lineH = await page.locator('.riff-note.fs .riff-note-text').evaluate((el) => el.getBoundingClientRect().height)
+    expect(lineH).toBeGreaterThan(40)
+    await page.keyboard.press('Escape')
+    expect(await page.evaluate(() => (window as any).__riff.app.state.fullscreen.peek())).toBe(false)
+    await settle(page)
+    expect(await focus(page)).toBeNull()
+    expect((await camera(page)).z).toBeCloseTo(before.z, 3)
+    await expect(page.locator('.riff-item:visible')).toHaveCount(3)
+  })
+
+  test('F toggles full screen for a board; the breadcrumb button leaves it; zooming out leaves it', async ({ page }) => {
+    await start(page)
+    const f = await addItem(page, { type: 'frame', x: 200, y: 150, w: 480, h: 300, text: 'Plan', color: '#0b7cff' })
+    await addItem(page, { type: 'shape', kind: 'rect', x: 250, y: 250, w: 80, h: 60, color: '#1d1d1f', parentId: f })
+    await addItem(page, { type: 'shape', kind: 'rect', x: 800, y: 250, w: 80, h: 60, color: '#e5484d' })
+    await nextFrames(page)
+    await page.mouse.click(440, 170)
+    await page.keyboard.press('f')
+    await settle(page)
+    expect(await focus(page)).toBe(f)
+    await expect(page.locator('.riff-item:visible')).toHaveCount(2) // the board and its box
+    // Edge to edge: the board fills the window in at least one direction, with no gap.
+    const vp = page.viewportSize()!
+    const b = await screenBox(page, f)
+    expect(Math.max(b.w / vp.width, b.h / vp.height)).toBeGreaterThan(0.99)
+    await expect(page.locator('.riff-topbar')).toBeHidden()
+    await expect(page.locator('[data-testid=fs-toggle]')).toBeVisible()
+    await page.locator('[data-testid=fs-toggle]').click()
+    await settle(page)
+    expect(await page.evaluate(() => (window as any).__riff.app.state.fullscreen.peek())).toBe(false)
+    expect(await focus(page)).toBeNull()
+    await expect(page.locator('.riff-item:visible')).toHaveCount(3)
+    // Already inside: F goes full screen in place, F again comes back inside.
+    await page.evaluate((id) => (window as any).__riff.app.diveInto(id), f)
+    await settle(page)
+    await page.keyboard.press('f')
+    await settle(page)
+    expect(await page.evaluate(() => (window as any).__riff.app.state.fullscreen.peek())).toBe(true)
+    await page.keyboard.press('f')
+    await settle(page)
+    expect(await page.evaluate(() => (window as any).__riff.app.state.fullscreen.peek())).toBe(false)
+    expect(await focus(page)).toBe(f)
+    // Full screen again, then zoom far out with the wheel: back on the board.
+    await page.keyboard.press('f')
+    await settle(page)
+    await page.mouse.move(vp.width / 2, vp.height / 2)
+    await page.keyboard.down('Control')
+    for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 30)
+    await page.keyboard.up('Control')
+    await nextFrames(page, 2)
+    expect(await page.evaluate(() => (window as any).__riff.app.state.fullscreen.peek())).toBe(false)
+    expect(await focus(page)).toBeNull()
+  })
+
+  test('right-click a note: Open and Full screen are in the menu', async ({ page }) => {
+    await start(page)
+    const n = await addItem(page, { type: 'note', x: 300, y: 200, w: 200, h: 200, text: 'Idea', color: '#fde68a' })
+    await nextFrames(page)
+    await page.mouse.click(400, 300, { button: 'right' })
+    await expect(page.locator('[data-testid=menu-open]')).toBeVisible()
+    await page.locator('[data-testid=menu-fullscreen]').click()
+    await settle(page)
+    expect(await focus(page)).toBe(n)
+    expect(await page.evaluate(() => (window as any).__riff.app.state.fullscreen.peek())).toBe(true)
+  })
+
+  test('Enter on a selected note opens it', async ({ page }) => {
+    await start(page)
+    const n = await addItem(page, { type: 'note', x: 300, y: 200, w: 200, h: 200, text: 'Idea', color: '#fde68a' })
+    await nextFrames(page)
+    await page.mouse.click(400, 300)
+    await page.keyboard.press('Enter')
+    await settle(page)
+    expect(await focus(page)).toBe(n)
+    await expect(page.locator('.riff-note.editing')).toHaveCount(1)
   })
 })

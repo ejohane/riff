@@ -132,7 +132,7 @@ export interface FrameItem extends ItemBase {
 export type Item = InkItem | ShapeItem | ArrowItem | TextItem | NoteItem | EmbedItem | DocItem | FrameItem
 
 /** Items you can dive into. */
-export const DIVEABLE = new Set<ItemType>(['doc', 'embed', 'frame'])
+export const DIVEABLE = new Set<ItemType>(['note', 'doc', 'embed', 'frame'])
 
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never
 export type NewItem = DistributiveOmit<Item, 'id' | 'z'> & { id?: string; z?: number }

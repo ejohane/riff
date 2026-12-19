@@ -175,11 +175,15 @@ test.describe('embeds', () => {
     await expect(frame.locator('#count')).toHaveText('0')
     await page.mouse.dblclick(btn.x + 10, btn.y + 10)
     await expect(page.locator('.riff-embed.editing')).toHaveCount(1)
+    // Double-click glides into the embed, so the button moves; find it again once settled.
+    await page.waitForTimeout(600)
     const n = Number(await frame.locator('#count').textContent())
-    await page.mouse.click(btn.x + 10, btn.y + 10)
+    const btn2 = (await frame.locator('#b').boundingBox())!
+    await page.mouse.click(btn2.x + 10, btn2.y + 10)
     await expect(frame.locator('#count')).toHaveText(String(n + 1))
     // Keys typed inside another site go to that site, so a click outside it is the way back.
-    await page.mouse.click(1200, 700)
+    const vp = page.viewportSize()!
+    await page.mouse.click(vp.width - 12, vp.height / 2)
     await expect(page.locator('.riff-embed.editing')).toHaveCount(0)
   })
 
