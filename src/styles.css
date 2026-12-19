@@ -1,0 +1,97 @@
+:root {
+  --bg: #f7f7f5;
+  --dot: #d9d9d4;
+  --ink: #1d1d1f;
+  --accent: #0b7cff;
+  --panel: rgba(255, 255, 255, 0.92);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 6px 24px rgba(0, 0, 0, 0.08);
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: var(--ink);
+}
+* { box-sizing: border-box; }
+html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--bg); overscroll-behavior: none; }
+#app { position: relative; }
+
+.riff-viewport {
+  position: absolute; inset: 0; overflow: hidden; outline: none;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  contain: strict;
+}
+.riff-viewport[data-tool='draw'], .riff-viewport[data-tool='rect'], .riff-viewport[data-tool='note'] { cursor: crosshair; }
+.riff-viewport[data-tool='eraser'] { cursor: cell; }
+.riff-viewport[data-tool='hand'], .riff-viewport.space { cursor: grab; }
+.riff-viewport.panning { cursor: grabbing; }
+
+/* One transformed container: pan and zoom never touch the items inside. */
+.riff-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
+.riff-live-ink { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; }
+.riff-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+
+/* Items ignore the pointer: the canvas does its own hit testing, so ink and
+   drags work over embeds. Only the item being edited takes input. */
+.riff-item { position: absolute; left: 0; top: 0; pointer-events: none; contain: layout style; }
+.riff-item.editing { pointer-events: auto; }
+.riff-ink svg { display: block; overflow: visible; }
+
+.riff-rect { border: 2px solid var(--c); border-radius: 6px; background: color-mix(in srgb, var(--c) 8%, transparent); }
+
+.riff-note { background: var(--c); border-radius: 4px; box-shadow: 0 1px 1px rgba(0,0,0,0.05), 0 4px 12px rgba(0,0,0,0.08); padding: 16px; overflow: hidden; }
+.riff-note-text { font-size: 18px; line-height: 1.35; white-space: pre-wrap; outline: none; height: 100%; word-break: break-word; }
+.riff-note.editing .riff-note-text { user-select: text; -webkit-user-select: text; cursor: text; }
+
+.riff-doc { background: #fff; border-radius: 10px; box-shadow: 0 1px 2px rgba(0,0,0,0.06), 0 8px 28px rgba(0,0,0,0.1); overflow: hidden; }
+.riff-doc-body { height: 100%; overflow: auto; padding: 20px 24px; font-size: 16px; line-height: 1.55; }
+.riff-doc-body .ProseMirror { outline: none; min-height: 100%; }
+.riff-doc-body h2 { font-size: 22px; margin: 0 0 10px; }
+.riff-doc-body p { margin: 0 0 10px; }
+.riff-doc.editing { box-shadow: 0 0 0 2px var(--accent), 0 8px 28px rgba(0,0,0,0.12); }
+.riff-doc.editing .riff-doc-body { user-select: text; -webkit-user-select: text; cursor: text; }
+
+.riff-embed { background: #111; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,0.1), 0 8px 28px rgba(0,0,0,0.14); display: flex; flex-direction: column; }
+.riff-embed-bar { height: 28px; flex: none; padding: 0 10px; display: flex; align-items: center; font-size: 12px; color: #cfcfcf; background: #1c1c1e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.riff-embed-body { position: relative; flex: 1; }
+.riff-embed-body iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; pointer-events: none; }
+.riff-embed.editing iframe { pointer-events: auto; }
+.riff-embed.editing { box-shadow: 0 0 0 2px var(--accent), 0 8px 28px rgba(0,0,0,0.14); }
+.riff-embed-placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #aaa; font-size: 14px; }
+.riff-embed-placeholder img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.85; }
+.riff-embed-placeholder span { position: relative; background: rgba(0,0,0,0.55); color: #fff; padding: 4px 10px; border-radius: 999px; }
+.riff-embed.live .riff-embed-placeholder { display: none; }
+
+/* Far zoom: hide text that would be unreadable anyway. */
+.lod-far .riff-note-text, .lod-far .riff-doc-body, .lod-far .riff-embed-bar { visibility: hidden; }
+
+.riff-sel { position: absolute; left: 0; top: 0; border: 1.5px solid var(--accent); border-radius: 2px; }
+.riff-brush { position: absolute; left: 0; top: 0; border: 1px solid var(--accent); background: rgba(11, 124, 255, 0.08); }
+.riff-handle { position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; background: #fff; border: 1.5px solid var(--accent); border-radius: 3px; pointer-events: auto; cursor: nwse-resize; }
+
+.riff-toolbar, .riff-topbar {
+  position: absolute; z-index: 10; display: flex; align-items: center; gap: 2px; padding: 5px;
+  background: var(--panel); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border-radius: 14px; box-shadow: var(--shadow);
+}
+.riff-toolbar { bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); }
+.riff-topbar { top: 12px; right: 12px; }
+.riff-btn { all: unset; width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; cursor: pointer; color: #3a3a3c; transition: background 80ms; }
+.riff-btn:hover { background: rgba(0,0,0,0.06); }
+.riff-btn.active { background: var(--accent); color: #fff; }
+.riff-zoom { width: auto; padding: 0 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.riff-sep { width: 1px; height: 22px; background: rgba(0,0,0,0.1); margin: 0 4px; }
+.riff-swatches { display: flex; gap: 4px; padding: 0 4px; }
+.riff-swatches[hidden] { display: none; }
+.riff-swatch { all: unset; width: 20px; height: 20px; border-radius: 50%; background: var(--c); cursor: pointer; box-shadow: inset 0 0 0 2px rgba(255,255,255,0.8); }
+.riff-swatch.active { outline: 2px solid var(--c); outline-offset: 2px; }
+.riff-embed-popover { position: absolute; z-index: 11; bottom: 70px; left: 50%; transform: translateX(-50%); background: var(--panel); padding: 8px; border-radius: 12px; box-shadow: var(--shadow); }
+.riff-embed-popover input { width: min(420px, 80vw); font: inherit; padding: 8px 10px; border: 1px solid #ddd; border-radius: 8px; outline: none; }
+.riff-embed-popover input:focus { border-color: var(--accent); }
+
+.riff-perf { position: absolute; z-index: 20; left: 12px; top: 12px; background: rgba(20,20,22,0.88); color: #eee; font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px 10px; border-radius: 10px; min-width: 250px; pointer-events: none; }
+.riff-perf[hidden] { display: none; }
+.riff-perf div div { display: flex; justify-content: space-between; gap: 12px; }
+.riff-perf span { opacity: 0.7; }
+.riff-perf canvas { display: block; margin-top: 6px; width: 240px; height: 48px; }
+
+@media (pointer: coarse) {
+  .riff-btn { width: 42px; height: 42px; }
+}
+.riff-sep[hidden] { display: none; }

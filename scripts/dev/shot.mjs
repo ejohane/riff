@@ -1,0 +1,11 @@
+import { chromium } from '@playwright/test'
+const b = await chromium.launch()
+const p = await b.newPage({ viewport: { width: 1400, height: 860 } })
+p.on('console', m => console.log('console:', m.type(), m.text()))
+p.on('pageerror', e => console.log('pageerror:', e.message))
+await p.goto('http://localhost:4173/' + (process.argv[2] || ''))
+await p.waitForSelector('body[data-ready=true]', { timeout: 15000 })
+await p.waitForTimeout(1500)
+await p.screenshot({ path: process.argv[3] || '/tmp/s1.png' })
+console.log(await p.evaluate(() => JSON.stringify({ open: __riff.app.openMs, stats: __riff.app.renderer.stats })))
+await b.close()

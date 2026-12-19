@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Checkout redesign: spec</title>
+<style>
+  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: #1e293b; background: #fff; }
+  header { background: #4f46e5; color: #fff; padding: 18px 24px; font-weight: 600; font-size: 18px; }
+  main { padding: 20px 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; }
+  .card h3 { margin: 0 0 6px; font-size: 15px; }
+  button { background: #4f46e5; color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  #count { font-weight: 700; }
+</style>
+</head>
+<body>
+<header>Checkout redesign: spec (a stand-in for any website)</header>
+<main>
+  <div class="card"><h3>Goal</h3>Cut checkout from 4 steps to 2. Keep the order summary visible.</div>
+  <div class="card"><h3>Open question</h3>Do we keep guest checkout? Ask support for numbers.</div>
+  <div class="card"><h3>Interactive</h3><button id="b">Click me</button> clicked <span id="count">0</span> times</div>
+  <div class="card"><h3>Status</h3>Draft. Review on Friday.</div>
+</main>
+<script>
+  let n = 0
+  document.getElementById('b').onclick = () => { document.getElementById('count').textContent = ++n }
+</script>
+</body>
+</html>
