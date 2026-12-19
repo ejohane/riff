@@ -44,7 +44,7 @@ await ctx.addInitScript(() => {
     document.body.append(cap)
     const ls = document.createElement('pre')
     ls.id = 'ls'
-    ls.style.cssText = 'position:fixed;z-index:9999;right:14px;bottom:14px;margin:0;background:#0d1117;color:#7ee787;font:12px/1.5 ui-monospace,Menlo,monospace;padding:9px 12px;border-radius:10px;pointer-events:none;box-shadow:0 6px 20px rgba(0,0,0,.25);white-space:pre'
+    ls.style.cssText = 'position:fixed;z-index:9999;left:14px;bottom:14px;margin:0;background:#0d1117;color:#7ee787;font:12px/1.5 ui-monospace,Menlo,monospace;padding:9px 12px;border-radius:10px;pointer-events:none;box-shadow:0 6px 20px rgba(0,0,0,.25);white-space:pre'
     ls.textContent = sessionStorage.getItem('rec-ls') ?? ''
     document.body.append(ls)
   })
