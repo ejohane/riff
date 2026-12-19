@@ -128,6 +128,8 @@ export class Overlay {
     for (const it of items) {
       // A lone arrow is shown by its handles; a halo would hide its colour.
       if (it.type === 'arrow' && (items.length === 1 || it.id === editing)) continue
+      // Text being typed into needs no ring: the caret already says where you are.
+      if (it.type === 'text' && it.id === editing) continue
       html += this.outline(it, it.type === 'arrow' ? 'sel-arrow' : 'sel')
     }
 
