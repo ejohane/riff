@@ -66,7 +66,7 @@ export class DocBar {
         e.preventDefault()
         e.stopPropagation()
         this.closeLink()
-        this.editor?.commands.focus()
+        this.editor?.view.focus()
       }
     })
     container.append(this.linkPop)
@@ -283,6 +283,9 @@ export class DocBar {
     const ed = this.editor
     if (!ed) return
     let href = this.linkInput.value.trim()
+    // Back to the text right away (the editor's own focus waits a frame, and a
+    // quick arrow key would land in the closed link field).
+    ed.view.focus()
     if (href && !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('#') && !href.startsWith('/')) href = 'https://' + href
     const chain = ed.chain().focus().extendMarkRange('link')
     if (!href) chain.unsetLink().run()

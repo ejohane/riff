@@ -199,6 +199,20 @@ const SHORTCUTS: [string, [string, string][]][] = [
     ],
   ],
   [
+    'Writing in a document',
+    [
+      ['Any block: heading, list, checklist, code, table…', '/'],
+      ['Heading 1 / 2 / 3', '# / ## / ###'],
+      ['Bulleted / numbered list / checklist', '- / 1. / [ ]'],
+      ['Quote / code block / divider', '> / ``` / ---'],
+      ['Bold / italic / strikethrough', `${MOD}B / I / ${SHIFT}${MOD}S`],
+      ['Inline code', `${MOD}E or \`code\``],
+      ['Link the word', `${MOD}K`],
+      ['Open a link', `${MOD}click`],
+      ['Next table cell, indent list item', 'Tab'],
+    ],
+  ],
+  [
     'Find your way',
     [
       ['Search this board and the boards in it', `${MOD}K or /`],
