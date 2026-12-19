@@ -95,7 +95,7 @@ test('the board file is the source of truth across restarts', async ({ page }) =
   const client = new Client({ name: 'riff-test-2', version: '1.0.0' })
   await client.connect(transport)
   const r: any = await client.callTool({ name: 'read_board', arguments: {} })
-  expect(JSON.parse(r.content[0].text).items[0].markdown).toBe('# Notes\nFrom the agent.')
+  expect(JSON.parse(r.content[0].text).items[0].markdown).toBe('# Notes\n\nFrom the agent.')
   const open: any = await client.callTool({ name: 'open_board', arguments: {} })
   await page.goto(JSON.parse(open.content[0].text).url)
   await page.waitForSelector('body[data-ready=true]')

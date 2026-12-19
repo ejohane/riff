@@ -1,20 +1,22 @@
-import { Editor } from '@tiptap/core'
-import StarterKit from '@tiptap/starter-kit'
-import Collaboration from '@tiptap/extension-collaboration'
+import type { Editor } from '@tiptap/core'
 import * as Y from 'yjs'
 import type { Board, DocItem, Item } from '../../core/board'
 import { applyFrame, baseEl, type ItemView } from './types'
+import { docEditors, docEditorsChanged, loadDocEditor } from '../../doc/shared'
 
 /**
  * A rich-text document card. The text lives in the board's Yjs document, so
- * it saves, undoes and (later) syncs with everything else. The editor is only
- * created the first time the card scrolls into view.
+ * it saves, undoes and syncs with everything else. The editor is created the
+ * first time the card is shown, from a chunk that loads alongside the app.
  */
 export class DocView implements ItemView {
   readonly el: HTMLElement
   private host: HTMLDivElement
   private editor: Editor | null = null
   private prev?: DocItem
+  private creating = false
+  private destroyed = false
+  private wantEdit = false
 
   constructor(
     item: DocItem,
@@ -29,14 +31,22 @@ export class DocView implements ItemView {
 
   /** Called when the card is first attached to the page. */
   ensureEditor() {
-    if (this.editor || !this.prev) return
+    if (this.editor || this.creating || !this.prev) return
     const fragment = this.board.docContent(this.prev.id)
     if (!fragment) return
-    this.editor = new Editor({
-      element: this.host,
-      editable: false,
-      extensions: [StarterKit.configure({ undoRedo: false }), Collaboration.configure({ fragment })],
+    this.creating = true
+    void loadDocEditor().then(({ createDocEditor }) => {
+      this.creating = false
+      if (this.destroyed || !this.prev) return
+      this.editor = createDocEditor(this.host, fragment)
+      docEditors.set(this.prev.id, this.editor)
+      docEditorsChanged.value++
+      if (this.wantEdit) this.setEditing(true)
     })
+  }
+
+  get tiptap() {
+    return this.editor
   }
 
   update(item: Item) {
@@ -45,17 +55,22 @@ export class DocView implements ItemView {
   }
 
   setEditing(on: boolean) {
+    this.wantEdit = on
     this.ensureEditor()
     this.el.classList.toggle('editing', on)
     this.editor?.setEditable(on)
     if (on && this.editor) {
       this.editor.view.focus()
       this.editor.commands.focus('end')
-    }
-    else this.editor?.commands.blur()
+    } else this.editor?.commands.blur()
   }
 
   destroy() {
+    this.destroyed = true
+    if (this.prev && docEditors.get(this.prev.id) === this.editor) {
+      docEditors.delete(this.prev.id)
+      docEditorsChanged.value++
+    }
     this.editor?.destroy()
     this.el.remove()
   }

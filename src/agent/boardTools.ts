@@ -18,7 +18,8 @@ import { appendDocMarkdown, docMarkdown, setDocMarkdown } from './docText'
  * levels deep reads and writes like the top level.
  */
 
-export const AGENT_ORIGIN = 'riff-agent'
+export { AGENT_ORIGIN } from './origin'
+import { AGENT_ORIGIN } from './origin'
 
 export const NAMED_COLORS: Record<string, string> = {
   black: '#1d1d1f',
