@@ -226,3 +226,10 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-viewport.fullscreen .riff-grid, .riff-viewport.fullscreen .riff-overlay-svg .focus, .riff-viewport.fullscreen ~ .riff-topbar { display: none; }
 .riff-item.fs { box-shadow: none !important; border-color: transparent !important; border-radius: 0 !important; }
 .riff-frame.fs > .riff-frame-bar { visibility: hidden; }
+/* Live board status, shown when the page is synced with a local riff-mcp server. */
+.riff-live { position: absolute; z-index: 10; top: 66px; right: 12px; padding: 5px 10px 5px 22px; background: var(--panel); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-radius: 12px; box-shadow: var(--shadow); font-size: 12px; color: #555; pointer-events: none; transition: color 160ms ease; }
+.riff-live::before { content: ''; position: absolute; left: 9px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: #aaa; transition: background 160ms ease, box-shadow 160ms ease; }
+.riff-live[data-state='live']::before { background: #2fa84f; }
+.riff-live[data-state='agent'] { color: #6b3fa0; }
+.riff-live[data-state='agent']::before { background: #8e4ec6; box-shadow: 0 0 0 4px rgba(142, 78, 198, 0.2); }
+.riff-live[data-state='offline']::before { background: #e5484d; }

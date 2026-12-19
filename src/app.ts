@@ -21,9 +21,12 @@ import type { ShapeKind } from './core/arrows'
 import type { Tool } from './tools/types'
 import { Toolbar } from './ui/toolbar'
 import { ExpandButton, ICON_EXIT_FULLSCREEN, ICON_FULLSCREEN } from './ui/expand'
+import { LiveSync } from './sync/live'
 
 export interface AppOptions {
   boardName: string
+  /** Sync with the local riff-mcp server that served this page, instead of browser storage. */
+  live?: boolean
   bench?: { n: number; embeds: number; embedUrl: string }
 }
 
@@ -34,7 +37,8 @@ export class App {
   renderer!: Renderer
   input!: InputManager
   tools!: Record<ToolId, Tool>
-  persistence!: IndexeddbPersistence
+  persistence?: IndexeddbPersistence
+  live?: LiveSync
   overlay!: PerfOverlay
   menu!: ContextMenu
   sheet!: ShortcutSheet
@@ -47,11 +51,18 @@ export class App {
   ) {}
 
   async start() {
-    this.persistence = new IndexeddbPersistence(`riff:${this.opts.boardName}`, this.board.doc)
-    await this.persistence.whenSynced
+    if (this.opts.live) {
+      // The board file lives with the server; wait for its copy (or give up
+      // after a moment and work offline until it comes back).
+      this.live = new LiveSync(this)
+      await Promise.race([this.live.ready, new Promise((r) => setTimeout(r, 3000))])
+    } else {
+      this.persistence = new IndexeddbPersistence(`riff:${this.opts.boardName}`, this.board.doc)
+      await this.persistence.whenSynced
+    }
     // Loading from disk is not an undoable edit.
     this.board.undo.clear()
-    if (this.board.size === 0) {
+    if (this.board.size === 0 && !this.opts.live) {
       if (this.opts.bench) seedBench(this.board, this.opts.bench.n, this.opts.bench.embeds, this.opts.bench.embedUrl)
       else if (new URLSearchParams(location.search).get('demo') === 'dive') seedDive(this.board, new URL('demo-site.html', location.href).href)
       else seedWelcome(this.board)
@@ -121,6 +132,10 @@ export class App {
     })
 
     new Toolbar(this.container, this)
+    if (this.live) {
+      this.container.append(this.live.status)
+      this.live.watchView()
+    }
     this.watchZoomForDive()
     this.watchFullscreen()
     this.buildBreadcrumb()

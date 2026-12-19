@@ -1,0 +1,30 @@
+/** The apply_ops tool description: the whole vocabulary an agent needs, in one place. */
+export const OPS_HELP = `Change the board. Pass a list of ops; they apply together as one step (the person can undo it with Cmd+Z). Everything is checked first: if any op is invalid, nothing changes and the error names the op.
+
+Coordinates: top-level items use world units (x right, y down). Items inside a board (frame), document or embed use that item's own units, with (0,0) at its top-left. Read the board first so new items don't overlap existing ones. Typical sizes: shape 160x90, note 200x200, text 24px, document 440x320, board 960x600.
+
+Refer to items by id, or to items created earlier in the same call by "$ref".
+
+create  {op:"create", type, ref?, parent?, ...}
+  shape:  x, y, w?, h?, kind? (rect|ellipse|diamond|triangle|hexagon|parallelogram|cylinder|pill), text? (label), color?, fill? (none|tint|solid), dash? (solid|dashed|dotted), size? (outline), fontSize?
+  text:   x, y, text, color?, fontSize? (16|24|36|56), w? (wrap width)
+  note:   x, y, w?, h?, text, color? (yellow|pink|green|blue)
+  arrow / line: from, to (each an item id, "$ref", or {x,y}; ends on items attach and follow them), text? (label), route? (straight|curve|elbow), startHead?/endHead? (none|arrow|triangle|dot|bar|diamond), color?, dash?, size?
+  frame:  x, y, w?, h?, title  (a board inside the board; put items in it with parent)
+  doc:    x, y, w?, h?, markdown  (rich text document; # headings, - bullets, 1. lists, paragraphs)
+  embed:  x, y, w?, h?, url, title?  (live website, YouTube or Figma link)
+  ink:    points [[x,y], ...], color?, size?, highlight?  (freehand stroke: circle things, underline, sketch)
+  parent: put the item inside a board, document or embed; x, y are then in that item's own units.
+  colors: black, red, blue, green, orange, purple, grey, white, or #rrggbb.
+update  {op:"update", id, ...any create field to change...}. Documents also take markdown (replace) or appendMarkdown. Arrows take new from/to.
+move    {op:"move", ids, dx, dy}  (contents and attached arrows come along)
+delete  {op:"delete", ids}  (contents too)
+group / ungroup  {op:"group", ids}
+order   {op:"order", ids, to: "front"|"back"}
+
+Example, a two-step flowchart:
+[{"op":"create","ref":"a","type":"shape","x":0,"y":0,"text":"Draft"},
+ {"op":"create","ref":"b","type":"shape","kind":"diamond","x":260,"y":-10,"text":"Approved?"},
+ {"op":"create","type":"arrow","from":"$a","to":"$b"}]
+
+Returns the new ids by ref.`

@@ -49,6 +49,37 @@ Useful URLs:
 | Undo / redo | Cmd+Z, Shift+Cmd+Z | | |
 | Embed | Paste a link, or the embed button. YouTube and Figma links are recognised | | |
 
+## Work on a board with any agent
+
+`riff-mcp` is a local [MCP](https://modelcontextprotocol.io) server that owns one board file. Any agent that speaks MCP (Claude Code, Claude Desktop, the GitHub Copilot CLI and app, VS Code) connects to it and gets the same tools. The board opens in a browser tab served by the same process, and the tab and the agent edit the board live, both ways. Riff never calls a model itself: the agent comes from wherever you already are.
+
+```sh
+npm install && npm run build      # builds the web app and dist-server/riff-mcp.mjs
+```
+
+Then add it to your agent, pointing at a board file (created if missing):
+
+| Agent | Setup |
+| --- | --- |
+| Claude Code | `claude mcp add riff -- node /path/to/riff/dist-server/riff-mcp.mjs ~/boards/plan.riff` |
+| Claude Desktop | Settings > Developer > Edit Config, add `"riff": { "command": "node", "args": ["/path/to/riff/dist-server/riff-mcp.mjs", "/Users/you/boards/plan.riff"] }` under `mcpServers` |
+| VS Code (Copilot) | `.vscode/mcp.json`: `{ "servers": { "riff": { "type": "stdio", "command": "node", "args": ["/path/to/riff/dist-server/riff-mcp.mjs", "${workspaceFolder}/plan.riff"] } } }` |
+| Copilot CLI / Copilot app | `/mcp add` in the CLI (command `node`, the same args); the Copilot app picks up CLI servers |
+
+Ask the agent to open the board; it returns a link like `http://127.0.0.1:7717/?live=1&board=plan`. The pill in the top right says **Live** while the tab is connected and flashes when the agent changes something.
+
+| Tool | What it does |
+| --- | --- |
+| `open_board` | The link to the live board (optionally opens your browser) |
+| `read_board` | Items as structured data: positions, text, colours, arrow ends, document text as markdown. Reads one level, or inside any board, document or embed in its own coordinates |
+| `find_items` | Search every depth by text or type |
+| `apply_ops` | Create, update, move, delete, group, reorder: shapes, arrows bound to shapes, text, notes, documents (markdown), embeds, ink, boards inside boards. All checked first, applied as one step. Cmd+Z in the tab undoes the agent's change |
+| `get_view` | What you are looking at: visible region, zoom, the item you dived into, your selection |
+| `show` | Glides your view to items or dives into one |
+| `snapshot` | A PNG of what you see, of some items, or of a region |
+
+The board file is the source of truth: it is saved on every change, and the next session (any agent, any day) opens the same board. `src/agent/boardTools.ts` holds the tools as plain functions over the board, with no browser needed, so a model built into Riff later can call the same ones. `node scripts/agent-studio.mjs` records an agent session for proof.
+
 ## How it is built
 
 Every item (ink, shapes, arrows, text, notes, documents, embeds) is a real DOM element inside

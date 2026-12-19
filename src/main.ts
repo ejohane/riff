@@ -9,6 +9,7 @@ const embedUrl = params.get('embedUrl') ?? `${location.origin}${import.meta.env.
 
 const app = new App(document.getElementById('app')!, {
   boardName: params.get('board') ?? (benchN ? `bench-${benchN}-${embeds}` : 'default'),
+  live: params.has('live'),
   bench: benchN ? { n: Number(benchN), embeds, embedUrl } : undefined,
 })
 

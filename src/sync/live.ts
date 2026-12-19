@@ -1,0 +1,180 @@
+import { effect } from '@preact/signals-core'
+import * as Y from 'yjs'
+import type { App } from '../app'
+import { itemBox, type Item } from '../core/board'
+import { boxUnion, type Box } from '../core/geom'
+import { MAX_ZOOM } from '../core/camera'
+import { exportSvg, svgToPng } from '../export/svg'
+import { AGENT_ORIGIN } from '../agent/boardTools'
+
+const MSG_UPDATE = 0
+const MSG_AGENT_UPDATE = 1
+const REMOTE = 'riff-remote'
+
+/**
+ * Keeps a browser tab in sync with the local riff-mcp server that owns the
+ * board file. Board changes flow both ways as Yjs updates. The tab also tells
+ * the server what the person is looking at and answers its requests to move
+ * the view or take a picture, so an agent can see what you see.
+ *
+ * Agent edits arrive with their own origin, which the undo manager tracks:
+ * Cmd+Z takes back what the agent just did.
+ */
+export class LiveSync {
+  private ws: WebSocket | null = null
+  private retry = 0
+  private viewTimer = 0
+  readonly ready: Promise<void>
+  private resolveReady!: () => void
+  readonly status: HTMLDivElement
+  private statusTimer = 0
+
+  constructor(private app: App) {
+    this.ready = new Promise((r) => (this.resolveReady = r))
+    app.board.undo.trackedOrigins.add(AGENT_ORIGIN)
+    app.board.doc.on('update', (u: Uint8Array, origin: unknown) => {
+      if (origin === REMOTE || origin === AGENT_ORIGIN) return
+      this.send(MSG_UPDATE, u)
+    })
+    this.status = document.createElement('div')
+    this.status.className = 'riff-live'
+    this.status.dataset.state = 'connecting'
+    this.status.textContent = 'Connecting…'
+    this.connect()
+  }
+
+  private url() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
+    return `${proto}//${location.host}/sync`
+  }
+
+  private connect() {
+    const ws = new WebSocket(this.url())
+    ws.binaryType = 'arraybuffer'
+    this.ws = ws
+    ws.onopen = () => {
+      this.retry = 0
+      this.setStatus('live', 'Live')
+      // After a reconnect, hand over anything made while offline.
+      this.send(MSG_UPDATE, Y.encodeStateAsUpdate(this.app.board.doc))
+      this.reportView()
+    }
+    ws.onmessage = (e) => {
+      if (e.data instanceof ArrayBuffer) {
+        const buf = new Uint8Array(e.data)
+        const origin = buf[0] === MSG_AGENT_UPDATE ? AGENT_ORIGIN : REMOTE
+        Y.applyUpdate(this.app.board.doc, buf.subarray(1), origin)
+        this.resolveReady()
+        if (origin === AGENT_ORIGIN) this.flash('Agent changed the board')
+        return
+      }
+      void this.handle(JSON.parse(String(e.data)))
+    }
+    ws.onclose = () => {
+      this.ws = null
+      this.setStatus('offline', 'Offline: changes will sync when the board server is back')
+      setTimeout(() => this.connect(), Math.min(5000, 500 * 2 ** this.retry++))
+    }
+  }
+
+  private send(kind: number, update: Uint8Array) {
+    if (this.ws?.readyState !== WebSocket.OPEN) return
+    const out = new Uint8Array(update.length + 1)
+    out[0] = kind
+    out.set(update, 1)
+    this.ws.send(out)
+  }
+
+  private sendJson(msg: unknown) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg))
+  }
+
+  /** Report the camera, focus and selection (throttled) once the app is running. */
+  watchView() {
+    const { camera, state } = this.app
+    effect(() => {
+      camera.state.value
+      camera.viewport.value
+      state.selection.value
+      state.focus.value
+      clearTimeout(this.viewTimer)
+      this.viewTimer = window.setTimeout(() => this.reportView(), 150)
+    })
+    // The most recently used tab is the one the agent looks at.
+    for (const ev of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(ev, () => this.reportViewSoon(), { passive: true })
+  }
+
+  private reportViewSoon() {
+    clearTimeout(this.viewTimer)
+    this.viewTimer = window.setTimeout(() => this.reportView(), 150)
+  }
+
+  private reportView() {
+    if (!this.app.renderer) return
+    const v = this.app.camera.viewportWorld()
+    const r = (n: number) => Math.round(n * 10) / 10
+    this.sendJson({
+      t: 'view',
+      visible: { x: r(v.x), y: r(v.y), w: r(v.w), h: r(v.h) },
+      zoom: Math.round(this.app.camera.z * 1000) / 1000,
+      focus: this.app.state.focus.peek(),
+      selection: [...this.app.state.selection.peek()],
+    })
+  }
+
+  private async handle(msg: any) {
+    const reply = (body: Record<string, unknown>) => this.sendJson({ t: 'reply', req: msg.req, ...body })
+    try {
+      if (msg.t === 'show') {
+        const { app } = this
+        if (msg.dive) {
+          app.diveInto(msg.dive)
+        } else {
+          const items = (msg.ids ?? []).map((id: string) => app.board.get(id)).filter(Boolean) as Item[]
+          const box: Box | null = msg.region ?? boxUnion(items.map(itemBox))
+          if (box) app.camera.animateTo(app.camera.fitState(box, 80, Math.min(2, MAX_ZOOM)), 420)
+          if (msg.select && items.length) app.state.select(items.map((i) => i.id))
+        }
+        reply({ ok: true })
+      } else if (msg.t === 'snapshot') {
+        reply(await this.snapshot(msg))
+      }
+    } catch (e) {
+      reply({ error: (e as Error).message })
+    }
+  }
+
+  private async snapshot(msg: { ids?: string[]; region?: Box; maxSize?: number }) {
+    const { board, camera, renderer } = this.app
+    let box: Box
+    let items: Item[]
+    if (msg.ids?.length) {
+      items = board.withDescendants(msg.ids).map((id) => board.get(id)).filter(Boolean) as Item[]
+      const b = boxUnion(items.map(itemBox))
+      if (!b) throw new Error('None of those items exist.')
+      box = { x: b.x - 24, y: b.y - 24, w: b.w + 48, h: b.h + 48 }
+    } else {
+      box = msg.region ?? camera.viewportWorld()
+      items = [...renderer.index.query(box)].map((id) => board.get(id)).filter(Boolean) as Item[]
+    }
+    const max = msg.maxSize ?? 1200
+    const { svg, width, height } = exportSvg(board, items, { box })
+    const scale = max / Math.max(width, height)
+    const png = await svgToPng(svg, width, height, scale)
+    const bytes = new Uint8Array(await png.arrayBuffer())
+    let bin = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return { png: btoa(bin), info: { region: box, items: items.length, pixels: [Math.round(width * Math.min(scale, 8192 / width)), Math.round(height * Math.min(scale, 8192 / height))] } }
+  }
+
+  private setStatus(state: string, text: string) {
+    this.status.dataset.state = state
+    this.status.textContent = text
+  }
+
+  private flash(text: string) {
+    this.setStatus('agent', text)
+    clearTimeout(this.statusTimer)
+    this.statusTimer = window.setTimeout(() => this.setStatus('live', 'Live'), 2500)
+  }
+}
