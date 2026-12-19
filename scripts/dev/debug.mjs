@@ -1,0 +1,13 @@
+import { chromium } from '@playwright/test'
+const b = await chromium.launch()
+const p = await b.newPage({ viewport: { width: 1400, height: 860 } })
+p.on('pageerror', e => console.log('pageerror:', e.message))
+await p.goto('http://localhost:4173/?board=dbg' + Date.now())
+await p.waitForSelector('body[data-ready=true]')
+await p.evaluate(() => { const a = __riff.app; a.board.delete(a.board.ids()); a.camera.set({x:0,y:0,z:1}); a.board.create({ type: 'embed', x: 200, y: 150, w: 480, h: 300, url: location.origin + '/bench-embed.html', title: 'Live' }) })
+await p.waitForTimeout(1500)
+console.log(p.frames().map(f => f.url()))
+console.log(await p.evaluate(() => document.querySelector('.riff-embed')?.outerHTML.slice(0, 600)))
+for (const f of p.frames().slice(1)) console.log(await f.evaluate(() => [window.__frames, document.title]))
+await p.screenshot({ path: '/tmp/dbg.png' })
+await b.close()
