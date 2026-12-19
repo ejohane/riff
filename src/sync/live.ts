@@ -5,7 +5,7 @@ import { itemBox, type Item } from '../core/board'
 import { boxUnion, type Box } from '../core/geom'
 import { MAX_ZOOM } from '../core/camera'
 import { exportSvg, svgToPng } from '../export/svg'
-import { AGENT_ORIGIN } from '../agent/boardTools'
+import { AGENT_ORIGIN } from '../agent/origin'
 
 const MSG_UPDATE = 0
 const MSG_AGENT_UPDATE = 1

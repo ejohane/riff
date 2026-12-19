@@ -1,11 +1,13 @@
 import type { Board, Item } from '../core/board'
 import { itemBox } from '../core/board'
+import { assetData, toBase64 } from '../core/assets'
 import { dashArray } from '../core/arrows'
 import { boxUnion } from '../core/geom'
 import { shapePath } from '../core/shapes'
 import { frameCenter } from '../core/rotation'
 import { inkPath } from '../render/ink'
 import { arrowSvg } from '../render/items/arrow'
+import { docPlainText } from '../agent/docRead'
 
 const FONT = `ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`
 const BG = '#f7f7f5'
@@ -76,19 +78,7 @@ const rotateAttr = (it: Item) => {
   return ` transform="rotate(${(it.rot * 180) / Math.PI} ${c.x} ${c.y})"`
 }
 
-const docText = (board: Board, id: string) => {
-  const f = board.docContent(id)
-  if (!f) return ''
-  // Block elements become lines; inline markup is dropped.
-  return f
-    .toString()
-    .replace(/<\/(paragraph|heading|listItem|blockquote|codeBlock)>/g, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
-    .trim()
-}
+const docText = (board: Board, id: string) => docPlainText(board.docContent(id))
 
 /** One item as SVG markup in world coordinates. */
 export const itemSvg = (board: Board, it: Item): string => {
@@ -154,6 +144,27 @@ export const itemSvg = (board: Board, it: Item): string => {
         textBlock(it.url, { x: it.x + 16, y: it.y + 28, w: it.w - 32, h: it.h - 28 }, { size: 14, color: '#aaa', align: 'middle', valign: 'middle', wrap: true }) +
         `</g>`
       )
+    case 'image': {
+      const data = it.asset ? assetData(board, it.asset) : undefined
+      const href = data ? `data:${it.mime || 'image/png'};base64,${toBase64(data)}` : it.src
+      if (!href) return ''
+      return `<g${r}><image x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" preserveAspectRatio="none" href="${esc(href)}"/></g>`
+    }
+    case 'pdf':
+    case 'media':
+    case 'file':
+    case 'link': {
+      // Pages, players and previews can't be drawn here: export a labelled card.
+      const s = it.s ?? 1
+      const title = it.type === 'link' ? it.title || it.url : it.name
+      const sub = it.type === 'link' ? it.site || it.url : it.type === 'pdf' ? `PDF${it.pages ? ` · ${it.pages} page${it.pages === 1 ? '' : 's'}` : ''}` : it.type === 'media' ? (it.mime.startsWith('audio/') ? 'Audio' : 'Video') : 'File'
+      return (
+        `<g${r}><rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" rx="${10 * s}" fill="#fff" stroke="#e4e4e0" stroke-width="${s}"/>` +
+        textBlock(title, { x: it.x + 16 * s, y: it.y + 12 * s, w: it.w - 32 * s, h: Math.min(it.h - 24 * s, 48 * s) }, { size: 16 * s, color: INK, align: 'start', valign: 'top', wrap: true, weight: 650 }) +
+        textBlock(sub, { x: it.x + 16 * s, y: it.y + it.h - 32 * s, w: it.w - 32 * s, h: 20 * s }, { size: 12 * s, color: '#888', align: 'start', valign: 'middle', wrap: false }) +
+        `</g>`
+      )
+    }
   }
 }
 

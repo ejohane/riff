@@ -3,7 +3,7 @@ import type { Box, Vec } from './geom'
 import { arrowFrame, arrowGeometry, resolveArrow, type ArrowHead, type ArrowRoute, type BindTarget, type ShapeKind } from './arrows'
 import { frameAABB } from './rotation'
 
-export type ItemType = 'ink' | 'shape' | 'arrow' | 'text' | 'note' | 'embed' | 'doc' | 'board'
+export type ItemType = 'ink' | 'shape' | 'arrow' | 'text' | 'note' | 'embed' | 'doc' | 'board' | 'image' | 'pdf' | 'media' | 'file' | 'link'
 
 export interface ItemBase {
   id: string
@@ -31,6 +31,11 @@ export interface ItemBase {
    * while zoomed far in get a small s, so they read normally at that zoom.
    */
   s?: number
+  /**
+   * Where this item links to: another item's id, or `bookmark:<id>`.
+   * Following the link takes you there, through any nested boards.
+   */
+  link?: string | null
 }
 
 export type Dash = 'solid' | 'dashed' | 'dotted'
@@ -129,13 +134,67 @@ export interface BoardItem extends ItemBase {
   color: string
 }
 
-export type Item = InkItem | ShapeItem | ArrowItem | TextItem | NoteItem | EmbedItem | DocItem | BoardItem
+/**
+ * Things pasted or dropped onto a board. Their bytes live in the board's
+ * asset store (see core/assets.ts) under `asset`, so a board file carries
+ * everything on it and works offline.
+ */
+export interface ImageItem extends ItemBase {
+  type: 'image'
+  /** Asset id of the image bytes. Missing when the image is only a web address. */
+  asset?: string
+  /** A web address for the image, when it was pasted as a link to an image. */
+  src?: string
+  name: string
+  mime: string
+}
+
+/** A PDF: every page, top to bottom, so you can zoom into any page and mark it up. */
+export interface PdfItem extends ItemBase {
+  type: 'pdf'
+  asset: string
+  name: string
+  pages?: number
+}
+
+/** A video or audio file that plays on the board. */
+export interface MediaItem extends ItemBase {
+  type: 'media'
+  asset: string
+  name: string
+  mime: string
+}
+
+/** Any other file: a card with its name and size that downloads it. */
+export interface FileItem extends ItemBase {
+  type: 'file'
+  asset: string
+  name: string
+  mime: string
+  bytes: number
+}
+
+/** A link card: a web page shown as its title, summary and preview picture. */
+export interface LinkItem extends ItemBase {
+  type: 'link'
+  url: string
+  title: string
+  description?: string
+  site?: string
+  /** Preview picture and icon, as web addresses. */
+  image?: string
+  icon?: string
+  /** False when the site refuses to be shown inside another page. */
+  embeddable?: boolean
+}
+
+export type Item = InkItem | ShapeItem | ArrowItem | TextItem | NoteItem | EmbedItem | DocItem | BoardItem | ImageItem | PdfItem | MediaItem | FileItem | LinkItem
 
 /** What a nested board's type was called before "board" became the only noun. Read as 'board'. */
 export const LEGACY_BOARD_TYPE = 'frame'
 
 /** Items you can dive into. */
-export const DIVEABLE = new Set<ItemType>(['note', 'doc', 'embed', 'board'])
+export const DIVEABLE = new Set<ItemType>(['note', 'doc', 'embed', 'board', 'media'])
 
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never
 export type NewItem = DistributiveOmit<Item, 'id' | 'z'> & { id?: string; z?: number }

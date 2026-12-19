@@ -2,7 +2,7 @@ import { effect, signal } from '@preact/signals-core'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import { Board } from './core/board'
 import { Camera, MAX_ZOOM, unitFor, type CameraState } from './core/camera'
-import { looksLikeUrl, resolveEmbed } from './core/embeds'
+import { resolveEmbed } from './core/embeds'
 import { ARROW_LABEL_SIZES, AppState, LABEL_SIZES, TEXT_SIZES, type TextSize, type ToolId } from './core/state'
 import { alignPatches, distributePatches, type AlignKind } from './core/arrange'
 import { boxUnion } from './core/geom'
@@ -15,15 +15,20 @@ import { PerfOverlay } from './perf/overlay'
 import { Renderer } from './render/renderer'
 import { seedBench, seedDive, seedWelcome } from './seed'
 import { InputManager } from './tools/input'
-import { ArrowTool, DrawTool, EraserTool, HandTool, NOTE_COLORS, NoteTool, SelectTool, ShapeTool, TextTool, type ToolContext } from './tools/tools'
+import { ArrowTool, DrawTool, EraserTool, HandTool, NoteTool, SelectTool, ShapeTool, TextTool, type ToolContext } from './tools/tools'
 import type { Item, NewItem } from './core/board'
 import type { ShapeKind } from './core/arrows'
 import type { Tool } from './tools/types'
 import { Toolbar } from './ui/toolbar'
 import { ExpandButton, ICON_EXIT_FULLSCREEN, ICON_FULLSCREEN } from './ui/expand'
+import { DocBar } from './ui/docBar'
+import { docMarkdown } from './agent/docRead'
+import { docKeysUsed, loadDocEditor } from './doc/shared'
 import { LiveSync } from './sync/live'
 import { Library, boardUrl, libraryUrl, onLibraryEvent, touchBoard } from './library/store'
 import { ICON_BOARDS, LibraryScreen } from './ui/library'
+import { Ingest } from './ingest/ingest'
+import { Navigator } from './nav/navigator'
 
 export interface AppOptions {
   boardName: string
@@ -48,6 +53,10 @@ export class App {
   overlay!: PerfOverlay
   menu!: ContextMenu
   sheet!: ShortcutSheet
+  /** Paste and drop: pictures, PDFs, video, files, links and text. */
+  ingest!: Ingest
+  /** Search, minimap, links and bookmarks. */
+  nav!: Navigator
   /** ms from navigation start until the board was on screen and taking input. */
   openMs = 0
   library?: LibraryScreen
@@ -60,6 +69,8 @@ export class App {
   ) {}
 
   async start() {
+    // The document editor is its own chunk: fetch it alongside the board.
+    const docEditor = loadDocEditor()
     // The browser always keeps its own copy: it opens at once, and work done
     // while the server is away isn't lost.
     this.persistence = new IndexeddbPersistence(`riff:${this.opts.boardName}`, this.board.doc)
@@ -81,6 +92,8 @@ export class App {
       this.board.undo.clear()
     }
 
+    // Documents show their text from the first frame.
+    if (this.board.all().some((i) => i.type === 'doc')) await docEditor
     this.renderer = new Renderer(this.container, this.board, this.camera, this.state)
     const ctx: ToolContext = {
       board: this.board,
@@ -153,12 +166,14 @@ export class App {
     this.watchFullscreen()
     this.buildBreadcrumb()
     new ExpandButton(this.container, this)
+    new DocBar(this.container, this)
     effect(() => {
       // Whatever you make while dived into something belongs to it.
       this.board.defaultParent = this.state.focus.value
     })
     this.menu = new ContextMenu(this.container, this)
     this.sheet = new ShortcutSheet(this.container)
+    this.nav = new Navigator(this, this.container)
     this.renderer.root.addEventListener('contextmenu', (e) => {
       e.preventDefault()
       this.openContextMenu(e.clientX, e.clientY)
@@ -166,7 +181,7 @@ export class App {
     this.input.onTwoFingerTap = () => this.undo()
     this.input.onLongPress = (x, y) => this.openContextMenu(x, y)
     this.bindKeys()
-    this.bindPaste()
+    this.ingest = new Ingest(this)
 
     // Fit the board on first open.
     await new Promise((r) => requestAnimationFrame(r))
@@ -176,6 +191,8 @@ export class App {
     this.renderer.flush()
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
     this.openMs = performance.now()
+    // A link to an item or bookmark in the address: go straight there.
+    if (this.nav.openFromHash()) await new Promise((r) => setTimeout(r, this.nav.lastFlightMs + 50))
     document.body.dataset.ready = 'true'
   }
 
@@ -283,6 +300,17 @@ export class App {
     return id
   }
 
+  /** A document's text as markdown, the same text an agent reads. */
+  readDocMarkdown(id: string) {
+    return docMarkdown(this.board.docContent(id))
+  }
+
+  /** Replace a document's text with markdown (one undo step). */
+  async setDocMarkdown(id: string, md: string) {
+    const f = this.board.docContent(id)
+    if (f) (await import('./agent/docText')).setDocMarkdown(f, md)
+  }
+
   addDoc() {
     const c = this.viewportCenter()
     this.board.stopCapturing()
@@ -326,7 +354,7 @@ export class App {
   }
 
   /** Camera for being inside an item: room around documents for notes in the margin; boards fill the screen. */
-  private diveView(it: Item) {
+  diveView(it: Item) {
     const { w, h } = this.camera.viewport.peek()
     const pad = it.type === 'board' ? Math.max(56, Math.min(w, h) * 0.06) : Math.max(56, Math.min(w, h) * 0.1)
     return this.camera.fitState(itemBox(it), pad, MAX_ZOOM)
@@ -340,6 +368,18 @@ export class App {
   private fullscreenView(it: Item) {
     const cap = it.type === 'note' || it.type === 'doc' ? 2.5 / (it.s ?? 1) : MAX_ZOOM
     return this.camera.fitState(itemBox(it), 0, cap)
+  }
+
+  /**
+   * Be inside an item (or on the root board, for null) without moving the
+   * camera: search, links and bookmarks fly the camera there themselves.
+   * Esc then backs out to the board around it.
+   */
+  setFocus(id: string | null) {
+    this.exitFullscreen(false)
+    this.state.editing.value = null
+    this.diveStack = []
+    this.state.focus.value = id
   }
 
   /** True when full screen dived in by itself, so leaving it backs out too. */
@@ -812,7 +852,7 @@ export class App {
   copy() {
     const items = this.snapshotSelection().filter((i) => i.type !== 'doc')
     if (!items.length) return
-    void navigator.clipboard?.writeText(CLIP_PREFIX + JSON.stringify(items)).catch(() => {})
+    void navigator.clipboard?.writeText(this.ingest.clipboardText(items)).catch(() => {})
   }
 
   private bindKeys() {
@@ -823,6 +863,8 @@ export class App {
     const toolKeys: Record<string, ToolId> = { v: 'select', d: 'draw', p: 'draw', e: 'eraser', h: 'hand', a: 'arrow', l: 'line', t: 'text', n: 'note' }
     const shapeKeys: Record<string, ShapeKind> = { r: 'rect', o: 'ellipse', g: 'diamond' }
     window.addEventListener('keydown', (e) => {
+      // A document's own menu (the / menu) used this key.
+      if (docKeysUsed.has(e)) return
       if (e.key === 'Escape') {
         if (this.menu.isOpen || this.sheet.isOpen) {
           this.menu.close()
@@ -954,32 +996,7 @@ export class App {
       }
     })
   }
-
-  private bindPaste() {
-    window.addEventListener('paste', (e) => {
-      if (this.state.editing.peek()) return
-      const text = e.clipboardData?.getData('text/plain')?.trim()
-      if (!text) return
-      e.preventDefault()
-      if (text.startsWith(CLIP_PREFIX)) {
-        try {
-          this.pasteItems(JSON.parse(text.slice(CLIP_PREFIX.length)))
-        } catch {
-          /* not ours after all */
-        }
-        return
-      }
-      if (looksLikeUrl(text)) this.addEmbed(text)
-      else {
-        const c = this.viewportCenter()
-        const id = this.board.create({ type: 'note', x: c.x - 110, y: c.y - 110, w: 220, h: 220, text, color: NOTE_COLORS[0] })
-        this.state.select([id])
-      }
-    })
-  }
 }
 
 export { perf }
-
-const CLIP_PREFIX = 'riff-items:'
 

@@ -11,8 +11,9 @@ create  {op:"create", type, ref?, parent?, ...}
   note:   x, y, w?, h?, text, color? (yellow|pink|green|blue)
   arrow / line: from, to (each an item id, "$ref", or {x,y}; ends on items attach and follow them), text? (label), route? (straight|curve|elbow), startHead?/endHead? (none|arrow|triangle|dot|bar|diamond), color?, dash?, size?
   board:  x, y, w?, h?, title  (a nested board: a board inside this one; put items in it with parent)
-  doc:    x, y, w?, h?, markdown  (rich text document; # headings, - bullets, 1. lists, paragraphs)
+  doc:    x, y, w?, h?, markdown  (rich text document, GitHub markdown: # to ### headings, - bullets, 1. lists, - [ ] checklists, > quotes, \`\`\`lang fenced code, | tables |, [links](url), **bold** _italic_ \`code\` ~~strike~~, ---)
   embed:  x, y, w?, h?, url, title?  (live website, YouTube or Figma link)
+  link:   x, y, url, title?  (link card: the open board fills in the page's title, summary and picture)
   ink:    points [[x,y], ...], color?, size?, highlight?  (freehand stroke: circle things, underline, sketch)
   parent: put the item inside a board, document or embed; x, y are then in that item's own units.
   colors: black, red, blue, green, orange, purple, grey, white, or #rrggbb.

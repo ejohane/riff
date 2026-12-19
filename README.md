@@ -44,6 +44,8 @@ Useful URLs:
 | Grid | Cmd+' shows a dot grid and moves snap to it | | |
 | Menus | Right-click for a context menu, ? for every shortcut | | Long-press for the menu, two-finger tap to undo, flicked pans glide |
 | Edit a note, document or embed | Double-click; click the board or Esc to leave | | |
+| Write in a document | Type markdown as you go: `#`, `##`, `###` headings, `-` bullets, `1.` numbers, `[ ]` checklist, `>` quote, ` ``` ` code (add a language: ` ```ts `), `---` divider, `**bold**`, `_italic_`, `` `code` ``, `~~strike~~`. Or type `/` for every block, tables included. The format bar above the toolbar shows the block you're in and has bold, italic, link, lists, checklist, quote, code, table and divider; in a table it adds and removes rows and columns, in code it picks the language. Cmd+K links a word (while you write in a document; Cmd+F still searches); the link card opens, edits or removes it; Cmd-click opens a link. Tab walks table cells and nests list items. Paste markdown and it becomes formatted blocks | | |
+| Tick a checkbox | Click it, no need to open the document | | Tap it |
 | Stacking order | ] bring to front, [ send to back | | |
 | Zoom to | Shift+1 everything, Shift+2 the selection | | |
 | Export | Shift+Cmd+E PNG of the selection (or the whole board), SVG from the menu, Shift+Cmd+C copies a PNG | | |

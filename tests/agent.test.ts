@@ -51,7 +51,7 @@ describe('agent board tools', () => {
   it('reads and writes document text as markdown', () => {
     const b = new Board()
     const r = applyOps(b, [{ op: 'create', ref: 'd', type: 'doc', x: 0, y: 0, markdown: '# Plan\n\nShip it.\n\n- one\n- two' }])
-    expect(docMarkdown(b.docContent(r.created.d))).toBe('# Plan\nShip it.\n- one\n- two')
+    expect(docMarkdown(b.docContent(r.created.d))).toBe('# Plan\n\nShip it.\n\n- one\n- two')
     applyOps(b, [{ op: 'update', id: r.created.d, appendMarkdown: '1. three' }])
     expect(readBoard(b).items[0].markdown).toContain('1. three')
     expect(findItems(b, { text: 'ship it' }).count).toBe(1)

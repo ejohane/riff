@@ -1,4 +1,5 @@
 import type { App } from '../app'
+import { download, openLink } from '../render/items/media'
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const MOD = isMac ? '⌘' : 'Ctrl+'
@@ -41,10 +42,30 @@ export class ContextMenu {
     const grouped = sel.some((i) => i.groupId)
     const allLocked = n > 0 && sel.every((i) => i.locked)
     const open = n === 1 && a.expandTarget() === sel[0].id && !sel[0].locked
+    const one = n === 1 ? sel[0] : null
+    const url = one && (one.type === 'link' || one.type === 'embed') ? one.url : null
+    const asset = one && 'asset' in one && one.asset ? { id: one.asset, name: one.name } : null
     return [
+      [
+        { id: 'open-link', label: 'Open link in new tab', show: () => !!url, run: () => openLink(url!) },
+        {
+          id: 'as-embed',
+          label: one?.type === 'link' && one.embeddable === false ? 'Show as live page (site may refuse)' : 'Show as live page',
+          show: () => one?.type === 'link',
+          run: () => a.ingest.toggleLinkEmbed(one!.id),
+        },
+        { id: 'as-card', label: 'Show as link card', show: () => one?.type === 'embed', run: () => a.ingest.toggleLinkEmbed(one!.id) },
+        { id: 'download', label: 'Download', show: () => !!asset, run: () => download(a.board, asset!.id, asset!.name) },
+      ],
       [
         { id: 'open', label: 'Open', keys: 'Enter', show: () => open, run: () => a.diveInto(sel[0].id) },
         { id: 'fullscreen', label: a.state.fullscreen.peek() ? 'Exit full screen' : 'Full screen', keys: 'F', show: () => open || (!n && !!a.state.focus.peek()), run: () => a.toggleFullscreen() },
+      ],
+      [
+        { id: 'link', label: sel.some((i) => i.link) ? 'Change link…' : 'Link to…', show: any, run: () => a.nav.pickLink() },
+        { id: 'follow-link', label: 'Follow link', show: () => n === 1 && !!sel[0].link, run: () => void a.nav.follow(sel[0].link!) },
+        { id: 'unlink', label: 'Remove link', show: () => sel.some((i) => i.link), run: () => a.nav.unlinkSelection() },
+        { id: 'copy-link', label: 'Copy link to this item', show: () => n === 1, run: () => void a.nav.copyLink(sel[0].id) },
       ],
       [
         { id: 'cut', label: 'Cut', keys: `${MOD}X`, show: any, run: () => (a.copy(), a.deleteSelection()) },
@@ -74,6 +95,9 @@ export class ContextMenu {
       [
         { id: 'zoom-sel', label: 'Zoom to selection', keys: `${SHIFT}2`, show: any, run: () => a.zoomToSelection() },
         { id: 'zoom-fit', label: 'Zoom to fit', keys: `${SHIFT}1`, run: () => a.zoomToFit() },
+        { id: 'search', label: 'Search', keys: `${MOD}K`, show: () => !n, run: () => a.nav.finder.open('go') },
+        { id: 'bookmark', label: 'Bookmark this view', keys: 'B', show: () => !n, run: () => a.nav.finder.open('places', { rename: a.nav.addBookmark().id }) },
+        { id: 'minimap', label: a.nav.minimap.visible ? 'Hide map' : 'Show map', keys: 'M', run: () => a.nav.minimap.toggle() },
         { id: 'grid', label: a.state.grid.peek() ? 'Hide grid' : 'Show grid', keys: `${MOD}'`, run: () => a.toggleGrid() },
         { id: 'unlock-all', label: 'Unlock all', show: () => a.board.all().some((i) => i.locked), run: () => a.unlockAll() },
         { id: 'select-all', label: 'Select all', keys: `${MOD}A`, run: () => a.state.select(a.board.ids()) },
@@ -187,6 +211,31 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['Export PNG', `${SHIFT}${MOD}E`],
       ['Copy as PNG', `${SHIFT}${MOD}C`],
       ['Shortcuts', '?'],
+    ],
+  ],
+  [
+    'Writing in a document',
+    [
+      ['Any block: heading, list, checklist, code, table…', '/'],
+      ['Heading 1 / 2 / 3', '# / ## / ###'],
+      ['Bulleted / numbered list / checklist', '- / 1. / [ ]'],
+      ['Quote / code block / divider', '> / ``` / ---'],
+      ['Bold / italic / strikethrough', `${MOD}B / I / ${SHIFT}${MOD}S`],
+      ['Inline code', `${MOD}E or \`code\``],
+      ['Link the word', `${MOD}K`],
+      ['Open a link', `${MOD}click`],
+      ['Next table cell, indent list item', 'Tab'],
+    ],
+  ],
+  [
+    'Find your way',
+    [
+      ['Search this board and the boards in it', `${MOD}K or /`],
+      ['Bookmark this view', 'B'],
+      ['Jump to bookmark 1 to 9', '1 … 9'],
+      ['Back to where you were', `${ALT}←`],
+      ['Show or hide the map', 'M'],
+      ['Link an item somewhere', 'Right-click › Link to…'],
     ],
   ],
   [

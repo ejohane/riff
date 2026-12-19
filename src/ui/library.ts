@@ -108,7 +108,19 @@ export class LibraryScreen {
     })
     el.addEventListener('keydown', (e) => this.onKey(e))
     // Nothing here reaches the board underneath.
-    for (const ev of ['pointerdown', 'wheel', 'paste', 'copy', 'cut'] as const) el.addEventListener(ev, (e) => e.stopPropagation())
+    for (const ev of ['pointerdown', 'wheel', 'paste', 'copy', 'cut', 'dragover', 'drop'] as const) el.addEventListener(ev, (e) => e.stopPropagation())
+    // While it is open, find (Cmd+F, Cmd+K) means search the library, not the board behind it.
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (!this.isOpen || !(e.metaKey || e.ctrlKey) || e.altKey || (e.code !== 'KeyF' && e.code !== 'KeyK')) return
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        this.search.focus()
+        this.search.select()
+      },
+      true,
+    )
     el.addEventListener('pointerdown', (e) => {
       if (!this.menu.contains(e.target as Node)) this.hideMenu()
     })
