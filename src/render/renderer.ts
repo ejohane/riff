@@ -17,6 +17,7 @@ import { NoteView } from './items/note'
 import { ShapeView } from './items/shape'
 import { ArrowView } from './items/arrow'
 import { TextView } from './items/text'
+import { FrameView } from './items/frame'
 import type { ItemView } from './items/types'
 
 /** Embeds narrower than this on screen show a placeholder instead of a live page. */
@@ -31,6 +32,11 @@ const MOUNT_BATCH = 60
 const MOUNT_BUDGET_MS = 5
 /** Below this zoom, text and document bodies are hidden. */
 const LOD_FAR = 0.2
+/**
+ * Semantic zoom: below these on-screen widths an item turns into a title
+ * card, and whatever belongs to it is hidden until you zoom closer.
+ */
+export const CARD_WIDTH: Partial<Record<Item['type'], number>> = { doc: 160, embed: 160, frame: 200, note: 48 }
 /** Grid spacing in world units. */
 export const GRID = 20
 
@@ -50,6 +56,8 @@ export class Renderer {
   private disposers: (() => void)[] = []
   readonly overlayLayer: Overlay
   private gridEl: HTMLDivElement
+  /** Items currently drawn as title cards. */
+  private cards = new Set<string>()
 
   constructor(
     container: HTMLElement,
@@ -93,6 +101,13 @@ export class Renderer {
           this.gridEl.style.backgroundSize = `${step}px ${step}px`
           this.gridEl.style.backgroundPosition = `${x * z - step / 2}px ${y * z - step / 2}px`
         }
+      }),
+    )
+    this.disposers.push(
+      effect(() => {
+        void state.focus.value
+        this.cullDirty = true
+        this.schedule()
       }),
     )
     let prevEditing: string | null = null
@@ -211,6 +226,8 @@ export class Renderer {
         return new EmbedView(item)
       case 'doc':
         return new DocView(item, this.board)
+      case 'frame':
+        return new FrameView(item, this.board)
     }
   }
 
@@ -270,6 +287,7 @@ export class Renderer {
     const visible = this.index.query(this.overscanBox())
     const editing = this.state.editing.peek()
     if (editing) visible.add(editing)
+    for (const id of visible) if (this.hiddenByCard(id)) visible.delete(id)
     for (const id of this.mounted) if (!visible.has(id)) this.unmount(id)
     const toMount: string[] = []
     for (const id of visible) if (!this.mounted.has(id)) toMount.push(id)
@@ -296,7 +314,60 @@ export class Renderer {
       this.cullDirty = true
       this.schedule()
     }
+    this.updateCards()
     this.updateLiveEmbeds()
+  }
+
+  /** Is this item drawn as a title card at the current zoom? */
+  isCard(it: Item) {
+    const min = CARD_WIDTH[it.type]
+    return min !== undefined && it.w * this.camera.z < min && it.id !== this.state.focus.peek()
+  }
+
+  /** Items that belong to something shown as a card are hidden. */
+  hiddenByCard(id: string) {
+    const it = this.board.get(id)
+    if (!it?.parentId) return false
+    for (const a of this.board.ancestors(id)) if (this.isCard(a)) return true
+    return false
+  }
+
+  private updateCards() {
+    for (const id of this.mounted) {
+      const it = this.board.get(id)
+      if (!it || CARD_WIDTH[it.type] === undefined) continue
+      const on = this.isCard(it)
+      if (on === this.cards.has(id)) continue
+      const el = this.views.get(id)!.el
+      if (on) {
+        this.cards.add(id)
+        if (it.type !== 'note') {
+          let face = el.querySelector(':scope > .riff-cardface') as HTMLDivElement | null
+          if (!face) {
+            face = document.createElement('div')
+            face.className = 'riff-cardface'
+            el.append(face)
+          }
+          const n = this.board.withDescendants([id]).length - 1
+          face.innerHTML = `<b></b><span></span>`
+          face.firstElementChild!.textContent = this.cardTitle(it)
+          face.lastElementChild!.textContent = it.type === 'frame' ? `Board · ${n} item${n === 1 ? '' : 's'}` : it.type === 'doc' ? 'Document' : 'Embed'
+        }
+      } else this.cards.delete(id)
+      el.classList.toggle('card', on)
+    }
+  }
+
+  cardTitle(it: Item): string {
+    if (it.type === 'frame') return it.text || 'Untitled board'
+    if (it.type === 'embed') return it.title || it.url
+    if (it.type === 'doc') {
+      const f = this.board.docContent(it.id)
+      const first = f?.toArray()[0]
+      const t = first ? first.toString().replace(/<[^>]+>/g, '').trim() : ''
+      return t || 'Untitled document'
+    }
+    return ''
   }
 
   /** Decide which embeds run live: on screen, big enough to use, biggest first, capped. */
@@ -309,7 +380,7 @@ export class Renderer {
       const item = this.board.get(id)
       if (!item || item.type !== 'embed') continue
       const onScreen = boxIntersects(itemBox(item), vp)
-      const bigEnough = item.w * z >= LIVE_MIN_SCREEN_WIDTH
+      const bigEnough = item.w * z >= LIVE_MIN_SCREEN_WIDTH && !this.cards.has(id)
       if (id === editing) candidates.push({ id, area: Infinity })
       else if (onScreen && bigEnough) candidates.push({ id, area: item.w * item.h })
     }
@@ -329,6 +400,9 @@ export class Renderer {
       const it = this.board.get(id)
       if (!it || (best && best.z > it.z)) continue
       if (it.locked && !opts.includeLocked) continue
+      // Inside a board you dived into, its empty space acts like the canvas.
+      if (it.type === 'frame' && it.id === this.state.focus.peek()) continue
+      if (it.parentId && this.hiddenByCard(it.id)) continue
       if (!itemHit(it, p, tol)) continue
       best = it
     }

@@ -52,7 +52,7 @@ export const resizePatches = (
   hx: number,
   hy: number,
   pointer: Vec,
-  opts: { shift?: boolean; alt?: boolean } = {},
+  opts: { shift?: boolean; alt?: boolean; lockAspect?: boolean } = {},
 ): Map<string, Partial<Item>> => {
   const rot = frame.rot ?? 0
   const c = frameCenter(frame)
@@ -64,7 +64,7 @@ export const resizePatches = (
   const k = opts.alt ? 2 : 1
   let w = hx ? Math.max(MIN_SIZE, dxL * hx * k) : frame.w
   let h = hy ? Math.max(MIN_SIZE, dyL * hy * k) : frame.h
-  const aspect = items.length > 1 || items.some((i) => i.type === 'ink' || (i.type === 'text' && hx && hy))
+  const aspect = opts.lockAspect ?? (items.length > 1 || items.some((i) => i.type === 'ink' || (i.type === 'text' && hx && hy)))
   if ((opts.shift || (aspect && hx && hy)) && frame.w && frame.h) {
     const s = hx && hy ? Math.max(w / frame.w, h / frame.h) : hx ? w / frame.w : h / frame.h
     w = frame.w * s

@@ -1,19 +1,19 @@
-import { effect } from '@preact/signals-core'
+import { effect, signal } from '@preact/signals-core'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import { Board } from './core/board'
-import { Camera } from './core/camera'
+import { Camera, MAX_ZOOM, unitFor, type CameraState } from './core/camera'
 import { looksLikeUrl, resolveEmbed } from './core/embeds'
 import { ARROW_LABEL_SIZES, AppState, LABEL_SIZES, TEXT_SIZES, type TextSize, type ToolId } from './core/state'
 import { alignPatches, distributePatches, type AlignKind } from './core/arrange'
 import { boxUnion } from './core/geom'
 import { movePatches } from './core/transform'
-import { itemBox, type Align, type ArrowHead, type ArrowRoute, type Dash } from './core/board'
+import { DIVEABLE, itemBox, type Align, type ArrowHead, type ArrowRoute, type Dash } from './core/board'
 import { exportSvg, svgToPng } from './export/svg'
 import { ContextMenu, ShortcutSheet } from './ui/menu'
 import { perf } from './perf/monitor'
 import { PerfOverlay } from './perf/overlay'
 import { Renderer } from './render/renderer'
-import { seedBench, seedWelcome } from './seed'
+import { seedBench, seedDive, seedWelcome } from './seed'
 import { InputManager } from './tools/input'
 import { ArrowTool, DrawTool, EraserTool, HandTool, NOTE_COLORS, NoteTool, SelectTool, ShapeTool, TextTool, type ToolContext } from './tools/tools'
 import type { Item, NewItem } from './core/board'
@@ -52,6 +52,7 @@ export class App {
     this.board.undo.clear()
     if (this.board.size === 0) {
       if (this.opts.bench) seedBench(this.board, this.opts.bench.n, this.opts.bench.embeds, this.opts.bench.embedUrl)
+      else if (new URLSearchParams(location.search).get('demo') === 'dive') seedDive(this.board, new URL('demo-site.html', location.href).href)
       else seedWelcome(this.board)
       this.board.undo.clear()
     }
@@ -63,6 +64,7 @@ export class App {
       state: this.state,
       renderer: this.renderer,
       setTool: (t) => (this.state.tool.value = t),
+      dive: (id) => this.diveInto(id),
     }
     this.tools = {
       select: new SelectTool(ctx),
@@ -118,6 +120,12 @@ export class App {
     })
 
     new Toolbar(this.container, this)
+    this.watchZoomForDive()
+    this.buildBreadcrumb()
+    effect(() => {
+      // Whatever you make while dived into something belongs to it.
+      this.board.defaultParent = this.state.focus.value
+    })
     this.menu = new ContextMenu(this.container, this)
     this.sheet = new ShortcutSheet(this.container)
     this.renderer.root.addEventListener('contextmenu', (e) => {
@@ -169,8 +177,9 @@ export class App {
     const info = resolveEmbed(url)
     if (!info) return null
     const c = this.viewportCenter()
+    const u = unitFor(this.camera.z)
     this.board.stopCapturing()
-    const id = this.board.create({ type: 'embed', x: c.x - info.w / 2, y: c.y - info.h / 2, w: info.w, h: info.h + 28, url, title: info.title })
+    const id = this.board.create({ type: 'embed', x: c.x - (info.w / 2) * u, y: c.y - (info.h / 2) * u, w: info.w * u, h: (info.h + 28) * u, s: u, url, title: info.title })
     this.board.stopCapturing()
     this.state.tool.value = 'select'
     this.state.select([id])
@@ -180,12 +189,154 @@ export class App {
   addDoc() {
     const c = this.viewportCenter()
     this.board.stopCapturing()
-    const id = this.board.create({ type: 'doc', x: c.x - 220, y: c.y - 160, w: 440, h: 320 })
+    const u = unitFor(this.camera.z)
+    const id = this.board.create({ type: 'doc', x: c.x - 220 * u, y: c.y - 160 * u, w: 440 * u, h: 320 * u, s: u })
     this.board.stopCapturing()
     this.state.tool.value = 'select'
     this.state.select([id])
     this.state.editing.value = id
     return id
+  }
+
+  /** A new, empty board inside this one, sized to fill most of the screen. */
+  addFrame() {
+    const c = this.viewportCenter()
+    const u = unitFor(this.camera.z)
+    this.board.stopCapturing()
+    const id = this.board.create({ type: 'frame', x: c.x - 480 * u, y: c.y - 300 * u, w: 960 * u, h: 600 * u, s: u, text: 'New board', color: '#0b7cff' })
+    this.board.stopCapturing()
+    this.state.tool.value = 'select'
+    this.state.select([id])
+    return id
+  }
+
+  /** Camera positions to return to, one per level dived. */
+  private diveStack: { id: string; cam: CameraState }[] = []
+
+  /**
+   * Glide into an item until it fills the screen. While inside, new ink,
+   * shapes and notes belong to it. Documents and embeds take input directly.
+   */
+  diveInto(id: string) {
+    const it = this.board.get(id)
+    if (!it || !DIVEABLE.has(it.type)) return
+    const cur = this.state.focus.peek()
+    if (cur !== id) this.diveStack.push({ id, cam: { ...this.camera.state.peek() } })
+    const { w, h } = this.camera.viewport.peek()
+    // Leave room around documents for notes in the margin; boards fill the screen.
+    const pad = it.type === 'frame' ? Math.max(56, Math.min(w, h) * 0.06) : Math.max(56, Math.min(w, h) * 0.1)
+    this.camera.animateTo(this.camera.fitState(itemBox(it), pad, MAX_ZOOM), 420)
+    this.state.focus.value = id
+    this.state.select([])
+    if (it.type !== 'frame' && this.state.tool.peek() === 'select') this.state.editing.value = id
+  }
+
+  /** Back out one level: to the board around this item, where you were before diving. */
+  exitFocus(animate = true) {
+    const id = this.state.focus.peek()
+    if (!id) return
+    this.state.editing.value = null
+    const top = this.diveStack.length && this.diveStack[this.diveStack.length - 1].id === id ? this.diveStack.pop() : undefined
+    const parent = this.board.ancestors(id).find((a) => DIVEABLE.has(a.type))
+    this.state.focus.value = parent?.id ?? null
+    this.state.select([id])
+    if (!animate) return
+    if (top) this.camera.animateTo(top.cam, 420)
+    else {
+      const b = parent ? itemBox(parent) : this.renderer.contentBounds()
+      if (b) this.camera.animateTo(this.camera.fitState(b, 60, MAX_ZOOM), 420)
+    }
+  }
+
+  /** Jump out to a level in the breadcrumb (null is the top board). */
+  exitTo(id: string | null) {
+    while (this.state.focus.peek() && this.state.focus.peek() !== id) this.exitFocus(false)
+    if (id) {
+      const it = this.board.get(id)
+      if (it) this.camera.animateTo(this.camera.fitState(itemBox(it), 40, MAX_ZOOM), 420)
+    } else this.zoomToFit()
+  }
+
+  /**
+   * Zooming by hand: once a document, embed or board under the middle of the
+   * screen fills most of it, snap into it; zoom back out and you leave it.
+   */
+  private watchZoomForDive() {
+    let lastZ = this.camera.z
+    let timer = 0
+    let zoomedIn = false
+    effect(() => {
+      const { z } = this.camera.state.value
+      if (z === lastZ) return
+      zoomedIn = z > lastZ
+      lastZ = z
+      if (this.camera.isAnimating) return
+      const { w, h } = this.camera.viewport.peek()
+      const fill = (it: Item) => Math.max((it.w * z) / w, (it.h * z) / h)
+      // Leaving: the item you are in has shrunk well below the screen.
+      const f = this.state.focus.peek()
+      const fi = f ? this.board.get(f) : undefined
+      if (fi && fill(fi) < 0.5) {
+        this.diveStack = this.diveStack.filter((d) => d.id !== f)
+        this.state.editing.value = null
+        const parent = this.board.ancestors(f!).find((a) => DIVEABLE.has(a.type))
+        this.state.focus.value = parent?.id ?? null
+      }
+      clearTimeout(timer)
+      if (!zoomedIn) return
+      timer = window.setTimeout(() => {
+        if (this.camera.isAnimating) return
+        const c = this.viewportCenter()
+        const z2 = this.camera.z
+        const hits = this.renderer.index
+          .query({ x: c.x - 0.5 / z2, y: c.y - 0.5 / z2, w: 1 / z2, h: 1 / z2 })
+        let best: Item | undefined
+        for (const id of hits) {
+          const it = this.board.get(id)
+          if (!it || !DIVEABLE.has(it.type) || it.id === this.state.focus.peek()) continue
+          if (this.renderer.hiddenByCard(it.id)) continue
+          const b = itemBox(it)
+          if (c.x < b.x || c.y < b.y || c.x > b.x + b.w || c.y > b.y + b.h) continue
+          if (!best || it.z > best.z) best = it
+        }
+        if (best && fill(best) >= 0.6) this.diveInto(best.id)
+      }, 220)
+    })
+  }
+
+  /** "Board › Launch plan › Research": where you are, and a way back out. */
+  private buildBreadcrumb() {
+    const el = document.createElement('nav')
+    el.className = 'riff-crumbs'
+    el.dataset.testid = 'crumbs'
+    el.hidden = true
+    el.addEventListener('pointerdown', (e) => e.stopPropagation())
+    this.container.append(el)
+    const tick = signal(0)
+    this.board.onChange(() => tick.value++)
+    effect(() => {
+      const f = this.state.focus.value
+      void tick.value
+      el.hidden = !f
+      if (!f) return
+      const it = this.board.get(f)
+      if (!it) return
+      const chain = [...this.board.ancestors(f).filter((a) => DIVEABLE.has(a.type)).reverse(), it]
+      el.innerHTML = ''
+      const crumb = (label: string, id: string | null) => {
+        const b = document.createElement('button')
+        b.textContent = label
+        b.dataset.target = id ?? 'board'
+        b.addEventListener('click', () => (id === f ? this.diveInto(f) : this.exitTo(id)))
+        return b
+      }
+      el.append(crumb('Board', null))
+      for (const a of chain) {
+        const sep = document.createElement('i')
+        sep.textContent = '›'
+        el.append(sep, crumb(this.renderer.cardTitle(a), a.id))
+      }
+    })
   }
 
   undo() {
@@ -207,9 +358,10 @@ export class App {
     const sel = this.state.selection.peek()
     if (!sel.size) return
     this.board.stopCapturing()
-    this.board.delete(sel)
+    this.board.delete(this.board.withDescendants(sel))
     this.board.stopCapturing()
     this.state.select([])
+    if (this.state.focus.peek() && !this.board.has(this.state.focus.peek()!)) this.state.focus.value = null
   }
 
   /** Save the whole board, document text included, as one binary file. */
@@ -345,13 +497,15 @@ export class App {
 
   bringToFront() {
     this.board.stopCapturing()
-    this.board.bringToFront([...this.state.selection.peek()])
+    this.board.bringToFront(this.board.withDescendants(this.state.selection.peek()))
     this.board.stopCapturing()
   }
 
   sendToBack() {
     this.board.stopCapturing()
-    this.board.sendToBack([...this.state.selection.peek()])
+    // Send the selection back but keep what belongs to it just above it.
+    const ids = this.board.withDescendants(this.state.selection.peek())
+    this.board.sendToBack(ids)
     this.board.stopCapturing()
   }
 
@@ -421,7 +575,7 @@ export class App {
 
   /** Snapshot the selection (arrows keep bindings only to shapes that come along). */
   private snapshotSelection(): Item[] {
-    return [...this.state.selection.peek()]
+    return this.board.withDescendants(this.state.selection.peek())
       .map((id) => this.board.get(id))
       .filter((it): it is Item => !!it)
       .sort((a, b) => a.z - b.z)
@@ -430,33 +584,39 @@ export class App {
   /** Add copies of items, offset, with new ids, re-linking arrows between copied shapes. */
   pasteItems(src: Item[], offset = { x: 24, y: 24 }) {
     if (!src.length) return
-    const ids = new Map<string, string>()
-    const newIds: string[] = []
+    // New ids up front, so items keep belonging to their copied parents.
+    const ids = new Map<string, string>(src.map((i) => [i.id, Math.random().toString(36).slice(2, 12)]))
+    const top: string[] = []
     this.board.stopCapturing()
     this.board.transact(() => {
+      const parentOf = (it: Item) => (it.parentId && ids.get(it.parentId)) || undefined
       for (const it of src.filter((i) => i.type !== 'arrow')) {
-        const { id, z, ...rest } = it as any
-        const nid = this.board.create({ ...rest, x: it.x + offset.x, y: it.y + offset.y } as NewItem)
-        ids.set(id, nid)
-        newIds.push(nid)
+        const { id, z, parentId, ...rest } = it as any
+        const nid = ids.get(id)!
+        const p = parentOf(it)
+        this.board.create({ ...rest, id: nid, ...(p ? { parentId: p } : {}), x: it.x + offset.x, y: it.y + offset.y } as NewItem)
+        if (!p) top.push(nid)
       }
       for (const it of src.filter((i) => i.type === 'arrow')) {
         if (it.type !== 'arrow') continue
-        const { id, z, ...rest } = it as any
+        const { id, z, parentId, ...rest } = it as any
         const sb = it.startBind && ids.get(it.startBind)
         const eb = it.endBind && ids.get(it.endBind)
-        const nid = this.board.create({
+        const p = parentOf(it)
+        this.board.create({
           ...rest,
+          id: ids.get(id),
+          ...(p ? { parentId: p } : {}),
           start: sb ? { x: it.start.x + offset.x, y: it.start.y + offset.y } : { x: it.a.x + offset.x, y: it.a.y + offset.y },
           end: eb ? { x: it.end.x + offset.x, y: it.end.y + offset.y } : { x: it.b.x + offset.x, y: it.b.y + offset.y },
           startBind: sb || null,
           endBind: eb || null,
         } as NewItem)
-        newIds.push(nid)
+        if (!p) top.push(ids.get(id)!)
       }
     })
     this.board.stopCapturing()
-    this.state.select(newIds)
+    this.state.select(top)
   }
 
   duplicate() {
@@ -485,7 +645,8 @@ export class App {
         }
         if (this.state.editing.peek()) this.state.editing.value = null
         else if (this.state.tool.peek() !== 'select') this.state.tool.value = 'select'
-        else this.state.select([])
+        else if (this.state.selection.peek().size) this.state.select([])
+        else if (this.state.focus.peek()) this.exitFocus()
         ;(document.activeElement as HTMLElement | null)?.blur?.()
         this.renderer.root.focus({ preventScroll: true })
         return

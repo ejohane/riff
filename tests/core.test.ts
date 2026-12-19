@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 import { Board } from '../src/core/board'
-import { Camera } from '../src/core/camera'
+import { Camera, MAX_ZOOM, MIN_ZOOM } from '../src/core/camera'
 import { resolveEmbed } from '../src/core/embeds'
 import { SpatialIndex } from '../src/core/spatial'
 import { normalizeInk } from '../src/render/ink'
@@ -31,10 +31,10 @@ describe('camera', () => {
 
   it('clamps zoom', () => {
     const c = new Camera()
-    c.zoomAt({ x: 0, y: 0 }, 1000)
-    expect(c.z).toBe(8)
-    c.zoomAt({ x: 0, y: 0 }, 0.0001)
-    expect(c.z).toBe(0.05)
+    c.zoomAt({ x: 0, y: 0 }, 1e6)
+    expect(c.z).toBe(MAX_ZOOM)
+    c.zoomAt({ x: 0, y: 0 }, 1e-6)
+    expect(c.z).toBe(MIN_ZOOM)
   })
 
   it('fits a box in the viewport', () => {

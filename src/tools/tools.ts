@@ -1,5 +1,5 @@
 import type { ArrowItem, Board, Item } from '../core/board'
-import { itemBox } from '../core/board'
+import { DIVEABLE, itemBox } from '../core/board'
 import { boxUnion } from '../core/geom'
 import { frameCenter, snapRotation, type Frame } from '../core/rotation'
 import { snapBox, snapPoint } from '../core/snap'
@@ -7,7 +7,7 @@ import { movePatches, resizePatches, rotatePatches } from '../core/transform'
 import { HANDLE_POS, selectionFrame, type HandleId } from '../render/overlay'
 import { GRID } from '../render/renderer'
 import { snapAngle } from '../core/arrows'
-import type { Camera } from '../core/camera'
+import { unitFor, type Camera } from '../core/camera'
 import { boxFromPoints, dist, type Vec } from '../core/geom'
 import { ARROW_LABEL_SIZES, LABEL_SIZES, TEXT_SIZES, type AppState, type ToolId } from '../core/state'
 import { normalizeInk } from '../render/ink'
@@ -20,11 +20,16 @@ export interface ToolContext {
   state: AppState
   renderer: Renderer
   setTool: (t: ToolId) => void
+  /** Glide into an item until it fills the screen. */
+  dive?: (id: string) => void
 }
+
+/** Size unit for new items at the current zoom (see unitFor). */
+const unit = (c: ToolContext) => unitFor(c.camera.z)
 
 const DRAG_THRESHOLD_PX = 3
 const DOUBLE_CLICK_MS = 350
-const EDITABLE = new Set(['note', 'doc', 'embed', 'shape', 'arrow', 'text'])
+const EDITABLE = new Set(['note', 'doc', 'embed', 'shape', 'arrow', 'text', 'frame'])
 
 type SelectState =
   | 'idle'
@@ -46,6 +51,8 @@ export class SelectTool implements Tool {
   private origin: Vec = { x: 0, y: 0 }
   private originScreen: Vec = { x: 0, y: 0 }
   private snapshot: Item[] = []
+  /** The selection itself, without the items that belong to it. */
+  private primary: Item[] = []
   private frame: Frame | null = null
   private handle: [number, number] = [0, 0]
   private pivot: Vec = { x: 0, y: 0 }
@@ -63,6 +70,12 @@ export class SelectTool implements Tool {
 
   private selectedItems(): Item[] {
     return [...this.c.state.selection.peek()].map((id) => this.c.board.get(id)).filter((i): i is Item => !!i)
+  }
+
+  /** Items plus everything that belongs to them (ink in a document's margin moves with it). */
+  private withChildren(items: Item[]): Item[] {
+    const ids = this.c.board.withDescendants(items.map((i) => i.id))
+    return ids.map((id) => this.c.board.get(id)).filter((i): i is Item => !!i)
   }
 
   /** Clicking one member of a group selects the whole group. */
@@ -86,7 +99,8 @@ export class SelectTool implements Tool {
     if (handle) {
       const items = this.selectedItems()
       board.stopCapturing()
-      this.snapshot = items
+      this.primary = items
+      this.snapshot = this.withChildren(items)
       if (handle === 'start' || handle === 'end') {
         const ar = items[0]
         if (ar?.type === 'arrow') {
@@ -175,7 +189,8 @@ export class SelectTool implements Tool {
       case 'pointing_item':
         if (!moved) return
         board.stopCapturing()
-        this.snapshot = this.selectedItems()
+        this.primary = this.selectedItems()
+        this.snapshot = this.withChildren(this.primary)
         this.state = 'dragging'
       // falls through
       case 'dragging': {
@@ -184,7 +199,7 @@ export class SelectTool implements Tool {
         if (p.shift) Math.abs(dx) > Math.abs(dy) ? (dy = 0) : (dx = 0)
         state.guides.value = []
         if (this.snapping(p)) {
-          const nonArrows = this.snapshot.filter((i) => i.type !== 'arrow')
+          const nonArrows = this.primary.filter((i) => i.type !== 'arrow')
           const b = boxUnion(nonArrows.map(itemBox))
           if (b) {
             const r = snapBox({ ...b, x: b.x + dx, y: b.y + dy }, this.snapTargets(new Set(this.snapshot.map((i) => i.id))), SNAP_PX / camera.z, grid)
@@ -219,7 +234,7 @@ export class SelectTool implements Tool {
           pt = { x: this.handle[0] ? r.p.x : pt.x, y: this.handle[1] ? r.p.y : pt.y }
           state.guides.value = r.guides.filter((g) => (g.x1 === g.x2 ? this.handle[0] : this.handle[1]))
         }
-        board.updateMany(resizePatches(this.snapshot, f, this.handle[0], this.handle[1], pt, { shift: p.shift, alt: p.alt }))
+        board.updateMany(resizePatches(this.snapshot, f, this.handle[0], this.handle[1], pt, { shift: p.shift, alt: p.alt, lockAspect: this.primary.length > 1 || this.primary.some((i) => i.type === 'ink' || i.type === 'text') ? undefined : false }))
         return
       }
       case 'rotating': {
@@ -263,7 +278,10 @@ export class SelectTool implements Tool {
     if (this.state === 'pointing_item' && this.pressed && !p.shift) {
       if (this.pendingEdit) {
         this.c.state.select([this.pressed.id])
-        this.c.state.editing.value = this.pressed.id
+        // Double-clicking a document, embed or board dives into it; once
+        // inside, a double-click edits it.
+        if (DIVEABLE.has(this.pressed.type) && this.c.dive && this.c.state.focus.peek() !== this.pressed.id) this.c.dive(this.pressed.id)
+        else this.c.state.editing.value = this.pressed.id
       } else if (this.pressed.groupId === undefined || this.pressed.groupId === null) {
         // Clicking one item of a multi-selection without dragging selects just it.
         if (this.c.state.selection.peek().size > 1) this.c.state.select([this.pressed.id])
@@ -306,7 +324,7 @@ export class DrawTool implements Tool {
 
   private size() {
     // Ink width follows the stroke-size setting; highlighter strokes are much wider.
-    const s = this.c.state.strokeSize.peek()
+    const s = this.c.state.strokeSize.peek() * unit(this.c)
     return this.highlight ? s * 7 : s * 2.4
   }
 
@@ -428,14 +446,15 @@ export class ShapeTool implements Tool {
 
   private style() {
     const { state } = this.c
+    const u = unit(this.c)
     return {
       kind: state.shapeKind.peek(),
       color: state.color.peek(),
       fill: state.fill.peek(),
       text: '',
-      size: state.strokeSize.peek(),
+      size: state.strokeSize.peek() * u,
       dash: state.dash.peek(),
-      fontSize: LABEL_SIZES[state.textSize.peek()],
+      fontSize: LABEL_SIZES[state.textSize.peek()] * u,
       align: state.align.peek(),
     }
   }
@@ -489,8 +508,9 @@ export class ShapeTool implements Tool {
       // A click places a default-size shape, centred on the click.
       board.stopCapturing()
       const k = state.shapeKind.peek()
-      const w = k === 'rect' ? 160 : 140
-      const h = k === 'rect' ? 100 : 120
+      const u = unit(this.c)
+      const w = (k === 'rect' ? 160 : 140) * u
+      const h = (k === 'rect' ? 100 : 120) * u
       this.created = board.create({ type: 'shape', x: p.world.x - w / 2, y: p.world.y - h / 2, w, h, ...this.style() })
     }
     board.stopCapturing()
@@ -555,11 +575,11 @@ export class ArrowTool implements Tool {
       startHead: this.id === 'arrow' ? state.startHead.peek() : 'none',
       endHead: this.id === 'arrow' ? state.endHead.peek() : 'none',
       color: state.color.peek(),
-      size: state.strokeSize.peek(),
+      size: state.strokeSize.peek() * unit(this.c),
       dash: state.dash.peek(),
       route: state.route.peek(),
       bend: 0,
-      fontSize: ARROW_LABEL_SIZES[state.textSize.peek()],
+      fontSize: ARROW_LABEL_SIZES[state.textSize.peek()] * unit(this.c),
       text: '',
     })
   }
@@ -580,7 +600,7 @@ export class ArrowTool implements Tool {
     if (this.state === 'pointing') {
       // A click makes a default-length arrow pointing right.
       this.create(p)
-      board.update(this.created!, { end: { x: this.origin.x + 160, y: this.origin.y } })
+      board.update(this.created!, { end: { x: this.origin.x + 160 * unit(this.c), y: this.origin.y } })
     }
     state.bindHover.value = null
     board.stopCapturing()
@@ -611,9 +631,10 @@ export class TextTool implements Tool {
 
 export const createTextAt = (c: ToolContext, at: Vec) => {
   const { board, state } = c
-  const fontSize = TEXT_SIZES[state.textSize.peek()]
+  const u = unit(c)
+  const fontSize = TEXT_SIZES[state.textSize.peek()] * u
   board.stopCapturing()
-  const id = board.create({ type: 'text', x: at.x, y: at.y - fontSize * 0.65, w: 24, h: fontSize * 1.3, text: '', color: state.color.peek(), fontSize, align: 'start' })
+  const id = board.create({ type: 'text', x: at.x, y: at.y - fontSize * 0.65, w: 24 * u, h: fontSize * 1.3, text: '', color: state.color.peek(), fontSize, align: 'start' })
   state.select([id])
   state.editing.value = id
   return id
@@ -631,7 +652,8 @@ export class NoteTool implements Tool {
   onPointerUp(p: PointerInfo) {
     const { board, state, setTool } = this.c
     board.stopCapturing()
-    const id = board.create({ type: 'note', x: p.world.x - 100, y: p.world.y - 100, w: 200, h: 200, text: '', color: NOTE_COLORS[0] })
+    const u = unit(this.c)
+    const id = board.create({ type: 'note', x: p.world.x - 100 * u, y: p.world.y - 100 * u, w: 200 * u, h: 200 * u, s: u, text: '', color: NOTE_COLORS[0] })
     board.stopCapturing()
     setTool('select')
     state.select([id])

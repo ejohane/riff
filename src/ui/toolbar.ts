@@ -30,6 +30,7 @@ const ICONS: Record<string, string> = {
   save: svg('<path d="M12 3v12m-5-5l5 5 5-5M5 21h14"/>'),
   open: svg('<path d="M12 21V9m-5 5l5-5 5 5M5 3h14"/>'),
   fit: svg('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+  frame: svg('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 8.5h18"/><rect x="7" y="11.5" width="5" height="5" rx="1"/>'),
   perf: svg('<path d="M3 12h4l3-7 4 14 3-7h4"/>'),
   highlight: svg('<path d="M9 15l-4 4h6l1.5-1.5"/><path d="M9 15l7.5-10.5 3 3L9 15z" fill="currentColor" fill-opacity=".25"/>'),
   grid: svg('<circle cx="6" cy="6" r=".6" fill="currentColor"/><circle cx="12" cy="6" r=".6" fill="currentColor"/><circle cx="18" cy="6" r=".6" fill="currentColor"/><circle cx="6" cy="12" r=".6" fill="currentColor"/><circle cx="12" cy="12" r=".6" fill="currentColor"/><circle cx="18" cy="12" r=".6" fill="currentColor"/><circle cx="6" cy="18" r=".6" fill="currentColor"/><circle cx="12" cy="18" r=".6" fill="currentColor"/><circle cx="18" cy="18" r=".6" fill="currentColor"/>'),
@@ -167,6 +168,7 @@ export class Toolbar {
     }
     bar.append(sep())
     bar.append(button('doc', 'New document', () => app.addDoc(), 'add-doc'))
+    bar.append(button('frame', 'New board inside this one (double-click it to go in)', () => app.addFrame(), 'add-frame'))
 
     const embedWrap = document.createElement('div')
     embedWrap.className = 'riff-embed-popover'
@@ -348,6 +350,7 @@ export class Toolbar {
       note: [],
       embed: [],
       doc: [],
+      frame: ['color'],
     }
 
     const boardTick = signal(0)

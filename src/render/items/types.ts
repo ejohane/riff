@@ -15,11 +15,17 @@ export interface ViewContext {
 }
 
 export const applyFrame = (el: HTMLElement, item: Item, prev?: Item) => {
-  if (!prev || prev.x !== item.x || prev.y !== item.y || prev.rot !== item.rot)
-    el.style.transform = item.rot ? `translate(${item.x}px, ${item.y}px) rotate(${item.rot}rad)` : `translate(${item.x}px, ${item.y}px)`
+  const s = item.s ?? 1
+  if (!prev || prev.x !== item.x || prev.y !== item.y || prev.rot !== item.rot || prev.s !== item.s || (item.rot && (prev.w !== item.w || prev.h !== item.h))) {
+    // Origin is the top-left corner; rotation turns about the centre.
+    let t = `translate(${item.x}px, ${item.y}px)`
+    if (item.rot) t += ` translate(${item.w / 2}px, ${item.h / 2}px) rotate(${item.rot}rad) translate(${-item.w / 2}px, ${-item.h / 2}px)`
+    if (s !== 1) t += ` scale(${s})`
+    el.style.transform = t
+  }
   if (!prev || prev.locked !== item.locked) el.classList.toggle('locked', !!item.locked)
-  if (!prev || prev.w !== item.w) el.style.width = item.w + 'px'
-  if (!prev || prev.h !== item.h) el.style.height = item.h + 'px'
+  if (!prev || prev.w !== item.w || prev.s !== item.s) el.style.width = item.w / s + 'px'
+  if (!prev || prev.h !== item.h || prev.s !== item.s) el.style.height = item.h / s + 'px'
   if (!prev || prev.z !== item.z) el.style.zIndex = String(item.z)
 }
 

@@ -30,7 +30,7 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 
 /* Items ignore the pointer: the canvas does its own hit testing, so ink and
    drags work over embeds. Only the item being edited takes input. */
-.riff-item { position: absolute; left: 0; top: 0; pointer-events: none; contain: layout style; }
+.riff-item { position: absolute; left: 0; top: 0; pointer-events: none; contain: layout style; transform-origin: 0 0; }
 .riff-item.editing { pointer-events: auto; }
 .riff-ink svg { display: block; overflow: visible; }
 
@@ -85,7 +85,14 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-embed.live .riff-embed-placeholder { display: none; }
 
 /* Far zoom: hide text that would be unreadable anyway. */
-.lod-far .riff-note-text, .lod-far .riff-doc-body, .lod-far .riff-embed-bar { visibility: hidden; }
+/* Semantic zoom: far-away documents, embeds and boards become title cards. */
+.riff-cardface { display: none; }
+.riff-item.card > :not(.riff-cardface) { visibility: hidden; }
+.riff-item.card > .riff-cardface { display: flex; position: absolute; inset: 0; flex-direction: column; justify-content: center; gap: 4cqh; padding: 0 8cqw; container-type: size; text-align: left; overflow: hidden; }
+.riff-cardface b { font-size: clamp(1px, 11cqw, 40cqh); line-height: 1.15; font-weight: 650; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.riff-cardface span { font-size: clamp(1px, 6.5cqw, 18cqh); opacity: 0.6; }
+.riff-embed.card .riff-cardface { color: #fff; background: #1c1c1e; }
+.riff-frame.card { background: color-mix(in srgb, var(--c) 18%, white); }
 
 .riff-toolbar, .riff-topbar {
   position: absolute; z-index: 10; display: flex; align-items: center; gap: 2px; padding: 5px;
@@ -188,3 +195,21 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
   .riff-style { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px); left: 8px; right: 8px; transform: none; width: max-content; max-width: calc(100vw - 16px); margin: 0 auto; overflow-x: auto; justify-content: flex-start; }
   .riff-pop { position: fixed; bottom: 128px; left: 50%; }
 }
+
+/* A board inside the board. */
+.riff-frame { background: color-mix(in srgb, var(--c) 6%, #fff); border: 1.5px solid color-mix(in srgb, var(--c) 35%, #fff); border-radius: 14px; box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
+.riff-frame-bar { position: absolute; left: 0; right: 0; top: 0; height: 40px; padding: 0 16px; display: flex; align-items: center; border-bottom: 1px solid color-mix(in srgb, var(--c) 20%, #fff); }
+.riff-frame-title { font-size: 16px; font-weight: 650; color: color-mix(in srgb, var(--c) 70%, #000); white-space: nowrap; outline: none; min-width: 1ch; }
+.riff-frame-title.empty::before { content: 'Untitled board'; opacity: 0.5; }
+.riff-frame-title.empty { visibility: visible; }
+.riff-frame.editing .riff-frame-title { pointer-events: auto; user-select: text; -webkit-user-select: text; cursor: text; }
+
+/* Dived into an item. */
+.riff-overlay-svg .focus { fill: none; stroke: var(--accent); stroke-width: 2; opacity: 0.5; }
+.riff-crumbs { position: absolute; z-index: 10; top: 12px; left: 12px; display: flex; align-items: center; gap: 2px; padding: 5px 8px; background: var(--panel); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-radius: 12px; box-shadow: var(--shadow); font-size: 13px; max-width: calc(100vw - 24px); overflow-x: auto; scrollbar-width: none; animation: riff-fade 140ms ease-out; }
+.riff-crumbs[hidden] { display: none; }
+.riff-crumbs button { all: unset; padding: 5px 8px; border-radius: 7px; cursor: pointer; white-space: nowrap; color: #3a3a3c; }
+.riff-crumbs button:hover { background: rgba(0,0,0,0.06); }
+.riff-crumbs button:last-child { font-weight: 650; color: var(--ink); }
+.riff-crumbs i { opacity: 0.35; font-style: normal; }
+@media (max-width: 640px) { .riff-crumbs { top: auto; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 118px); left: 50%; transform: translateX(-50%); } }

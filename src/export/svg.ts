@@ -140,6 +140,12 @@ export const itemSvg = (board: Board, it: Item): string => {
         textBlock(docText(board, it.id), { x: it.x + 24, y: it.y + 20, w: it.w - 48, h: it.h - 40 }, { size: 16, color: INK, align: 'start', valign: 'top', wrap: true }) +
         `</g>`
       )
+    case 'frame':
+      return (
+        `<g${r}><rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" rx="${14 * (it.s ?? 1)}" fill="${tint(it.color, 0.06)}" stroke="${tint(it.color, 0.35)}" stroke-width="${1.5 * (it.s ?? 1)}"/>` +
+        textBlock(it.text || 'Untitled board', { x: it.x + 16 * (it.s ?? 1), y: it.y, w: it.w, h: 40 * (it.s ?? 1) }, { size: 16 * (it.s ?? 1), color: INK, align: 'start', valign: 'middle', wrap: false, weight: 650 }) +
+        `</g>`
+      )
     case 'embed':
       // Live pages can't be captured, so embeds export as a labelled card.
       return (

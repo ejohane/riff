@@ -1,8 +1,15 @@
 import { signal, type Signal } from '@preact/signals-core'
 import { clamp, type Box, type Vec } from './geom'
 
-export const MIN_ZOOM = 0.05
-export const MAX_ZOOM = 8
+/** Wide enough to go several boards deep: 1% out to 20,000% in. */
+export const MIN_ZOOM = 0.01
+export const MAX_ZOOM = 200
+
+/**
+ * Size unit for new items at zoom z, a power of two: items drawn while zoomed
+ * far in are made small, so they look the usual size on screen.
+ */
+export const unitFor = (z: number) => Math.pow(2, Math.round(Math.log2(1 / z)))
 
 export interface CameraState {
   /** World coordinate shown at the viewport's top-left corner is (-x, -y). */
@@ -104,6 +111,10 @@ export class Camera {
       this.anim = t < 1 ? requestAnimationFrame(step) : null
     }
     this.anim = requestAnimationFrame(step)
+  }
+
+  get isAnimating() {
+    return this.anim !== null
   }
 
   stopAnimation() {
