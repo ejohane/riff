@@ -47,6 +47,12 @@ export class ContextMenu {
         { id: 'fullscreen', label: a.state.fullscreen.peek() ? 'Exit full screen' : 'Full screen', keys: 'F', show: () => open || (!n && !!a.state.focus.peek()), run: () => a.toggleFullscreen() },
       ],
       [
+        { id: 'link', label: sel.some((i) => i.link) ? 'Change link…' : 'Link to…', show: any, run: () => a.nav.pickLink() },
+        { id: 'follow-link', label: 'Follow link', show: () => n === 1 && !!sel[0].link, run: () => void a.nav.follow(sel[0].link!) },
+        { id: 'unlink', label: 'Remove link', show: () => sel.some((i) => i.link), run: () => a.nav.unlinkSelection() },
+        { id: 'copy-link', label: 'Copy link to this item', show: () => n === 1, run: () => void a.nav.copyLink(sel[0].id) },
+      ],
+      [
         { id: 'cut', label: 'Cut', keys: `${MOD}X`, show: any, run: () => (a.copy(), a.deleteSelection()) },
         { id: 'copy', label: 'Copy', keys: `${MOD}C`, show: any, run: () => a.copy() },
         { id: 'duplicate', label: 'Duplicate', keys: `${MOD}D`, show: any, run: () => a.duplicate() },
@@ -74,6 +80,9 @@ export class ContextMenu {
       [
         { id: 'zoom-sel', label: 'Zoom to selection', keys: `${SHIFT}2`, show: any, run: () => a.zoomToSelection() },
         { id: 'zoom-fit', label: 'Zoom to fit', keys: `${SHIFT}1`, run: () => a.zoomToFit() },
+        { id: 'search', label: 'Search', keys: `${MOD}K`, show: () => !n, run: () => a.nav.finder.open('go') },
+        { id: 'bookmark', label: 'Bookmark this view', keys: 'B', show: () => !n, run: () => a.nav.finder.open('places', { rename: a.nav.addBookmark().id }) },
+        { id: 'minimap', label: a.nav.minimap.visible ? 'Hide map' : 'Show map', keys: 'M', run: () => a.nav.minimap.toggle() },
         { id: 'grid', label: a.state.grid.peek() ? 'Hide grid' : 'Show grid', keys: `${MOD}'`, run: () => a.toggleGrid() },
         { id: 'unlock-all', label: 'Unlock all', show: () => a.board.all().some((i) => i.locked), run: () => a.unlockAll() },
         { id: 'select-all', label: 'Select all', keys: `${MOD}A`, run: () => a.state.select(a.board.ids()) },
@@ -187,6 +196,17 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['Export PNG', `${SHIFT}${MOD}E`],
       ['Copy as PNG', `${SHIFT}${MOD}C`],
       ['Shortcuts', '?'],
+    ],
+  ],
+  [
+    'Find your way',
+    [
+      ['Search this board and the boards in it', `${MOD}K or /`],
+      ['Bookmark this view', 'B'],
+      ['Jump to bookmark 1 to 9', '1 … 9'],
+      ['Back to where you were', `${ALT}←`],
+      ['Show or hide the map', 'M'],
+      ['Link an item somewhere', 'Right-click › Link to…'],
     ],
   ],
   [

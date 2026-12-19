@@ -31,6 +31,11 @@ export interface ItemBase {
    * while zoomed far in get a small s, so they read normally at that zoom.
    */
   s?: number
+  /**
+   * Where this item links to: another item's id, or `bookmark:<id>`.
+   * Following the link takes you there, through any nested boards.
+   */
+  link?: string | null
 }
 
 export type Dash = 'solid' | 'dashed' | 'dotted'

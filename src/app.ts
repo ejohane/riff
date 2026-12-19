@@ -22,6 +22,7 @@ import type { Tool } from './tools/types'
 import { Toolbar } from './ui/toolbar'
 import { ExpandButton, ICON_EXIT_FULLSCREEN, ICON_FULLSCREEN } from './ui/expand'
 import { LiveSync } from './sync/live'
+import { Navigator } from './nav/navigator'
 
 export interface AppOptions {
   boardName: string
@@ -44,6 +45,8 @@ export class App {
   overlay!: PerfOverlay
   menu!: ContextMenu
   sheet!: ShortcutSheet
+  /** Search, minimap, links and bookmarks. */
+  nav!: Navigator
   /** ms from navigation start until the board was on screen and taking input. */
   openMs = 0
 
@@ -149,6 +152,7 @@ export class App {
     })
     this.menu = new ContextMenu(this.container, this)
     this.sheet = new ShortcutSheet(this.container)
+    this.nav = new Navigator(this, this.container)
     this.renderer.root.addEventListener('contextmenu', (e) => {
       e.preventDefault()
       this.openContextMenu(e.clientX, e.clientY)
@@ -166,6 +170,8 @@ export class App {
     this.renderer.flush()
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
     this.openMs = performance.now()
+    // A link to an item or bookmark in the address: go straight there.
+    if (this.nav.openFromHash()) await new Promise((r) => setTimeout(r, this.nav.lastFlightMs + 50))
     document.body.dataset.ready = 'true'
   }
 
@@ -250,7 +256,7 @@ export class App {
   }
 
   /** Camera for being inside an item: room around documents for notes in the margin; boards fill the screen. */
-  private diveView(it: Item) {
+  diveView(it: Item) {
     const { w, h } = this.camera.viewport.peek()
     const pad = it.type === 'board' ? Math.max(56, Math.min(w, h) * 0.06) : Math.max(56, Math.min(w, h) * 0.1)
     return this.camera.fitState(itemBox(it), pad, MAX_ZOOM)
@@ -264,6 +270,18 @@ export class App {
   private fullscreenView(it: Item) {
     const cap = it.type === 'note' || it.type === 'doc' ? 2.5 / (it.s ?? 1) : MAX_ZOOM
     return this.camera.fitState(itemBox(it), 0, cap)
+  }
+
+  /**
+   * Be inside an item (or on the root board, for null) without moving the
+   * camera: search, links and bookmarks fly the camera there themselves.
+   * Esc then backs out to the board around it.
+   */
+  setFocus(id: string | null) {
+    this.exitFullscreen(false)
+    this.state.editing.value = null
+    this.diveStack = []
+    this.state.focus.value = id
   }
 
   /** True when full screen dived in by itself, so leaving it backs out too. */
