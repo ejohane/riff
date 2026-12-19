@@ -12,8 +12,8 @@ const MSG_AGENT_UPDATE = 1
 const REMOTE = 'riff-remote'
 
 /**
- * Keeps a browser tab in sync with the local riff-mcp server that owns the
- * board file. Board changes flow both ways as Yjs updates. The tab also tells
+ * Keeps a browser tab in sync with the Riff server that served the page, which
+ * owns the board file. Board changes flow both ways as Yjs updates. The tab also tells
  * the server what the person is looking at and answers its requests to move
  * the view or take a picture, so an agent can see what you see.
  *
@@ -29,7 +29,10 @@ export class LiveSync {
   readonly status: HTMLDivElement
   private statusTimer = 0
 
-  constructor(private app: App) {
+  constructor(
+    private app: App,
+    private boardName: string,
+  ) {
     this.ready = new Promise((r) => (this.resolveReady = r))
     app.board.undo.trackedOrigins.add(AGENT_ORIGIN)
     app.board.doc.on('update', (u: Uint8Array, origin: unknown) => {
@@ -45,7 +48,7 @@ export class LiveSync {
 
   private url() {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    return `${proto}//${location.host}/sync`
+    return `${proto}//${location.host}/riff/sync?board=${encodeURIComponent(this.boardName)}`
   }
 
   private connect() {
@@ -72,7 +75,7 @@ export class LiveSync {
     }
     ws.onclose = () => {
       this.ws = null
-      this.setStatus('offline', 'Offline: changes will sync when the board server is back')
+      this.setStatus('offline', 'Offline: changes are kept here and sync when Riff is back')
       setTimeout(() => this.connect(), Math.min(5000, 500 * 2 ** this.retry++))
     }
   }

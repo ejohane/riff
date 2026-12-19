@@ -18,7 +18,7 @@ type Tools = { call: (name: string, args?: Record<string, unknown>) => Promise<a
 const startServer = async (port: number): Promise<Tools> => {
   const dir = mkdtempSync(join(tmpdir(), 'riff-live-'))
   const file = join(dir, 'plan.riff')
-  const transport = new StdioClientTransport({ command: 'node', args: ['dist-server/riff-mcp.mjs', file, '--port', String(port)], stderr: 'pipe' })
+  const transport = new StdioClientTransport({ command: 'node', args: ['dist-server/riff-mcp.mjs', file, '--port', String(port)], env: { ...(process.env as Record<string, string>), RIFF_HOME: dir }, stderr: 'pipe' })
   const client = new Client({ name: 'riff-test', version: '1.0.0' })
   await client.connect(transport)
   const call = async (name: string, args: Record<string, unknown> = {}) => {

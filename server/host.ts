@@ -1,0 +1,406 @@
+/**
+ * The part of a running Riff that shares its boards. It attaches to whatever
+ * HTTP server is serving the app (the dev server, `npm start`, or the one
+ * riff-mcp brings up when nothing is running) and offers:
+ *
+ * - /riff/sync?board=name  a WebSocket that keeps a browser tab and the board in step
+ * - /riff/info             which boards are open here, and where
+ * - /riff/tool             runs a board tool for an agent
+ *
+ * Boards are files in one folder (~/boards unless RIFF_BOARDS says otherwise).
+ * A small note in ~/.riff/hosts tells agents where each running Riff is.
+ */
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import type { IncomingMessage, Server, ServerResponse } from 'node:http'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import type { Duplex } from 'node:stream'
+import { spawn } from 'node:child_process'
+import { WebSocketServer, type WebSocket } from 'ws'
+import * as Y from 'yjs'
+import { AGENT_ORIGIN, applyOps, findItems, readBoard, summarize, type BoardOp } from '../src/agent/boardTools'
+import { BoardFile } from './boardFile'
+
+export const boardsDir = () => resolve(process.env.RIFF_BOARDS ?? join(homedir(), 'boards'))
+export const hostsDir = () => join(process.env.RIFF_HOME ?? join(homedir(), '.riff'), 'hosts')
+export const DEFAULT_BOARD = 'default'
+
+/** `app`: a Riff the person started. `agent`: one brought up by riff-mcp because none was running. */
+export type HostKind = 'app' | 'agent'
+export interface HostInfo {
+  riff: 1
+  kind: HostKind
+  dir: string
+  pid: number
+  boards: { name: string; openViews: number; lastActive: number }[]
+}
+
+/** What a connected view last reported: where its camera is and what is selected. */
+interface ViewState {
+  visible: { x: number; y: number; w: number; h: number }
+  zoom: number
+  focus: string | null
+  selection: string[]
+  at: number
+}
+
+type ToolResult = { isError?: boolean; content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[] }
+
+const MSG_UPDATE = 0
+const MSG_AGENT_UPDATE = 1
+const frame = (kind: number, update: Uint8Array) => {
+  const out = new Uint8Array(update.length + 1)
+  out[0] = kind
+  out.set(update, 1)
+  return out
+}
+
+/** One open board: its file, and the browser tabs showing it. */
+class Room {
+  readonly file: BoardFile
+  readonly views = new Map<WebSocket, ViewState | null>()
+  lastView: ViewState | null = null
+  private pending = new Map<string, { ws: WebSocket; resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>()
+  private seq = 0
+
+  constructor(
+    readonly name: string,
+    path: string,
+    log: (msg: string) => void,
+  ) {
+    this.file = new BoardFile(path, log)
+    this.board.doc.on('update', (update: Uint8Array, origin: unknown) => {
+      const kind = origin === AGENT_ORIGIN ? MSG_AGENT_UPDATE : MSG_UPDATE
+      for (const ws of this.views.keys()) if (ws !== origin && ws.readyState === ws.OPEN) ws.send(frame(kind, update))
+    })
+  }
+
+  get board() {
+    return this.file.board
+  }
+
+  get lastActive() {
+    return Math.max(0, ...[...this.views.values()].map((v) => v?.at ?? 0))
+  }
+
+  join(ws: WebSocket) {
+    this.views.set(ws, null)
+    ws.send(frame(MSG_UPDATE, Y.encodeStateAsUpdate(this.board.doc)))
+    ws.on('message', (data, isBinary) => {
+      if (isBinary) {
+        const buf = new Uint8Array(data as Buffer)
+        if (buf[0] === MSG_UPDATE) Y.applyUpdate(this.board.doc, buf.subarray(1), ws)
+        return
+      }
+      let msg: any
+      try {
+        msg = JSON.parse(String(data))
+      } catch {
+        return
+      }
+      if (msg.t === 'view') {
+        this.lastView = { visible: msg.visible, zoom: msg.zoom, focus: msg.focus ?? null, selection: msg.selection ?? [], at: Date.now() }
+        this.views.set(ws, this.lastView)
+      } else if (msg.t === 'reply' && this.pending.has(msg.req)) {
+        const p = this.pending.get(msg.req)!
+        this.pending.delete(msg.req)
+        clearTimeout(p.timer)
+        if (msg.error) p.reject(new Error(msg.error))
+        else p.resolve(msg)
+      }
+    })
+    ws.on('error', () => ws.terminate())
+    ws.on('close', () => {
+      this.views.delete(ws)
+      for (const [req, p] of this.pending)
+        if (p.ws === ws) {
+          this.pending.delete(req)
+          clearTimeout(p.timer)
+          p.reject(new Error('The board view was closed.'))
+        }
+    })
+  }
+
+  /** The view the person most recently used. */
+  activeView(): WebSocket | null {
+    let best: WebSocket | null = null
+    let at = -1
+    for (const [ws, v] of this.views) if (ws.readyState === ws.OPEN && (v?.at ?? 0) > at) (best = ws), (at = v?.at ?? 0)
+    return best
+  }
+
+  ask(cmd: Record<string, unknown>, url: string, timeoutMs = 15000): Promise<any> {
+    const ws = this.activeView()
+    if (!ws) return Promise.reject(new Error(`The board "${this.name}" isn't open in a browser. Open ${url} first.`))
+    const req = String(++this.seq)
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(req)
+        reject(new Error('The board view did not answer in time.'))
+      }, timeoutMs)
+      this.pending.set(req, { ws, resolve, reject, timer })
+      ws.send(JSON.stringify({ ...cmd, req }))
+    })
+  }
+}
+
+const isLoopbackAddress = (a = '') => a === '::1' || a.startsWith('127.') || a.startsWith('::ffff:127.')
+const hostname = (host = '') => {
+  try {
+    return new URL(`http://${host}`).hostname
+  } catch {
+    return ''
+  }
+}
+const isLocalName = (h: string) => h === 'localhost' || h.endsWith('.localhost') || h === '[::1]' || h.startsWith('127.')
+/** Names that can't be pointed at this machine by someone else's DNS: localhost and plain IP addresses. */
+const isSafeName = (h: string) => isLocalName(h) || h.startsWith('[') || /^\d+(\.\d+){3}$/.test(h)
+
+export class RiffHost {
+  private rooms = new Map<string, Room>()
+  private wss = new WebSocketServer({ noServer: true })
+  private note = ''
+  private url = ''
+  private closed = false
+  private onExit = () => this.close()
+
+  constructor(
+    readonly kind: HostKind,
+    readonly dir = boardsDir(),
+    private log: (msg: string) => void = () => {},
+  ) {}
+
+  /** Start answering on an HTTP server. Requests that aren't ours are left for others. */
+  attach(http: Server) {
+    http.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+      const u = new URL(req.url ?? '/', 'http://x')
+      if (u.pathname !== '/riff/sync') return
+      // Only pages served by this process may connect: no other site can drive the board.
+      const { origin, host } = req.headers
+      const ok = isSafeName(hostname(host)) && (!origin || origin === `http://${host}` || origin === `https://${host}`)
+      if (this.closed || !ok) return void socket.destroy()
+      let room: Room
+      try {
+        room = this.room(u.searchParams.get('board') || DEFAULT_BOARD)
+      } catch (e) {
+        this.log((e as Error).message)
+        return void socket.destroy()
+      }
+      this.wss.handleUpgrade(req, socket, head, (ws) => room.join(ws))
+    })
+  }
+
+  /** Let agents on this computer find this Riff. Call once the server is listening. */
+  announce(url: string) {
+    this.url = url.replace(/\/$/, '')
+    mkdirSync(hostsDir(), { recursive: true })
+    this.note = join(hostsDir(), `${process.pid}-${new URL(this.url).port || 80}.json`)
+    writeFileSync(this.note, JSON.stringify({ url: this.url, pid: process.pid }))
+    process.on('exit', this.onExit)
+  }
+
+  close() {
+    if (this.closed) return
+    this.closed = true
+    process.off('exit', this.onExit)
+    if (this.note) rmSync(this.note, { force: true })
+    for (const r of this.rooms.values()) {
+      r.file.close()
+      for (const ws of r.views.keys()) ws.terminate()
+    }
+  }
+
+  /** Handles /riff/info and /riff/tool. Returns false when the request isn't ours. */
+  handle(req: IncomingMessage, res: ServerResponse): boolean {
+    const path = (req.url ?? '').split('?')[0]
+    if (path !== '/riff/info' && path !== '/riff/tool') return false
+    const send = (code: number, body: unknown) => void res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+    // For programs on this computer only. Browsers always say where a cross-site
+    // request comes from, so anything with an Origin is turned away.
+    if (req.headers.origin || !isLoopbackAddress(req.socket.remoteAddress) || !isLocalName(hostname(req.headers.host))) {
+      send(403, { error: 'Only for agents on this computer.' })
+      return true
+    }
+    if (path === '/riff/info') {
+      send(200, this.info())
+      return true
+    }
+    if (req.method !== 'POST' || !req.headers['content-type']?.startsWith('application/json')) {
+      send(405, { error: 'POST JSON.' })
+      return true
+    }
+    const chunks: Buffer[] = []
+    req.on('data', (c) => chunks.push(c))
+    req.on('end', () => {
+      let msg: any
+      try {
+        msg = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      } catch {
+        return send(400, { error: 'Bad JSON.' })
+      }
+      void this.tool(msg.name, msg.args ?? {}).then((r) => send(200, r))
+    })
+    return true
+  }
+
+  info(): HostInfo {
+    return {
+      riff: 1,
+      kind: this.kind,
+      dir: this.dir,
+      pid: process.pid,
+      boards: [...this.rooms.values()].map((r) => ({ name: r.name, openViews: r.views.size, lastActive: r.lastActive })),
+    }
+  }
+
+  private boardUrl(name: string) {
+    return `${this.url}/?board=${encodeURIComponent(name)}&live=1`
+  }
+
+  private room(name: string): Room {
+    let r = this.rooms.get(name)
+    if (!r) {
+      if (name.length > 120) throw new Error('That board name is too long.')
+      // Encoded, so a name can never reach outside the boards folder.
+      r = new Room(name, join(this.dir, `${encodeURIComponent(name)}.riff`), this.log)
+      this.rooms.set(name, r)
+    }
+    return r
+  }
+
+  private saved() {
+    if (!existsSync(this.dir)) return []
+    return readdirSync(this.dir)
+      .filter((f) => f.endsWith('.riff'))
+      .flatMap((f) => {
+        try {
+          return [{ name: decodeURIComponent(f.slice(0, -5)), modified: statSync(join(this.dir, f)).mtimeMs }]
+        } catch {
+          return []
+        }
+      })
+      .sort((a, b) => b.modified - a.modified)
+  }
+
+  /** The board an agent means when it doesn't say: the one the person used last. */
+  private currentBoard(): string {
+    const open = [...this.rooms.values()].filter((r) => r.views.size).sort((a, b) => b.lastActive - a.lastActive)
+    return open[0]?.name ?? this.saved()[0]?.name ?? DEFAULT_BOARD
+  }
+
+  async tool(name: string, args: Record<string, any>): Promise<ToolResult> {
+    try {
+      if (name === 'list_boards') {
+        const names = new Map(this.saved().map((b) => [b.name, new Date(b.modified).toISOString()] as [string, string | null]))
+        for (const n of this.rooms.keys()) if (!names.has(n)) names.set(n, null)
+        return json({ folder: this.dir, boards: [...names].map(([n, savedAt]) => ({ name: n, savedAt, openViews: this.rooms.get(n)?.views.size ?? 0, url: this.boardUrl(n) })) })
+      }
+      const { board: wanted, ...input } = args
+      const room = this.room(wanted || this.currentBoard())
+      return await this.boardTool(room, name, input)
+    } catch (e) {
+      return { isError: true, content: [{ type: 'text', text: (e as Error).message }] }
+    }
+  }
+
+  private async boardTool(room: Room, name: string, input: Record<string, any>): Promise<ToolResult> {
+    const { board } = room
+    const url = this.boardUrl(room.name)
+    const out = (v: object) => json({ board: room.name, ...v })
+    switch (name) {
+      case 'open_board':
+        if (input.open) openInBrowser(url)
+        return out({ url, file: room.file.path, items: board.size, openViews: room.views.size })
+      case 'read_board':
+        return out(readBoard(board, input))
+      case 'find_items':
+        return out(findItems(board, input))
+      case 'apply_ops': {
+        const r = applyOps(board, input.ops as BoardOp[])
+        const touched = [...Object.values(r.created), ...r.changed]
+        if (input.show && touched.length) room.ask({ t: 'show', ids: touched }, url).catch(() => {})
+        return out(r)
+      }
+      case 'get_view': {
+        const ws = room.activeView()
+        const v = (ws && room.views.get(ws)) ?? room.lastView
+        if (!v) throw new Error(`The board "${room.name}" isn't open in a browser. Open ${url} first.`)
+        const focus = v.focus ? board.get(v.focus) : undefined
+        return out({
+          ...v,
+          focus: focus ? summarize(board, focus, { docText: false }) : null,
+          selection: v.selection.map((id) => board.get(id)).filter(Boolean).map((it) => summarize(board, it!)),
+          updatedSecondsAgo: Math.round((Date.now() - v.at) / 1000),
+        })
+      }
+      case 'show':
+        await room.ask({ ...input, t: 'show' }, url)
+        return out({ ok: true })
+      case 'snapshot': {
+        const r = await room.ask({ ...input, t: 'snapshot' }, url)
+        return { content: [{ type: 'image', data: r.png, mimeType: 'image/png' }, { type: 'text', text: JSON.stringify({ board: room.name, ...r.info }) }] }
+      }
+      default:
+        throw new Error(`This Riff doesn't know the tool "${name}". Update and restart it.`)
+    }
+  }
+}
+
+const json = (v: unknown): ToolResult => ({ content: [{ type: 'text', text: JSON.stringify(v, null, 1) }] })
+
+const openInBrowser = (u: string) => {
+  const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open'
+  // cmd reads & as "next command", so it has to be escaped there.
+  const a = process.platform === 'win32' ? ['/c', 'start', '', u.replace(/&/g, '^&')] : [u]
+  const child = spawn(cmd, a, { stdio: 'ignore', detached: true })
+  child.on('error', () => {})
+  child.unref()
+}
+
+// ------------------------------------------------------------------ finding a running Riff
+
+export interface RunningRiff {
+  url: string
+  info: HostInfo
+}
+
+const probe = async (url: string): Promise<RunningRiff | null> => {
+  try {
+    const r = await fetch(`${url}/riff/info`, { signal: AbortSignal.timeout(1500) })
+    const info = (await r.json()) as HostInfo
+    return info.riff === 1 ? { url, info } : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Every Riff running on this computer, best first: one with a board open in a
+ * browser (most recently used), then one the person started, then one another
+ * agent brought up.
+ */
+export const findRunning = async (opts: { url?: string; dir?: string } = {}): Promise<RunningRiff[]> => {
+  let urls: string[] = []
+  if (opts.url) urls = [opts.url.replace(/\/$/, '')]
+  else if (existsSync(hostsDir())) {
+    for (const f of readdirSync(hostsDir())) {
+      try {
+        const { url, pid } = JSON.parse(readFileSync(join(hostsDir(), f), 'utf8'))
+        try {
+          process.kill(pid, 0)
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === 'ESRCH') {
+            rmSync(join(hostsDir(), f), { force: true })
+            continue
+          }
+        }
+        urls.push(url)
+      } catch {
+        /* being written or removed right now */
+      }
+    }
+  }
+  const found = (await Promise.all(urls.map(probe))).filter((r): r is RunningRiff => !!r && (!opts.dir || r.info.dir === opts.dir))
+  const active = (r: RunningRiff) => Math.max(0, ...r.info.boards.filter((b) => b.openViews).map((b) => b.lastActive || 1))
+  return found.sort((a, b) => active(b) - active(a) || Number(b.info.kind === 'app') - Number(a.info.kind === 'app') || a.info.pid - b.info.pid)
+}
