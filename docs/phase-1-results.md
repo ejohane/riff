@@ -49,7 +49,7 @@ so 10 of them is heavier than 10 paused YouTube videos.
 
 ## Known gaps
 
-- **5,000 items while zoomed all the way out** drops to about 54 fps (33 of 275 frames long). Next step: draw far-zoom
+- **5,000 items while zoomed all the way out** drops to about 54 fps (about 30 of 270 frames long). Next step: draw far-zoom
   ink into one canvas instead of thousands of SVG elements.
 - **YouTube** could not load in the test container (its network blocks YouTube). The YouTube link handling is tested up to
   the player URL; playback with ink on top is shown with a local page that repaints every frame.
