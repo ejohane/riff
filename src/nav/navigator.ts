@@ -1,0 +1,387 @@
+import './nav.css'
+import type { App } from '../app'
+import { MAX_ZOOM, MIN_ZOOM, type CameraState } from '../core/camera'
+import { DIVEABLE, itemBox, type Item } from '../core/board'
+import { clamp } from '../core/geom'
+import { BOOKMARK_LINK, Bookmarks, type Bookmark } from './bookmarks'
+import { easeInOut, flight, flightMs, type View } from './flight'
+import { itemTitle } from './search'
+import { Finder } from './finder'
+import { Minimap } from './minimap'
+import { LinkBadges } from './links'
+
+interface Place {
+  focus: string | null
+  cam: CameraState
+  label: string
+}
+
+const ICON = (d: string) =>
+  `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+export const NAV_ICONS = {
+  search: ICON('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>'),
+  bookmark: ICON('<path d="M7 4h10v16l-5-4-5 4z"/>'),
+  link: ICON('<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>'),
+  back: ICON('<path d="M15 5l-7 7 7 7"/>'),
+  map: ICON('<path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2z"/><path d="M9 4v14M15 6v14"/>'),
+}
+
+/**
+ * Finding your way around a board: search across it and every board nested
+ * in it, a minimap, links from one item to another, and bookmarks for places
+ * you come back to. Every jump flies the camera there (zooming out first if
+ * it's far), through as many nested boards as it takes, and Alt+← flies back.
+ */
+export class Navigator {
+  readonly bookmarks: Bookmarks
+  readonly finder: Finder
+  readonly minimap: Minimap
+  readonly links: LinkBadges
+  private history: Place[] = []
+  private backEl: HTMLButtonElement
+  private backTimer = 0
+  private toastEl: HTMLDivElement
+  private toastTimer = 0
+
+  constructor(
+    readonly app: App,
+    readonly container: HTMLElement,
+  ) {
+    this.bookmarks = new Bookmarks(app.board.doc)
+    this.finder = new Finder(container, this)
+    this.minimap = new Minimap(container, this)
+    this.links = new LinkBadges(container, this)
+
+    this.backEl = document.createElement('button')
+    this.backEl.className = 'riff-nav-back'
+    this.backEl.dataset.testid = 'nav-back'
+    this.backEl.hidden = true
+    this.backEl.addEventListener('pointerdown', (e) => e.stopPropagation())
+    this.backEl.addEventListener('click', () => this.back())
+    this.toastEl = document.createElement('div')
+    this.toastEl.className = 'riff-nav-toast'
+    this.toastEl.dataset.testid = 'nav-toast'
+    this.toastEl.hidden = true
+    container.append(this.backEl, this.toastEl)
+
+    this.addTopbarButtons()
+    this.bindKeys()
+    window.addEventListener('hashchange', () => this.openFromHash())
+  }
+
+  // ---- Where you are ----
+
+  private get W() {
+    return this.app.camera.viewport.peek().w
+  }
+  private get H() {
+    return this.app.camera.viewport.peek().h
+  }
+
+  private viewOf(c: CameraState): View {
+    return { cx: this.W / 2 / c.z - c.x, cy: this.H / 2 / c.z - c.y, w: this.W / c.z }
+  }
+
+  private camOf(v: View): CameraState {
+    const z = clamp(this.W / v.w, MIN_ZOOM, MAX_ZOOM)
+    return { x: this.W / 2 / z - v.cx, y: this.H / 2 / z - v.cy, z }
+  }
+
+  /** Fly the camera to a view, pulling back on long trips so you can see where you're going. */
+  flyTo(target: CameraState) {
+    const f = flight(this.viewOf(this.app.camera.state.peek()), this.viewOf(target))
+    const ms = flightMs(f)
+    this.lastFlightMs = ms
+    this.app.camera.animate(ms, (t) => (t >= 1 ? target : this.camOf(f.at(easeInOut(t)))))
+    return ms
+  }
+  lastFlightMs = 0
+
+  /** The title of the place you're in now, for the Back button. */
+  private placeLabel(focus: string | null) {
+    const it = focus ? this.app.board.get(focus) : undefined
+    return it ? itemTitle(this.app.board, it) : 'Board'
+  }
+
+  private here(): Place {
+    const focus = this.app.state.focus.peek()
+    return { focus, cam: { ...this.app.camera.state.peek() }, label: this.placeLabel(focus) }
+  }
+
+  private record() {
+    this.history.push(this.here())
+    if (this.history.length > 40) this.history.shift()
+    this.showBack()
+  }
+
+  private showBack() {
+    const last = this.history[this.history.length - 1]
+    clearTimeout(this.backTimer)
+    if (!last) {
+      this.backEl.hidden = true
+      return
+    }
+    this.backEl.innerHTML = `${NAV_ICONS.back}<span></span><kbd>${navigator.platform.includes('Mac') ? '⌥' : 'Alt+'}←</kbd>`
+    this.backEl.querySelector('span')!.textContent = `Back to ${last.label}`
+    this.backEl.title = `Back to where you were (Alt+←)`
+    this.backEl.hidden = false
+    // It stays a while, then gets out of the way; Alt+← still works.
+    this.backTimer = window.setTimeout(() => (this.backEl.hidden = true), 9000)
+  }
+
+  /** Back to where you were before the last jump. */
+  back() {
+    const p = this.history.pop()
+    if (!p) return false
+    this.app.setFocus(p.focus && this.app.board.has(p.focus) ? p.focus : null)
+    this.app.state.select([])
+    this.flyTo(p.cam)
+    this.showBack()
+    return true
+  }
+
+  get canGoBack() {
+    return this.history.length > 0
+  }
+
+  // ---- Going to things ----
+
+  /** The content scale an item reads at: its own, or the nearest board it sits in. */
+  private contentScale(it: Item) {
+    if (it.s) return it.s
+    for (const a of this.app.board.ancestors(it.id)) if (a.s) return a.s
+    return 1
+  }
+
+  /** Camera that shows an item comfortably, inside whatever it belongs to. */
+  landing(it: Item, ctx: Item | null): CameraState {
+    const box = itemBox(it)
+    const pad = Math.max(80, Math.min(this.W, this.H) * 0.18)
+    let z = this.app.camera.fitState(box, pad, 1.6 / this.contentScale(it)).z
+    // Close enough that the board it's in fills the screen, so you are inside it.
+    if (ctx) z = Math.max(z, 0.6 / Math.max(ctx.w / this.W, ctx.h / this.H))
+    z = clamp(z, MIN_ZOOM, MAX_ZOOM)
+    return this.camOf({ cx: box.x + box.w / 2, cy: box.y + box.h / 2, w: this.W / z })
+  }
+
+  /**
+   * Go to an item wherever it is, through any nested boards. A board is a
+   * place: you land inside it. Anything else lands centred and selected,
+   * inside the board (or document) it belongs to.
+   */
+  goToItem(id: string, opts: { record?: boolean } = {}) {
+    const it = this.app.board.get(id)
+    if (!it) {
+      this.toast('That item has been deleted')
+      return false
+    }
+    if (opts.record !== false) this.record()
+    if (it.type === 'board') {
+      this.app.setFocus(it.id)
+      this.app.state.select([])
+      this.flyTo(this.app.diveView(it))
+    } else {
+      const ctx = this.app.board.ancestors(id).find((a) => DIVEABLE.has(a.type)) ?? null
+      this.app.setFocus(ctx?.id ?? null)
+      this.app.state.select(it.locked ? [] : [id])
+      this.flyTo(this.landing(it, ctx))
+    }
+    this.links.pulse(id, this.lastFlightMs)
+    return true
+  }
+
+  goToBookmark(id: string, opts: { record?: boolean } = {}) {
+    const b = this.bookmarks.get(id)
+    if (!b) {
+      this.toast('That bookmark has been deleted')
+      return false
+    }
+    if (opts.record !== false) this.record()
+    this.app.setFocus(b.focus && this.app.board.has(b.focus) ? b.focus : null)
+    this.app.state.select([])
+    this.flyTo(this.app.camera.fitState(b.view, 0, MAX_ZOOM))
+    return true
+  }
+
+  /** Follow a link: an item id, or `bookmark:<id>`. */
+  follow(link: string) {
+    if (link.startsWith(BOOKMARK_LINK)) return this.goToBookmark(link.slice(BOOKMARK_LINK.length))
+    return this.goToItem(link)
+  }
+
+  /** What a link points at, for its badge. */
+  linkTarget(link: string): { label: string; kind: 'item' | 'bookmark'; missing: boolean } {
+    if (link.startsWith(BOOKMARK_LINK)) {
+      const b = this.bookmarks.get(link.slice(BOOKMARK_LINK.length))
+      return { label: b?.name ?? 'Deleted bookmark', kind: 'bookmark', missing: !b }
+    }
+    const it = this.app.board.get(link)
+    return { label: it ? itemTitle(this.app.board, it) : 'Deleted item', kind: 'item', missing: !it }
+  }
+
+  // ---- Links ----
+
+  /** Choose where the selection links to. */
+  pickLink() {
+    if (!this.app.state.selection.peek().size) return
+    this.finder.open('link')
+  }
+
+  linkSelection(target: string) {
+    const items = this.app.selectedItems().filter((i) => i.id !== target)
+    if (!items.length) return
+    this.app.commit(new Map(items.map((i) => [i.id, { link: target }])))
+    this.toast(`Linked to ${this.linkTarget(target).label}`)
+  }
+
+  unlinkSelection() {
+    this.app.commit(new Map(this.app.selectedItems().filter((i) => i.link).map((i) => [i.id, { link: null }])))
+  }
+
+  /** A web address that opens this board at an item. */
+  itemUrl(id: string) {
+    const u = new URL(location.href)
+    u.hash = `item=${encodeURIComponent(id)}`
+    return u.href
+  }
+
+  async copyLink(id: string) {
+    const url = this.itemUrl(id)
+    try {
+      await navigator.clipboard.writeText(url)
+      this.toast('Link copied')
+    } catch {
+      this.toast(url)
+    }
+    return url
+  }
+
+  /** `#item=<id>` or `#bookmark=<id>` in the address: go there. */
+  openFromHash() {
+    const h = new URLSearchParams(location.hash.slice(1))
+    const item = h.get('item')
+    const bm = h.get('bookmark')
+    if (item) return this.goToItem(item, { record: false })
+    if (bm) return this.goToBookmark(bm, { record: false })
+    return false
+  }
+
+  // ---- Bookmarks ----
+
+  /** A name for what's on screen: the item you're in, or the biggest titled thing in view. */
+  private nameForView(): string {
+    const f = this.app.state.focus.peek()
+    const fi = f ? this.app.board.get(f) : undefined
+    if (fi) return itemTitle(this.app.board, fi)
+    const vp = this.app.camera.viewportWorld()
+    let best: Item | undefined
+    let bestArea = 0
+    for (const id of this.app.renderer.index.query(vp)) {
+      const it = this.app.board.get(id)
+      if (!it || it.parentId || !(it.type === 'board' || it.type === 'doc' || it.type === 'note' || (it.type === 'shape' && it.text))) continue
+      const b = itemBox(it)
+      const ix = Math.max(0, Math.min(b.x + b.w, vp.x + vp.w) - Math.max(b.x, vp.x))
+      const iy = Math.max(0, Math.min(b.y + b.h, vp.y + vp.h) - Math.max(b.y, vp.y))
+      if (ix * iy > bestArea) {
+        bestArea = ix * iy
+        best = it
+      }
+    }
+    return best ? itemTitle(this.app.board, best) : 'Board view'
+  }
+
+  /** Bookmark what's on screen now. */
+  addBookmark(name?: string): Bookmark {
+    const bm = this.bookmarks.add({
+      name: name ?? this.bookmarks.uniqueName(this.nameForView()),
+      focus: this.app.state.focus.peek(),
+      view: this.app.camera.viewportWorld(),
+    })
+    return bm
+  }
+
+  // ---- Feedback ----
+
+  toast(text: string) {
+    this.toastEl.textContent = text
+    this.toastEl.hidden = false
+    clearTimeout(this.toastTimer)
+    this.toastTimer = window.setTimeout(() => (this.toastEl.hidden = true), 2200)
+  }
+
+  private addTopbarButtons() {
+    const top = this.container.querySelector('.riff-topbar')
+    const mk = (icon: string, title: string, testid: string, run: () => void) => {
+      const b = document.createElement('button')
+      b.className = 'riff-btn'
+      b.innerHTML = icon
+      b.title = title
+      b.setAttribute('aria-label', title)
+      b.dataset.testid = testid
+      b.addEventListener('pointerdown', (e) => e.stopPropagation())
+      b.addEventListener('click', run)
+      return b
+    }
+    const search = mk(NAV_ICONS.search, 'Search this board (Cmd+K)', 'nav-search', () => this.finder.toggle('go'))
+    const places = mk(NAV_ICONS.bookmark, 'Bookmarks (B to bookmark this view)', 'nav-bookmarks', () => this.finder.toggle('places'))
+    const sep = document.createElement('div')
+    sep.className = 'riff-sep'
+    top?.prepend(search, places, sep)
+  }
+
+  private bindKeys() {
+    const isTyping = () => {
+      const a = document.activeElement as HTMLElement | null
+      return !!a && (a.isContentEditable || a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')
+    }
+    // Capture phase, so these win over the board's own keys.
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        const mod = e.metaKey || e.ctrlKey
+        const handled = () => {
+          e.preventDefault()
+          e.stopImmediatePropagation()
+        }
+        if (mod && !e.altKey && !e.shiftKey && (e.code === 'KeyK' || e.code === 'KeyF')) {
+          if (this.finder.isOpen && this.finder.mode !== 'link') this.finder.close()
+          else this.finder.open('go')
+          return handled()
+        }
+        if (this.finder.isOpen && e.key === 'Escape') {
+          this.finder.close()
+          return handled()
+        }
+        if (this.finder.isOpen || isTyping()) return
+        if (e.altKey && !mod && e.key === 'ArrowLeft') {
+          if (this.back()) handled()
+          return
+        }
+        if (mod || e.altKey) return
+        if (e.key === '/') {
+          this.finder.open('go')
+          return handled()
+        }
+        if (e.code === 'KeyB' && !e.shiftKey) {
+          const bm = this.addBookmark()
+          this.finder.open('places', { rename: bm.id })
+          return handled()
+        }
+        if (e.code === 'KeyM' && !e.shiftKey) {
+          this.minimap.toggle()
+          return handled()
+        }
+        const n = /^Digit([1-9])$/.exec(e.code)
+        if (n && !e.shiftKey) {
+          const bm = this.bookmarks.list()[Number(n[1]) - 1]
+          if (bm) {
+            this.goToBookmark(bm.id)
+            return handled()
+          }
+        }
+      },
+      true,
+    )
+  }
+}
+

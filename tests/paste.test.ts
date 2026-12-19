@@ -5,6 +5,7 @@ import { linkKind, onlyUrls, resolveEmbed } from '../src/core/embeds'
 import { allowsFraming, parseUnfurl } from '../src/core/unfurl'
 import { fileKind, fitSize, layoutAround, mimeFor, textKind } from '../src/ingest/classify'
 import { applyOps, readBoard } from '../src/agent/boardTools'
+import { searchBoard } from '../src/nav/search'
 
 describe('what a pasted file becomes', () => {
   it('sorts files by type and name', () => {
@@ -179,3 +180,14 @@ describe('agents see pasted things', () => {
     expect(read.items.find((i: any) => i.type === 'link')).toMatchObject({ url: 'https://example.com/post', title: 'example.com' })
   })
 })
+
+describe('search finds pasted things', () => {
+  it('by file name and by a link card’s title and summary', () => {
+    const board = new Board()
+    board.create({ type: 'pdf', x: 0, y: 0, w: 612, h: 800, asset: 'a', name: 'Quarterly spec.pdf', pages: 3 })
+    board.create({ type: 'link', x: 0, y: 900, w: 360, h: 316, url: 'https://example.com/x', title: 'Designing calm software', description: 'Tools that stay out of your way', site: 'Field Notes' })
+    expect(searchBoard(board, 'quarterly').map((h) => h.type)).toEqual(['pdf'])
+    expect(searchBoard(board, 'out of your way').map((h) => h.title)).toEqual(['Designing calm software'])
+  })
+})
+
