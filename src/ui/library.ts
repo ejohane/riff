@@ -10,6 +10,7 @@
 import { Library, LibraryStoreError, boardUrl, onLibraryEvent, recency, type BoardEntry, type Removed } from '../library/store'
 import { freeName } from '../library/names'
 import { previewBoard, snippet, type BoardPreview } from '../library/preview'
+import { RIFF_ICON } from './brand'
 
 export interface LibraryScreenOptions {
   library: Library
@@ -26,7 +27,6 @@ const ICON_SEARCH = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"
 const ICON_PLUS = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`
 const ICON_CLOSE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>`
 const ICON_MORE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>`
-export const ICON_BOARDS = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>`
 
 /** Previews outlive the screen, so opening it again is instant. Keyed by name and edit time. */
 const previews = new Map<string, { key: string; p: BoardPreview; url: string | null }>()
@@ -83,7 +83,7 @@ export class LibraryScreen {
     el.innerHTML = `
       <div class="riff-lib-inner">
         <header class="riff-lib-head">
-          <div class="riff-lib-title"><span class="riff-lib-logo">${ICON_BOARDS}</span><h1>Boards</h1><span class="riff-lib-count"></span></div>
+          <div class="riff-lib-title"><span class="riff-lib-logo" role="img" aria-label="Riff">${RIFF_ICON}</span><h1>Boards</h1><span class="riff-lib-count"></span></div>
           <label class="riff-lib-search">${ICON_SEARCH}<input type="search" placeholder="Search boards and what's on them" spellcheck="false" autocomplete="off" aria-label="Search boards"><kbd>⌘O</kbd></label>
           <button class="riff-lib-new" data-testid="new-board">${ICON_PLUS}<span>New board</span></button>
           <button class="riff-lib-close" title="Back to the board (Esc)" aria-label="Back to the board">${ICON_CLOSE}</button>
