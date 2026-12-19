@@ -1,4 +1,5 @@
 import type { App } from '../app'
+import { download, openLink } from '../render/items/media'
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const MOD = isMac ? '⌘' : 'Ctrl+'
@@ -41,7 +42,21 @@ export class ContextMenu {
     const grouped = sel.some((i) => i.groupId)
     const allLocked = n > 0 && sel.every((i) => i.locked)
     const open = n === 1 && a.expandTarget() === sel[0].id && !sel[0].locked
+    const one = n === 1 ? sel[0] : null
+    const url = one && (one.type === 'link' || one.type === 'embed') ? one.url : null
+    const asset = one && 'asset' in one && one.asset ? { id: one.asset, name: one.name } : null
     return [
+      [
+        { id: 'open-link', label: 'Open link in new tab', show: () => !!url, run: () => openLink(url!) },
+        {
+          id: 'as-embed',
+          label: one?.type === 'link' && one.embeddable === false ? 'Show as live page (site may refuse)' : 'Show as live page',
+          show: () => one?.type === 'link',
+          run: () => a.ingest.toggleLinkEmbed(one!.id),
+        },
+        { id: 'as-card', label: 'Show as link card', show: () => one?.type === 'embed', run: () => a.ingest.toggleLinkEmbed(one!.id) },
+        { id: 'download', label: 'Download', show: () => !!asset, run: () => download(a.board, asset!.id, asset!.name) },
+      ],
       [
         { id: 'open', label: 'Open', keys: 'Enter', show: () => open, run: () => a.diveInto(sel[0].id) },
         { id: 'fullscreen', label: a.state.fullscreen.peek() ? 'Exit full screen' : 'Full screen', keys: 'F', show: () => open || (!n && !!a.state.focus.peek()), run: () => a.toggleFullscreen() },

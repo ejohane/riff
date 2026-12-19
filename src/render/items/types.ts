@@ -7,6 +7,8 @@ export interface ItemView {
   setLive?(live: boolean): void
   /** Notes, documents and embeds: whether the content takes pointer and keyboard input. */
   setEditing?(on: boolean): void
+  /** Called once zooming stops, for views that draw at screen resolution. */
+  zoomSettled?(): void
   destroy(): void
 }
 

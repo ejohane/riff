@@ -20,6 +20,11 @@ The words we use for Riff, in the app, in the code, in docs and when talking to 
 | **Note** | A sticky note. |
 | **Document** (doc) | Rich text: headings, lists, paragraphs. |
 | **Embed** | A live website, YouTube video or Figma design. |
+| **Picture** | An image pasted, dropped or picked from a file: a screenshot, a photo, a GIF. |
+| **PDF** | A PDF on the board, every page stacked top to bottom. Zoom into a page to read or mark it up. |
+| **Video**, **audio** | A video or audio file that plays on the board. Dive in to use its controls. |
+| **File** | Any other file: a card with its name and size that downloads it. |
+| **Link card** | A web page shown as its title, summary and picture. It can switch to the live page (an embed) and back. |
 | **Ink** | Freehand marks from the draw tool. **Highlighter** ink is wide and see-through. |
 | **Dive** | Go into an item to work inside it: double-click a document, embed, note or nested board, or zoom in until it fills the screen. Esc or zooming out leaves. |
 | **Belongs to** | What you make while dived in belongs to the item you dived into and moves, copies and deletes with it. Erik's rule was stated for ink; Riff applies it to every new item. |
@@ -36,6 +41,8 @@ These are code names, not product words. Keep them out of the UI and of what age
 | Code | Product word | Note |
 | --- | --- | --- |
 | `Board` (`src/core/board.ts`) | root board | One Yjs document holds a root board and every board nested in it. |
+| `type: 'image'`, `'pdf'`, `'media'`, `'file'`, `'link'` | picture, PDF, video or audio, file, link card | |
+| asset | (none) | The bytes of a pasted or dropped file, kept inside the board under a hash of its content. Not a product word. |
 | `type: 'board'` | nested board | Called `'frame'` before December 2026. Old files and agents that send `'frame'` still work: Riff reads it as `'board'`. |
 | `state.focus` | the item you dived into | |
 | `state.fullscreen` | full screen | |

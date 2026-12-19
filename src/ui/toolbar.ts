@@ -25,6 +25,7 @@ const ICONS: Record<string, string> = {
   note: svg('<path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5"/>'),
   doc: svg('<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>'),
   embed: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/>'),
+  upload: svg('<path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4 14v4a2 2 0 002 2h12a2 2 0 002-2v-4"/>'),
   undo: svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>'),
   redo: svg('<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/>'),
   save: svg('<path d="M12 3v12m-5-5l5 5 5-5M5 21h14"/>'),
@@ -197,6 +198,18 @@ export class Toolbar {
       }, 'add-embed'),
     )
 
+    // Pictures, PDFs, video and any other file, for when dragging isn't handy (touch, or a file picker habit).
+    const filePicker = document.createElement('input')
+    filePicker.type = 'file'
+    filePicker.multiple = true
+    filePicker.hidden = true
+    filePicker.dataset.testid = 'add-files-input'
+    filePicker.addEventListener('change', () => {
+      if (filePicker.files?.length) void app.ingest.addFiles([...filePicker.files])
+      filePicker.value = ''
+    })
+    bar.append(filePicker, button('upload', 'Add pictures, PDFs, video or files (or paste or drop them)', () => filePicker.click(), 'add-files'))
+
     // Style panel. Shows the controls that apply to the active tool or to
     // what is selected, and edits the selection in place.
     const panel = document.createElement('div')
@@ -351,6 +364,11 @@ export class Toolbar {
       embed: [],
       doc: [],
       board: ['color'],
+      image: [],
+      pdf: [],
+      media: [],
+      file: [],
+      link: [],
     }
 
     const boardTick = signal(0)

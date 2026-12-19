@@ -29,7 +29,7 @@ const unit = (c: ToolContext) => unitFor(c.camera.z)
 
 const DRAG_THRESHOLD_PX = 3
 const DOUBLE_CLICK_MS = 350
-const EDITABLE = new Set(['note', 'doc', 'embed', 'shape', 'arrow', 'text', 'board'])
+const EDITABLE = new Set(['note', 'doc', 'embed', 'shape', 'arrow', 'text', 'board', 'media'])
 
 type SelectState =
   | 'idle'
