@@ -66,6 +66,7 @@ export class ContextMenu {
         { id: 'follow-link', label: 'Follow link', show: () => n === 1 && !!sel[0].link, run: () => void a.nav.follow(sel[0].link!) },
         { id: 'unlink', label: 'Remove link', show: () => sel.some((i) => i.link), run: () => a.nav.unlinkSelection() },
         { id: 'copy-link', label: 'Copy link to this item', show: () => n === 1, run: () => void a.nav.copyLink(sel[0].id) },
+        { id: 'comment', label: 'Comment', keys: `${SHIFT}C`, show: any, run: () => a.comments.commentOnSelection() },
       ],
       [
         { id: 'cut', label: 'Cut', keys: `${MOD}X`, show: any, run: () => (a.copy(), a.deleteSelection()) },
@@ -163,6 +164,8 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['Arrow / Line', 'A / L'],
       ['Text', 'T'],
       ['Sticky note', 'N'],
+      ['Comment, and ask your agent', 'C'],
+      ['Comment on the selection', `${SHIFT}C`],
     ],
   ],
   [
