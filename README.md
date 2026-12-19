@@ -17,6 +17,7 @@ npm run dev          # http://localhost:5173
 
 Useful URLs:
 
+- `/?library` shows the library: all your boards. `/` opens the board you used last.
 - `/?board=name` opens (or creates) a named board. Boards are saved in `~/boards` and in the browser's local storage (IndexedDB), and can be saved to and opened from `.riff` files.
 - `/?perf` shows the frame-time overlay (or press <kbd>`</kbd>).
 - `/?bench=1000&embeds=10` opens a stress board with 1,000 items and 10 live embeds.
@@ -49,6 +50,7 @@ Useful URLs:
 | Dive in | Double-click a document, embed or board, or just zoom in on it: the camera glides until it fills the screen. Inside, type or click into it, or draw on it; what you make belongs to it and moves with it. Esc or zoom out to leave; the breadcrumb jumps back out | Pinch in / out | Pinch |
 | Boards inside boards | The board button adds a board you can dive into, as deep as you like. Far away, documents, embeds and boards turn into title cards | | |
 | Undo / redo | Cmd+Z, Shift+Cmd+Z | | |
+| Library: all your boards | The board button (top left) or Cmd+O. Newest first, each with a picture of what is on it. Type to search names and everything written on the boards; arrows and Enter open one (Cmd+O, Enter goes back to the board you were on). New board, Rename (F2 or the card's menu) and Delete (with Undo; files go to `~/boards/.trash`). Esc goes back to your board | | Tap the board button |
 | Embed | Paste a link, or the embed button. YouTube and Figma links are recognised | | |
 
 ## Work on a board with any agent

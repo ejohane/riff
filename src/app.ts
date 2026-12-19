@@ -22,6 +22,8 @@ import type { Tool } from './tools/types'
 import { Toolbar } from './ui/toolbar'
 import { ExpandButton, ICON_EXIT_FULLSCREEN, ICON_FULLSCREEN } from './ui/expand'
 import { LiveSync } from './sync/live'
+import { Library, boardUrl, libraryUrl, onLibraryEvent, touchBoard } from './library/store'
+import { ICON_BOARDS, LibraryScreen } from './ui/library'
 
 export interface AppOptions {
   boardName: string
@@ -30,6 +32,8 @@ export interface AppOptions {
   /** Leave a new board empty instead of adding the welcome items. */
   blank?: boolean
   bench?: { n: number; embeds: number; embedUrl: string }
+  /** Where the boards are, for the library screen. */
+  library?: Library
 }
 
 export class App {
@@ -46,6 +50,9 @@ export class App {
   sheet!: ShortcutSheet
   /** ms from navigation start until the board was on screen and taking input. */
   openMs = 0
+  library?: LibraryScreen
+  /** This tab stopped showing its board: it was renamed or deleted from the library. */
+  private left = false
 
   constructor(
     private container: HTMLElement,
@@ -65,7 +72,9 @@ export class App {
     }
     // Loading from disk is not an undoable edit.
     this.board.undo.clear()
-    if (this.board.size === 0 && synced && !this.opts.blank) {
+    // A board made in the library starts empty; only a brand-new unnamed board gets the welcome items.
+    const madeOnPurpose = this.board.doc.getMap('meta').has('created')
+    if (this.board.size === 0 && synced && !this.opts.blank && !madeOnPurpose) {
       if (this.opts.bench) seedBench(this.board, this.opts.bench.n, this.opts.bench.embeds, this.opts.bench.embedUrl)
       else if (new URLSearchParams(location.search).get('demo') === 'dive') seedDive(this.board, new URL('demo-site.html', location.href).href)
       else seedWelcome(this.board)
@@ -135,6 +144,7 @@ export class App {
     })
 
     new Toolbar(this.container, this)
+    this.buildLibrary()
     if (this.live) {
       this.container.append(this.live.status)
       this.live.watchView()
@@ -167,6 +177,72 @@ export class App {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
     this.openMs = performance.now()
     document.body.dataset.ready = 'true'
+  }
+
+  /** The board button (top left) and the library screen it opens. */
+  private buildLibrary() {
+    const lib = this.opts.library
+    if (!lib || this.opts.bench) return
+    const name = this.opts.boardName
+    touchBoard(name, 'opened')
+    let editTimer = 0
+    this.board.onChange((c) => {
+      if (!c.local || this.left) return
+      clearTimeout(editTimer)
+      editTimer = window.setTimeout(() => touchBoard(name, 'edited'), 400)
+    })
+    const chip = document.createElement('button')
+    chip.className = 'riff-boardchip'
+    chip.dataset.testid = 'board-chip'
+    chip.title = 'All boards (Cmd+O)'
+    chip.innerHTML = `${ICON_BOARDS}<span></span>`
+    chip.querySelector('span')!.textContent = name
+    chip.addEventListener('pointerdown', (e) => e.stopPropagation())
+    chip.addEventListener('click', () => void this.library?.open())
+    this.container.append(chip)
+    effect(() => {
+      chip.hidden = !!this.state.focus.value
+    })
+    this.library = new LibraryScreen(this.container, {
+      library: lib,
+      current: name,
+      overBoard: true,
+      onClose: () => {
+        // The board behind was renamed or deleted: open what it is now, or the library page.
+        if (this.left) location.replace(this.renamedTo ? boardUrl(this.renamedTo) : libraryUrl())
+        else this.renderer.root.focus({ preventScroll: true })
+      },
+      onCurrentGone: (to) => this.leaveBoard(to),
+    })
+    onLibraryEvent((e) => {
+      if (e.event === 'renamed' && e.from === name) this.boardGone(e.to)
+      else if (e.event === 'deleted' && e.name === name) this.boardGone(null)
+    })
+  }
+
+  private renamedTo: string | null = null
+
+  /**
+   * Stop showing this board: it was renamed (to `to`) or deleted, here or in
+   * another tab. The tab lets go of the old name for good, so nothing it does
+   * can bring the old board back.
+   */
+  leaveBoard(to: string | null) {
+    if (!this.left) {
+      this.left = true
+      this.live?.stop()
+      void this.persistence?.destroy()
+    }
+    this.renamedTo = to
+    history.replaceState(null, '', to ? boardUrl(to) : libraryUrl())
+    const chip = this.container.querySelector('.riff-boardchip span')
+    if (chip) chip.textContent = to ?? ''
+  }
+
+  /** The board changed under this tab: follow it if nobody is looking at the library here. */
+  boardGone(to: string | null) {
+    this.leaveBoard(to)
+    if (!this.library?.isOpen) location.replace(to ? boardUrl(to) : libraryUrl())
   }
 
   zoomToFit() {
@@ -823,6 +899,9 @@ export class App {
       } else if (mod && k === '0') {
         e.preventDefault()
         this.resetZoom()
+      } else if (mod && k === 'o' && this.library) {
+        e.preventDefault()
+        void this.library.open()
       } else if (mod && k === 's') {
         e.preventDefault()
         void this.saveToFile()

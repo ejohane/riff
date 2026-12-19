@@ -6,11 +6,12 @@
  * - /riff/sync?board=name  a WebSocket that keeps a browser tab and the board in step
  * - /riff/info             which boards are open here, and where
  * - /riff/tool             runs a board tool for an agent
+ * - /riff/library          lists, creates, renames and deletes boards (for Riff's own pages)
  *
  * Boards are files in one folder (~/boards unless RIFF_BOARDS says otherwise).
  * A small note in ~/.riff/hosts tells agents where each running Riff is.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -20,6 +21,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import * as Y from 'yjs'
 import { AGENT_ORIGIN, applyOps, findItems, readBoard, summarize, type BoardOp } from '../src/agent/boardTools'
 import { BoardFile } from './boardFile'
+import { LibraryError, boardPath, createBoardFile, listSaved, renameBoardFile, restoreBoardFile, trashBoardFile } from './library'
 
 export const boardsDir = () => resolve(process.env.RIFF_BOARDS ?? join(homedir(), 'boards'))
 export const hostsDir = () => join(process.env.RIFF_HOME ?? join(homedir(), '.riff'), 'hosts')
@@ -210,9 +212,10 @@ export class RiffHost {
     }
   }
 
-  /** Handles /riff/info and /riff/tool. Returns false when the request isn't ours. */
+  /** Handles /riff/info, /riff/tool and /riff/library. Returns false when the request isn't ours. */
   handle(req: IncomingMessage, res: ServerResponse): boolean {
     const path = (req.url ?? '').split('?')[0]
+    if (path === '/riff/library' || path === '/riff/library/board') return this.library(req, res, path), true
     if (path !== '/riff/info' && path !== '/riff/tool') return false
     const send = (code: number, body: unknown) => void res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body))
     // For programs on this computer only. Browsers always say where a cross-site
@@ -262,25 +265,106 @@ export class RiffHost {
     if (!r) {
       if (name.length > 120) throw new Error('That board name is too long.')
       // Encoded, so a name can never reach outside the boards folder.
-      r = new Room(name, join(this.dir, `${encodeURIComponent(name)}.riff`), this.log)
+      r = new Room(name, boardPath(this.dir, name), this.log)
       this.rooms.set(name, r)
     }
     return r
   }
 
   private saved() {
-    if (!existsSync(this.dir)) return []
-    return readdirSync(this.dir)
-      .filter((f) => f.endsWith('.riff'))
-      .flatMap((f) => {
-        try {
-          return [{ name: decodeURIComponent(f.slice(0, -5)), modified: statSync(join(this.dir, f)).mtimeMs }]
-        } catch {
-          return []
-        }
-      })
-      .sort((a, b) => b.modified - a.modified)
+    return listSaved(this.dir)
   }
+
+  /**
+   * The library screen's requests. Unlike /riff/tool these come from Riff's
+   * own pages, so a browser may call them, but only from a page this server
+   * served (same origin, on a name only this computer answers to).
+   */
+  private library(req: IncomingMessage, res: ServerResponse, path: string) {
+    const send = (code: number, body: unknown) => void res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
+    const { origin, host } = req.headers
+    const site = req.headers['sec-fetch-site']
+    const ok = isSafeName(hostname(host)) && (!origin || origin === `http://${host}` || origin === `https://${host}`) && (!site || site === 'same-origin' || site === 'none')
+    if (!ok || this.closed) return send(403, { error: 'Only for Riff itself.' })
+    const u = new URL(req.url ?? '/', 'http://x')
+    if (req.method === 'GET' && path === '/riff/library') {
+      const boards = new Map(this.saved().map((b) => [b.name, { name: b.name, modified: b.modified, bytes: b.bytes, openViews: 0 }]))
+      for (const r of this.rooms.values()) {
+        const b = boards.get(r.name) ?? { name: r.name, modified: 0, bytes: 0, openViews: 0 }
+        b.openViews = r.views.size
+        boards.set(r.name, b)
+      }
+      return send(200, { dir: this.dir, boards: [...boards.values()] })
+    }
+    if (req.method === 'GET' && path === '/riff/library/board') {
+      const name = u.searchParams.get('name') ?? ''
+      const room = this.rooms.get(name)
+      let bytes: Uint8Array | null = room ? room.board.encode() : null
+      if (!bytes) {
+        try {
+          bytes = readFileSync(boardPath(this.dir, name))
+        } catch {
+          return send(404, { error: 'No such board.' })
+        }
+      }
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }).end(Buffer.from(bytes))
+      return
+    }
+    if (req.method !== 'POST' || path !== '/riff/library' || !req.headers['content-type']?.startsWith('application/json')) return send(405, { error: 'POST JSON.' })
+    const chunks: Buffer[] = []
+    req.on('data', (c) => chunks.push(c))
+    req.on('end', () => {
+      try {
+        const msg = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        const open = [...this.rooms.keys()]
+        switch (msg.op) {
+          case 'create':
+            return send(200, { name: createBoardFile(this.dir, msg.name, open) })
+          case 'rename': {
+            const from = String(msg.name ?? '')
+            // The open board is written out and let go of before its file moves.
+            let views: WebSocket[] = []
+            const r = renameBoardFile(this.dir, from, msg.to, open, () => (views = this.closeRoom(from)))
+            this.tell(views, { t: 'library', event: 'renamed', to: r.name })
+            this.log(`renamed board "${from}" to "${r.name}"`)
+            return send(200, r)
+          }
+          case 'delete': {
+            const name = String(msg.name ?? '')
+            let views: WebSocket[] = []
+            const trashId = trashBoardFile(this.dir, name, () => (views = this.closeRoom(name)))
+            this.tell(views, { t: 'library', event: 'deleted' })
+            this.log(`moved board "${name}" to the trash`)
+            return send(200, { trashId })
+          }
+          case 'restore':
+            return send(200, { name: restoreBoardFile(this.dir, msg.trashId, msg.name, open) })
+          default:
+            return send(400, { error: 'Unknown library request.' })
+        }
+      } catch (e) {
+        send(e instanceof LibraryError ? e.status : 400, { error: (e as Error).message })
+      }
+    })
+  }
+
+  /** Save and let go of an open board, so its file can move. Returns the tabs that were showing it. */
+  private closeRoom(name: string): WebSocket[] {
+    const r = this.rooms.get(name)
+    if (!r) return []
+    this.rooms.delete(name)
+    r.file.close()
+    return [...r.views.keys()]
+  }
+
+  /** Tell tabs what happened to their board (renamed, deleted), then disconnect them. */
+  private tell(views: WebSocket[], msg: { t: 'library'; event: string; to?: string }) {
+    for (const ws of views) {
+      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg))
+      ws.close(4000, msg.event)
+    }
+  }
+
 
   /** The board an agent means when it doesn't say: the one the person used last. */
   private currentBoard(): string {
