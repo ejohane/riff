@@ -19,6 +19,10 @@ const LIVE_MIN_SCREEN_WIDTH = 220
 export const MAX_LIVE_EMBEDS = 12
 /** Render this much beyond each viewport edge, as a fraction of its size, to hide pop-in while panning. */
 const OVERSCAN = 0.5
+/** Always mount at least this many newly visible items per frame... */
+const MOUNT_BATCH = 60
+/** ...and keep mounting until this much of the frame is used. */
+const MOUNT_BUDGET_MS = 5
 /** Below this zoom, text and document bodies are hidden. */
 const LOD_FAR = 0.2
 
@@ -140,9 +144,17 @@ export class Renderer {
    * sharply at the new scale. During the zoom the cached raster is scaled,
    * which is what keeps it smooth.
    */
+  /** Rendering strategy for the world layer; switchable for benchmarking. */
+  promote = new URLSearchParams(location.search).get('promote') ?? 'none'
+
   private onZoom(z: number) {
     this.lastZ = z
     this.world.classList.toggle('lod-far', z < LOD_FAR)
+    if (this.promote === 'none') {
+      this.world.style.willChange = 'auto'
+      return
+    }
+    if (this.promote === 'always') return
     if (this.settleTimer) clearTimeout(this.settleTimer)
     this.settleTimer = window.setTimeout(() => {
       this.world.style.willChange = 'auto'
@@ -212,17 +224,22 @@ export class Renderer {
       v = this.createView(item)
       this.views.set(id, v)
     }
-    this.world.append(v.el)
+    if (v.el.parentNode !== this.world) this.world.append(v.el)
+    else v.el.style.display = ''
     this.mounted.add(id)
     if (v instanceof DocView) v.ensureEditor()
   }
 
+  /**
+   * Off-screen items are hidden rather than removed, so scrolling back is a
+   * style flip instead of rebuilding DOM.
+   */
   private unmount(id: string) {
     const v = this.views.get(id)
     if (!v) return
     v.setLive?.(false)
     this.liveEmbeds.delete(id)
-    v.el.remove()
+    v.el.style.display = 'none'
     this.mounted.delete(id)
   }
 
@@ -247,7 +264,31 @@ export class Renderer {
     const editing = this.state.editing.peek()
     if (editing) visible.add(editing)
     for (const id of this.mounted) if (!visible.has(id)) this.unmount(id)
-    for (const id of visible) if (!this.mounted.has(id)) this.mountNow(id)
+    const toMount: string[] = []
+    for (const id of visible) if (!this.mounted.has(id)) toMount.push(id)
+    if (toMount.length > MOUNT_BATCH) {
+      // Zooming out can reveal thousands of items at once. Mount the ones
+      // nearest the middle of the screen first and spread the rest over the
+      // next frames, so the camera never stalls waiting for DOM work.
+      const vp = this.camera.viewportWorld()
+      const cx = vp.x + vp.w / 2
+      const cy = vp.y + vp.h / 2
+      const d = (id: string) => {
+        const b = this.index.getBox(id)!
+        return Math.abs(b.x + b.w / 2 - cx) + Math.abs(b.y + b.h / 2 - cy)
+      }
+      toMount.sort((a, b) => d(a) - d(b))
+    }
+    const t0 = performance.now()
+    let i = 0
+    for (; i < toMount.length; i++) {
+      if (i >= MOUNT_BATCH && performance.now() - t0 > MOUNT_BUDGET_MS) break
+      this.mountNow(toMount[i])
+    }
+    if (i < toMount.length) {
+      this.cullDirty = true
+      this.schedule()
+    }
     this.updateLiveEmbeds()
   }
 

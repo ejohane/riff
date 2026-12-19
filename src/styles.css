@@ -23,7 +23,7 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-viewport.panning { cursor: grabbing; }
 
 /* One transformed container: pan and zoom never touch the items inside. */
-.riff-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
+.riff-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
 .riff-live-ink { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; }
 .riff-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
 
@@ -85,7 +85,7 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-embed-popover input { width: min(420px, 80vw); font: inherit; padding: 8px 10px; border: 1px solid #ddd; border-radius: 8px; outline: none; }
 .riff-embed-popover input:focus { border-color: var(--accent); }
 
-.riff-perf { position: absolute; z-index: 20; left: 12px; top: 12px; background: rgba(20,20,22,0.88); color: #eee; font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px 10px; border-radius: 10px; min-width: 250px; pointer-events: none; }
+.riff-perf { position: absolute; z-index: 20; left: 12px; bottom: 12px; background: rgba(20,20,22,0.88); color: #eee; font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px 10px; border-radius: 10px; min-width: 250px; pointer-events: none; }
 .riff-perf[hidden] { display: none; }
 .riff-perf div div { display: flex; justify-content: space-between; gap: 12px; }
 .riff-perf span { opacity: 0.7; }

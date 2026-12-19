@@ -4,3 +4,4 @@ bench-results/*.png
 .DS_Store
 test-report
 test-results
+bench-results
