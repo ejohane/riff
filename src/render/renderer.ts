@@ -18,6 +18,7 @@ import { ShapeView } from './items/shape'
 import { ArrowView } from './items/arrow'
 import { TextView } from './items/text'
 import { BoardView } from './items/board'
+import { FileView, ImageView, LinkView, MediaView, PdfView } from './items/media'
 import type { ItemView } from './items/types'
 
 /** Embeds narrower than this on screen show a placeholder instead of a live page. */
@@ -36,9 +37,10 @@ const LOD_FAR = 0.2
  * Semantic zoom: below these on-screen widths an item turns into a title
  * card, and whatever belongs to it is hidden until you zoom closer.
  */
-export const CARD_WIDTH: Partial<Record<Item['type'], number>> = { doc: 160, embed: 160, board: 200, note: 48 }
+export const CARD_WIDTH: Partial<Record<Item['type'], number>> = { doc: 160, embed: 160, board: 200, note: 48, link: 140, file: 120, media: 140 }
 /** Grid spacing in world units. */
 export const GRID = 20
+const CARD_KIND: Partial<Record<Item['type'], string>> = { doc: 'Document', embed: 'Embed', link: 'Link', file: 'File', media: 'Video' }
 
 export class Renderer {
   readonly root: HTMLDivElement
@@ -172,8 +174,15 @@ export class Renderer {
   /** Rendering strategy for the world layer; switchable for benchmarking. */
   promote = new URLSearchParams(location.search).get('promote') ?? 'none'
 
+  private zoomSettleTimer: number | null = null
+
   private onZoom(z: number) {
     this.lastZ = z
+    // Views that draw at screen resolution (PDF pages) sharpen once zooming stops.
+    if (this.zoomSettleTimer) clearTimeout(this.zoomSettleTimer)
+    this.zoomSettleTimer = window.setTimeout(() => {
+      for (const id of this.mounted) this.views.get(id)?.zoomSettled?.()
+    }, 200)
     this.world.classList.toggle('lod-far', z < LOD_FAR)
     if (this.promote === 'none') {
       this.world.style.willChange = 'auto'
@@ -235,6 +244,16 @@ export class Renderer {
         return new DocView(item, this.board)
       case 'board':
         return new BoardView(item, this.board)
+      case 'image':
+        return new ImageView(item, this.board)
+      case 'pdf':
+        return new PdfView(item, this.board)
+      case 'media':
+        return new MediaView(item, this.board)
+      case 'file':
+        return new FileView(item, this.board)
+      case 'link':
+        return new LinkView(item)
     }
   }
 
@@ -379,7 +398,7 @@ export class Renderer {
           const n = this.board.withDescendants([id]).length - 1
           face.innerHTML = `<b></b><span></span>`
           face.firstElementChild!.textContent = this.cardTitle(it)
-          face.lastElementChild!.textContent = it.type === 'board' ? `Board · ${n} item${n === 1 ? '' : 's'}` : it.type === 'doc' ? 'Document' : 'Embed'
+          face.lastElementChild!.textContent = it.type === 'board' ? `Board · ${n} item${n === 1 ? '' : 's'}` : CARD_KIND[it.type] ?? 'Embed'
         }
       } else this.cards.delete(id)
       el.classList.toggle('card', on)
@@ -391,6 +410,7 @@ export class Renderer {
     if (it?.type === 'note') return it.color
     if (it?.type === 'board') return `color-mix(in srgb, ${it.color} 6%, #fff)`
     if (it?.type === 'embed') return '#1c1c1e'
+    if (it?.type === 'media') return '#000'
     return '#fff'
   }
 
@@ -398,6 +418,8 @@ export class Renderer {
     if (it.type === 'note') return it.text.split('\n').find((l) => l.trim())?.trim().slice(0, 40) || 'Note'
     if (it.type === 'board') return it.text || 'Untitled board'
     if (it.type === 'embed') return it.title || it.url
+    if (it.type === 'link') return it.title || it.url
+    if (it.type === 'file' || it.type === 'media' || it.type === 'pdf' || it.type === 'image') return it.name
     if (it.type === 'doc') {
       const f = this.board.docContent(it.id)
       const first = f?.toArray()[0]

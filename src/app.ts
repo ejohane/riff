@@ -2,7 +2,7 @@ import { effect, signal } from '@preact/signals-core'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import { Board } from './core/board'
 import { Camera, MAX_ZOOM, unitFor, type CameraState } from './core/camera'
-import { looksLikeUrl, resolveEmbed } from './core/embeds'
+import { resolveEmbed } from './core/embeds'
 import { ARROW_LABEL_SIZES, AppState, LABEL_SIZES, TEXT_SIZES, type TextSize, type ToolId } from './core/state'
 import { alignPatches, distributePatches, type AlignKind } from './core/arrange'
 import { boxUnion } from './core/geom'
@@ -15,7 +15,7 @@ import { PerfOverlay } from './perf/overlay'
 import { Renderer } from './render/renderer'
 import { seedBench, seedDive, seedWelcome } from './seed'
 import { InputManager } from './tools/input'
-import { ArrowTool, DrawTool, EraserTool, HandTool, NOTE_COLORS, NoteTool, SelectTool, ShapeTool, TextTool, type ToolContext } from './tools/tools'
+import { ArrowTool, DrawTool, EraserTool, HandTool, NoteTool, SelectTool, ShapeTool, TextTool, type ToolContext } from './tools/tools'
 import type { Item, NewItem } from './core/board'
 import type { ShapeKind } from './core/arrows'
 import type { Tool } from './tools/types'
@@ -25,6 +25,7 @@ import { DocBar } from './ui/docBar'
 import { docMarkdown } from './agent/docRead'
 import { docKeysUsed, loadDocEditor } from './doc/shared'
 import { LiveSync } from './sync/live'
+import { Ingest } from './ingest/ingest'
 import { Navigator } from './nav/navigator'
 
 export interface AppOptions {
@@ -48,6 +49,8 @@ export class App {
   overlay!: PerfOverlay
   menu!: ContextMenu
   sheet!: ShortcutSheet
+  /** Paste and drop: pictures, PDFs, video, files, links and text. */
+  ingest!: Ingest
   /** Search, minimap, links and bookmarks. */
   nav!: Navigator
   /** ms from navigation start until the board was on screen and taking input. */
@@ -168,7 +171,7 @@ export class App {
     this.input.onTwoFingerTap = () => this.undo()
     this.input.onLongPress = (x, y) => this.openContextMenu(x, y)
     this.bindKeys()
-    this.bindPaste()
+    this.ingest = new Ingest(this)
 
     // Fit the board on first open.
     await new Promise((r) => requestAnimationFrame(r))
@@ -773,7 +776,7 @@ export class App {
   copy() {
     const items = this.snapshotSelection().filter((i) => i.type !== 'doc')
     if (!items.length) return
-    void navigator.clipboard?.writeText(CLIP_PREFIX + JSON.stringify(items)).catch(() => {})
+    void navigator.clipboard?.writeText(this.ingest.clipboardText(items)).catch(() => {})
   }
 
   private bindKeys() {
@@ -914,32 +917,7 @@ export class App {
       }
     })
   }
-
-  private bindPaste() {
-    window.addEventListener('paste', (e) => {
-      if (this.state.editing.peek()) return
-      const text = e.clipboardData?.getData('text/plain')?.trim()
-      if (!text) return
-      e.preventDefault()
-      if (text.startsWith(CLIP_PREFIX)) {
-        try {
-          this.pasteItems(JSON.parse(text.slice(CLIP_PREFIX.length)))
-        } catch {
-          /* not ours after all */
-        }
-        return
-      }
-      if (looksLikeUrl(text)) this.addEmbed(text)
-      else {
-        const c = this.viewportCenter()
-        const id = this.board.create({ type: 'note', x: c.x - 110, y: c.y - 110, w: 220, h: 220, text, color: NOTE_COLORS[0] })
-        this.state.select([id])
-      }
-    })
-  }
 }
 
 export { perf }
-
-const CLIP_PREFIX = 'riff-items:'
 

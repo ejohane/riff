@@ -2,6 +2,7 @@ import type { Board, Item, NewItem } from '../core/board'
 import { itemBox, LEGACY_BOARD_TYPE } from '../core/board'
 import { boxIntersects, boxUnion, type Box, type Vec } from '../core/geom'
 import { resolveEmbed } from '../core/embeds'
+import { bareUnfurl } from '../core/unfurl'
 import { movePatches } from '../core/transform'
 import { SHAPE_KINDS, type ShapeKind } from '../core/shapes'
 import { normalizeInk } from '../render/ink'
@@ -114,6 +115,19 @@ export const summarize = (board: Board, it: Item, opts: { docText?: boolean } = 
     case 'board':
       Object.assign(out, { title: it.text, color: it.color })
       break
+    case 'image':
+      Object.assign(out, { name: it.name, ...(it.src ? { src: it.src } : {}) })
+      break
+    case 'pdf':
+      Object.assign(out, { name: it.name, pages: it.pages })
+      break
+    case 'media':
+    case 'file':
+      Object.assign(out, { name: it.name, mime: it.mime })
+      break
+    case 'link':
+      Object.assign(out, { url: it.url, title: it.title, ...(it.description ? { description: it.description } : {}) })
+      break
     case 'doc': {
       const md = docMarkdown(board.docContent(it.id))
       const first = md.split('\n').find((l) => l.trim())
@@ -195,7 +209,8 @@ export const findItems = (board: Board, q: FindInput) => {
     if (needle) {
       const hay = [
         'text' in it ? it.text : '',
-        it.type === 'embed' ? it.title + ' ' + it.url : '',
+        it.type === 'embed' || it.type === 'link' ? it.title + ' ' + it.url + ' ' + ((it.type === 'link' && it.description) || '') : '',
+        'name' in it ? it.name : '',
         it.type === 'doc' ? docMarkdown(board.docContent(it.id)) : '',
       ]
         .join(' ')
@@ -216,7 +231,7 @@ export type CreateOp = {
   op: 'create'
   /** A name for this new item, so later ops in the same call can refer to it as "$name". */
   ref?: string
-  type: 'shape' | 'text' | 'note' | 'arrow' | 'line' | 'board' | 'doc' | 'embed' | 'ink'
+  type: 'shape' | 'text' | 'note' | 'arrow' | 'line' | 'board' | 'doc' | 'embed' | 'link' | 'ink'
   /** Put it inside this board, document or embed (coordinates become that item's own). */
   parent?: Ref
   x?: number
@@ -316,7 +331,7 @@ export const applyOps = (board: Board, ops: BoardOp[], origin: unknown = AGENT_O
     try {
       switch (op.op) {
         case 'create': {
-          check(['shape', 'text', 'note', 'arrow', 'line', 'board', 'doc', 'embed', 'ink'].includes(op.type), `unknown type "${op.type}"`)
+          check(['shape', 'text', 'note', 'arrow', 'line', 'board', 'doc', 'embed', 'link', 'ink'].includes(op.type), `unknown type "${op.type}"`)
           if (op.parent) check(exists(op.parent), `parent "${op.parent}" not found`)
           if (op.type === 'arrow' || op.type === 'line') {
             check(op.from !== undefined && op.to !== undefined, 'arrows need "from" and "to" (an item id, "$ref", or {x, y})')
@@ -326,7 +341,7 @@ export const applyOps = (board: Board, ops: BoardOp[], origin: unknown = AGENT_O
           } else {
             check(typeof op.x === 'number' && typeof op.y === 'number', `${op.type} needs numeric x and y`)
           }
-          if (op.type === 'embed') check(op.url && resolveEmbed(op.url), 'embed needs an http(s) url')
+          if (op.type === 'embed' || op.type === 'link') check(op.url && resolveEmbed(op.url), `${op.type} needs an http(s) url`)
           if (op.kind) check(KINDS.has(op.kind as ShapeKind), `unknown shape kind "${op.kind}". Kinds: ${[...KINDS].join(', ')}`)
           if (op.route) check(ROUTES.has(op.route), `route must be one of ${[...ROUTES].join(', ')}`)
           if (op.startHead) check(HEADS.has(op.startHead), `startHead must be one of ${[...HEADS].join(', ')}`)
@@ -483,6 +498,10 @@ const create = (board: Board, op: CreateOp, resolve: (r: Ref) => string): string
       item = { ...base, type: 'embed', ...at(info.w, info.h + 28), s: k, url: op.url!, title: op.title ?? info.title }
       break
     }
+    case 'link':
+      // The open board fills in the title, summary and picture.
+      item = { ...base, type: 'link', ...at(360, 316), s: k, url: op.url!, title: op.title ?? bareUnfurl(op.url!).title }
+      break
     case 'ink': {
       const size = (op.size ?? 4) * k
       const abs: number[] = []

@@ -38,7 +38,13 @@ export const itemTitle = (board: Board, it: Item): string => {
     case 'board':
       return it.text || 'Untitled board'
     case 'embed':
+    case 'link':
       return it.title || it.url
+    case 'image':
+    case 'pdf':
+    case 'media':
+    case 'file':
+      return it.name || TYPE_LABEL[it.type]
     case 'doc':
       return docPlainText(board.docContent(it.id)).split('\n')[0]?.slice(0, 60) || 'Untitled document'
     case 'shape':
@@ -59,6 +65,11 @@ export const TYPE_LABEL: Record<Item['type'], string> = {
   embed: 'Embed',
   doc: 'Document',
   board: 'Board',
+  image: 'Picture',
+  pdf: 'PDF',
+  media: 'Video',
+  file: 'File',
+  link: 'Link',
 }
 
 /** All searchable text of an item, or '' for items with none (ink). */
@@ -72,6 +83,13 @@ export const itemText = (board: Board, it: Item): string => {
       return it.text ?? ''
     case 'embed':
       return `${it.title ?? ''}\n${it.url ?? ''}`
+    case 'link':
+      return [it.title, it.description, it.site, it.url].filter(Boolean).join('\n')
+    case 'image':
+    case 'pdf':
+    case 'media':
+    case 'file':
+      return it.name ?? ''
     case 'doc':
       return docPlainText(board.docContent(it.id))
     default:
