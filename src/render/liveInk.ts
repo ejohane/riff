@@ -18,6 +18,7 @@ export class LiveInk {
   private color = '#1d1d1f'
   private size = 6
   private simulatePressure = true
+  private highlight = false
   private active = false
   private raf: number | null = null
   private oldestUnrenderedInput: number | null = null
@@ -44,7 +45,9 @@ export class LiveInk {
     return this.active
   }
 
-  begin(opts: { color: string; size: number; simulatePressure: boolean }) {
+  begin(opts: { color: string; size: number; simulatePressure: boolean; highlight?: boolean }) {
+    this.highlight = !!opts.highlight
+    this.canvas.style.opacity = this.highlight ? '0.4' : ''
     this.color = opts.color
     this.size = opts.size
     this.simulatePressure = opts.simulatePressure
@@ -99,7 +102,7 @@ export class LiveInk {
     this.clear()
     if (!this.active || this.points.length < 3) return
     const all = this.predicted.length ? this.points.concat(this.predicted) : this.points
-    const outline = getStroke(toTriples(all), inkOptions(this.size, this.simulatePressure, false))
+    const outline = getStroke(toTriples(all), inkOptions(this.size, this.simulatePressure, false, this.highlight))
     const { x, y, z } = this.camera.state.peek()
     const k = this.dpr * z
     this.ctx.setTransform(k, 0, 0, k, k * x, k * y)

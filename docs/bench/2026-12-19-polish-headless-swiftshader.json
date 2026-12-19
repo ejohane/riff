@@ -1,0 +1,203 @@
+{
+  "when": "2026-12-19T15:42:57.088Z",
+  "environment": {
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.88 Safari/537.36",
+    "cores": 4,
+    "dpr": 1,
+    "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+  },
+  "runs": [
+    {
+      "items": 1000,
+      "embeds": 10,
+      "openMs": {
+        "median": 218.60000000009313,
+        "all": [
+          230.0999999998603,
+          218.60000000009313,
+          214.39999999990687,
+          189.79999999981374,
+          287.69999999995343
+        ]
+      },
+      "pan": {
+        "fps": 60.00278158590134,
+        "frameMedian": 16.699999999999818,
+        "frameP95": 16.700000000000728,
+        "frameMax": 16.800000000000182,
+        "longFrames": 0,
+        "frames": 302,
+        "inkP50": 0,
+        "inkP95": 0,
+        "inkSamples": 0,
+        "events": 98,
+        "startLiveEmbeds": 10,
+        "maxLiveEmbeds": 10,
+        "maxMounted": 294,
+        "zoomRange": [
+          0.6833333333333333,
+          0.6833333333333333
+        ],
+        "endLiveEmbeds": 7,
+        "mainThread": {
+          "busy": 0.3208655179243414,
+          "script": 0.04573757179639532,
+          "style": 0.009749653396712219,
+          "layout": 0.01823509605862547
+        }
+      },
+      "zoom": {
+        "fps": 59.80265125087213,
+        "frameMedian": 16.69999999999891,
+        "frameP95": 16.799999999999272,
+        "frameMax": 33.30000000000109,
+        "longFrames": 1,
+        "frames": 300,
+        "inkP50": 0,
+        "inkP95": 0,
+        "inkSamples": 0,
+        "events": 95,
+        "startLiveEmbeds": 7,
+        "maxLiveEmbeds": 9,
+        "maxMounted": 1000,
+        "zoomRange": [
+          0.15256426677742577,
+          0.6478295995354608
+        ],
+        "endLiveEmbeds": 0,
+        "mainThread": {
+          "busy": 0.3466999801705334,
+          "script": 0.03528673408685306,
+          "style": 0.008868530636525878,
+          "layout": 0.02107515367836605
+        }
+      },
+      "ink": {
+        "fps": 60.00237339425045,
+        "frameMedian": 16.699999999999818,
+        "frameP95": 16.799999999999272,
+        "frameMax": 16.80000000000109,
+        "longFrames": 0,
+        "frames": 809,
+        "inkP50": 3.3999999999068677,
+        "inkP95": 15.599999999860302,
+        "inkSamples": 722
+      },
+      "click": {
+        "median": 4.699999999953434,
+        "p95": 16.899999999906868,
+        "samples": 20
+      }
+    },
+    {
+      "items": 5000,
+      "embeds": 10,
+      "openMs": {
+        "median": 329.4000000001397,
+        "all": [
+          318.5999999998603,
+          329.4000000001397,
+          333.60000000009313,
+          359.19999999995343,
+          278.89999999990687
+        ]
+      },
+      "pan": {
+        "fps": 60.002809496096816,
+        "frameMedian": 16.699999999999818,
+        "frameP95": 16.799999999999727,
+        "frameMax": 16.800000000000182,
+        "longFrames": 0,
+        "frames": 299,
+        "inkP50": 0,
+        "inkP95": 0,
+        "inkSamples": 0,
+        "events": 97,
+        "startLiveEmbeds": 10,
+        "maxLiveEmbeds": 10,
+        "maxMounted": 274,
+        "zoomRange": [
+          0.6833333333333333,
+          0.6833333333333333
+        ],
+        "endLiveEmbeds": 7,
+        "mainThread": {
+          "busy": 0.31527427087495,
+          "script": 0.049530563324011186,
+          "style": 0.009801038753495805,
+          "layout": 0.017736316420295644
+        }
+      },
+      "zoom": {
+        "fps": 53.291226685088326,
+        "frameMedian": 16.699999999999818,
+        "frameP95": 33.30000000000109,
+        "frameMax": 50.100000000000364,
+        "longFrames": 33,
+        "frames": 270,
+        "inkP50": 0,
+        "inkP95": 0,
+        "inkSamples": 0,
+        "events": 78,
+        "startLiveEmbeds": 7,
+        "maxLiveEmbeds": 9,
+        "maxMounted": 3553,
+        "zoomRange": [
+          0.16005781308840808,
+          0.6478295995354608
+        ],
+        "endLiveEmbeds": 0,
+        "mainThread": {
+          "busy": 0.5480828263002944,
+          "script": 0.07962296368989205,
+          "style": 0.022045731108930326,
+          "layout": 0.06700863591756624
+        }
+      },
+      "ink": {
+        "fps": 60.0023716352425,
+        "frameMedian": 16.699999999999818,
+        "frameP95": 16.700000000000728,
+        "frameMax": 16.80000000000109,
+        "longFrames": 0,
+        "frames": 759,
+        "inkP50": 3.5,
+        "inkP95": 9.699999999953434,
+        "inkSamples": 720
+      },
+      "click": {
+        "median": 6.600000000093132,
+        "p95": 15.800000000046566,
+        "samples": 20
+      }
+    }
+  ],
+  "baseline": {
+    "pan": {
+      "fps": 60.00268168409762,
+      "frameMedian": 16.699999999999818,
+      "frameP95": 16.799999999999955,
+      "frameMax": 16.800000000000182,
+      "longFrames": 0,
+      "frames": 179,
+      "inkP50": 0,
+      "inkP95": 0,
+      "inkSamples": 0,
+      "events": 90,
+      "startLiveEmbeds": 0,
+      "maxLiveEmbeds": 0,
+      "maxMounted": 0,
+      "zoomRange": [
+        0.6833333333333333,
+        0.6833333333333333
+      ],
+      "endLiveEmbeds": 0,
+      "mainThread": {
+        "busy": 0.0617873754152824,
+        "script": 0.009066112956810632,
+        "style": 0.004105315614617941,
+        "layout": 0.00725514950166113
+      }
+    }
+  }
+}

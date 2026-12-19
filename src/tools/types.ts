@@ -33,4 +33,6 @@ export interface Tool {
   /** Abandon whatever is in progress, e.g. when a pinch starts. */
   cancel(): void
   onExit?(): void
+  /** Pointer moving with no button pressed (mouse and pen hover). */
+  onHover?(p: PointerInfo): void
 }

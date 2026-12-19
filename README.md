@@ -25,17 +25,24 @@ Useful URLs:
 | --- | --- | --- | --- |
 | Pan | Wheel, middle-drag, Space+drag, Hand tool (H) | Two-finger scroll | Two fingers (one finger once a pen has been used) |
 | Zoom | Cmd/Ctrl+wheel, Cmd +/-, Cmd 0, Shift+1 to fit | Pinch | Pinch |
-| Draw | D, then drag | | Pen, with pressure. Palm touches are ignored while the pen is down |
+| Draw, highlight | D, then drag. Shift+D highlighter (wide and see-through) | | Pen, with pressure. Palm touches are ignored while the pen is down |
 | Erase | E | | |
-| Shapes | R box, O ellipse, G diamond. Drag to size (Shift for square, Alt from centre), click for default size | | |
-| Arrows and lines | A arrow, L line. Start or end on a shape to attach; attached arrows follow the shape. Shift snaps to 15°, Alt skips attaching. Drag an end handle to re-attach | | |
-| Text | T then click, or double-click empty canvas. Empty text is removed when you leave it | | |
-| Labels | Double-click a shape or arrow, or select it and press Enter | | |
-| Colour, fill, shape kind | Style bar above the toolbar; applies to the selection | | |
+| Shapes | R box, O ellipse, G diamond, plus rounded, triangle, hexagon, parallelogram and cylinder from the shape picker. Drag to size (Shift for square, Alt from centre), click for default size | | |
+| Arrows and lines | A arrow, L line. Straight, curved or elbow. Start or end on a shape to attach; attached arrows follow the shape. Drag the middle dot to bend. Shift snaps to 15°, Alt skips attaching. Drag an end handle to re-attach. 6 arrowhead styles for each end | | |
+| Text | T then click, or double-click empty canvas. Sizes S to XL, left / centre / right. Drag a side handle to make text wrap | | |
+| Labels | Double-click a shape or arrow, or select it and press Enter. Labels wrap inside shapes | | |
+| Style | Style bar above the toolbar: colour, fill, shape kind, thickness, solid / dashed / dotted, text size and alignment, arrow route and heads. Applies to the selection and to what you draw next | | |
 | Duplicate, copy, paste | Cmd+D, Cmd+C, Cmd+X, Cmd+V (arrows between copied shapes stay attached) | | |
-| Select, move, resize | V, click, drag, drag the corner handle, brush-select | | |
+| Select, move | V, click, drag, brush-select, hover outline. Moves snap to other items' edges and centres with pink guides (hold Cmd/Ctrl to turn off); Shift locks to one axis; arrow keys nudge (Shift for 10px) | | |
+| Resize, rotate | 8 handles, also for several items at once (Shift keeps proportions, Alt from centre). Top handle rotates (Shift for 15° steps) | | |
+| Align, distribute | Style bar with 2+ items selected, or Alt+A/H/D (left, centre, right), Alt+W/V/S (top, middle, bottom), Shift+Alt+H/V to distribute | | |
+| Group, lock | Cmd+G / Shift+Cmd+G group and ungroup. Shift+Cmd+L locks: locked items can't be selected by clicking or brushing (right-click to unlock) | | |
+| Grid | Cmd+' shows a dot grid and moves snap to it | | |
+| Menus | Right-click for a context menu, ? for every shortcut | | Long-press for the menu, two-finger tap to undo, flicked pans glide |
 | Edit a note, document or embed | Double-click; click the canvas or Esc to leave | | |
 | Stacking order | ] bring to front, [ send to back | | |
+| Zoom to | Shift+1 everything, Shift+2 the selection | | |
+| Export | Shift+Cmd+E PNG of the selection (or the whole board), SVG from the menu, Shift+Cmd+C copies a PNG | | |
 | Undo / redo | Cmd+Z, Shift+Cmd+Z | | |
 | Embed | Paste a link, or the embed button. YouTube and Figma links are recognised | | |
 
@@ -51,7 +58,10 @@ stacking order and ink can go on top of anything.
 - `src/render/renderer.ts`: per-item DOM views, culling with a per-frame mount budget, and the live-embed policy (on screen, big enough, at most 12).
 - `src/render/liveInk.ts`: the ink fast path. Coalesced and predicted pointer events, drawn on a low-latency canvas; committed as an SVG item on pen-up.
 - `src/tools/`: each tool is an explicit state machine; `input.ts` normalises mouse, trackpad, touch and pen.
-- `src/core/arrows.ts`: arrow geometry. Bound ends are clipped to the shape's outline (box, ellipse or diamond); the board re-resolves arrows in the same transaction as the shape move, so undo restores both together.
+- `src/core/arrows.ts`: arrow geometry (straight, curved, elbow) and heads. Bound ends are clipped to the shape's real, rotated outline; the board re-resolves arrows in the same transaction as the shape move, so undo restores both together.
+- `src/core/shapes.ts`, `rotation.ts`, `snap.ts`, `transform.ts`, `arrange.ts`: shape outlines and hit tests, rotated frames, snapping, move / resize / rotate maths, align and distribute. All pure functions with unit tests.
+- `src/render/overlay.ts`: selection outlines, handles, guides and hover, drawn in screen space so they stay crisp at any zoom.
+- `src/export/svg.ts`: SVG and PNG export built from the board data, so it works without capturing the screen.
 - `src/render/items/doc.ts`: TipTap rich text bound to the board's Yjs document.
 
 tldraw's current code is used only as a reference for ideas; no code is copied
@@ -61,10 +71,11 @@ from it. Libraries: Yjs, y-indexeddb, perfect-freehand, TipTap, @preact/signals-
 
 ```sh
 npm test                    # unit tests (vitest)
-npx playwright test         # 41 browser tests with real mouse, wheel, pen and touch input
+npx playwright test         # 72 browser tests with real mouse, wheel, pen and touch input
 npm run build && npm run bench -- --items 1000,5000 --embeds 0,10
 node scripts/record-demo.mjs proof        # narrated demo video and screenshots
 node scripts/record-flowchart.mjs proof   # a flowchart drawn from scratch
+node scripts/record-polish.mjs proof      # the whiteboard polish, feature by feature
 ```
 
-Results for phase one are in [docs/phase-1-results.md](docs/phase-1-results.md).
+Results for phase one are in [docs/phase-1-results.md](docs/phase-1-results.md); the whiteboard polish is in [docs/polish-results.md](docs/polish-results.md).

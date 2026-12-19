@@ -3,7 +3,13 @@ import { IndexeddbPersistence } from 'y-indexeddb'
 import { Board } from './core/board'
 import { Camera } from './core/camera'
 import { looksLikeUrl, resolveEmbed } from './core/embeds'
-import { AppState, type ToolId } from './core/state'
+import { ARROW_LABEL_SIZES, AppState, LABEL_SIZES, TEXT_SIZES, type TextSize, type ToolId } from './core/state'
+import { alignPatches, distributePatches, type AlignKind } from './core/arrange'
+import { boxUnion } from './core/geom'
+import { movePatches } from './core/transform'
+import { itemBox, type Align, type ArrowHead, type ArrowRoute, type Dash } from './core/board'
+import { exportSvg, svgToPng } from './export/svg'
+import { ContextMenu, ShortcutSheet } from './ui/menu'
 import { perf } from './perf/monitor'
 import { PerfOverlay } from './perf/overlay'
 import { Renderer } from './render/renderer'
@@ -29,6 +35,8 @@ export class App {
   tools!: Record<ToolId, Tool>
   persistence!: IndexeddbPersistence
   overlay!: PerfOverlay
+  menu!: ContextMenu
+  sheet!: ShortcutSheet
   /** ms from navigation start until the board was on screen and taking input. */
   openMs = 0
 
@@ -59,6 +67,7 @@ export class App {
     this.tools = {
       select: new SelectTool(ctx),
       draw: new DrawTool(ctx),
+      highlight: new DrawTool(ctx, 'highlight'),
       eraser: new EraserTool(ctx),
       hand: new HandTool(ctx),
       shape: new ShapeTool(ctx),
@@ -75,6 +84,7 @@ export class App {
       if (t !== prevTool) this.tools[prevTool].cancel()
       prevTool = t
       this.renderer.root.dataset.tool = t
+      this.state.hover.value = null
       if (t !== 'select') {
         // Picking a creation tool lets go of the selection, so style changes
         // made for the next shape don't restyle the last one.
@@ -108,6 +118,14 @@ export class App {
     })
 
     new Toolbar(this.container, this)
+    this.menu = new ContextMenu(this.container, this)
+    this.sheet = new ShortcutSheet(this.container)
+    this.renderer.root.addEventListener('contextmenu', (e) => {
+      e.preventDefault()
+      this.openContextMenu(e.clientX, e.clientY)
+    })
+    this.input.onTwoFingerTap = () => this.undo()
+    this.input.onLongPress = (x, y) => this.openContextMenu(x, y)
     this.bindKeys()
     this.bindPaste()
 
@@ -240,6 +258,154 @@ export class App {
     this.applyToSelection((it) => (it.type === 'shape' ? { kind } : null))
   }
 
+  setStrokeSize(size: number) {
+    this.state.strokeSize.value = size
+    this.applyToSelection((it) => {
+      if (it.type === 'shape' || it.type === 'arrow') return { size }
+      if (it.type === 'ink') return { size: size * (it.highlight ? 7 : 2.4) }
+      return null
+    })
+  }
+
+  setDash(dash: Dash) {
+    this.state.dash.value = dash
+    this.applyToSelection((it) => (it.type === 'shape' || it.type === 'arrow' ? { dash } : null))
+  }
+
+  setTextSize(size: TextSize) {
+    this.state.textSize.value = size
+    this.applyToSelection((it) => {
+      if (it.type === 'shape') return { fontSize: LABEL_SIZES[size] }
+      if (it.type === 'arrow') return { fontSize: ARROW_LABEL_SIZES[size] }
+      if (it.type === 'text') return { fontSize: TEXT_SIZES[size] }
+      return null
+    })
+  }
+
+  setAlign(align: Align) {
+    this.state.align.value = align
+    this.applyToSelection((it) => (it.type === 'shape' || it.type === 'text' ? { align } : null))
+  }
+
+  setRoute(route: ArrowRoute) {
+    this.state.route.value = route
+    this.applyToSelection((it) => (it.type === 'arrow' ? { route, bend: 0 } : null))
+  }
+
+  setHead(end: 'start' | 'end', head: ArrowHead) {
+    ;(end === 'start' ? this.state.startHead : this.state.endHead).value = head
+    this.applyToSelection((it) => (it.type === 'arrow' ? (end === 'start' ? { startHead: head } : { endHead: head }) : null))
+  }
+
+  selectedItems(): Item[] {
+    return [...this.state.selection.peek()].map((id) => this.board.get(id)).filter((i): i is Item => !!i)
+  }
+
+  commit(patches: Map<string, Partial<Item>>) {
+    if (!patches.size) return
+    this.board.stopCapturing()
+    this.board.updateMany(patches)
+    this.board.stopCapturing()
+  }
+
+  alignSelection(kind: AlignKind) {
+    this.commit(alignPatches(this.selectedItems(), kind))
+  }
+
+  distributeSelection(axis: 'x' | 'y') {
+    this.commit(distributePatches(this.selectedItems(), axis))
+  }
+
+  /** Group the selection: clicking any member then selects them all. */
+  group() {
+    const items = this.selectedItems()
+    if (items.length < 2) return
+    const gid = 'g' + Math.random().toString(36).slice(2, 10)
+    this.commit(new Map(items.map((i) => [i.id, { groupId: gid }])))
+  }
+
+  ungroup() {
+    this.commit(new Map(this.selectedItems().filter((i) => i.groupId).map((i) => [i.id, { groupId: null }])))
+  }
+
+  /** Lock the selection, or unlock it if everything in it is already locked. */
+  toggleLock() {
+    const items = this.selectedItems()
+    if (!items.length) return
+    const lock = !items.every((i) => i.locked)
+    this.commit(new Map(items.map((i) => [i.id, { locked: lock }])))
+    if (lock) this.state.select([])
+  }
+
+  unlockAll() {
+    const locked = this.board.all().filter((i) => i.locked)
+    this.commit(new Map(locked.map((i) => [i.id, { locked: false }])))
+    this.state.select(locked.map((i) => i.id))
+  }
+
+  bringToFront() {
+    this.board.stopCapturing()
+    this.board.bringToFront([...this.state.selection.peek()])
+    this.board.stopCapturing()
+  }
+
+  sendToBack() {
+    this.board.stopCapturing()
+    this.board.sendToBack([...this.state.selection.peek()])
+    this.board.stopCapturing()
+  }
+
+  zoomToSelection() {
+    const b = boxUnion(this.selectedItems().map(itemBox))
+    if (b) this.camera.animateTo(this.camera.fitState(b, 80, 2))
+    else this.zoomToFit()
+  }
+
+  toggleGrid() {
+    this.state.grid.value = !this.state.grid.peek()
+  }
+
+  /** The selection, or the whole board when nothing is selected, as an SVG document. */
+  exportSvg(scope: 'auto' | 'all' = 'auto') {
+    const sel = scope === 'all' ? [] : this.selectedItems()
+    return exportSvg(this.board, sel.length ? sel : undefined)
+  }
+
+  async exportImage(format: 'svg' | 'png', scope: 'auto' | 'all' = 'auto') {
+    const { svg, width, height } = this.exportSvg(scope)
+    const blob = format === 'svg' ? new Blob([svg], { type: 'image/svg+xml' }) : await svgToPng(svg, width, height, 2)
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `${this.opts.boardName}.${format}`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    return blob
+  }
+
+  async copyAsPng() {
+    const { svg, width, height } = this.exportSvg()
+    const blob = await svgToPng(svg, width, height, 2)
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** Right-click: select what's under the pointer (unless it's already selected), then show the menu. */
+  openContextMenu(clientX: number, clientY: number) {
+    const r = this.renderer.root.getBoundingClientRect()
+    const world = this.camera.screenToWorld({ x: clientX - r.left, y: clientY - r.top })
+    const hit = this.renderer.hitTest(world, 6, { includeLocked: true })
+    this.state.tool.value = 'select'
+    if (hit && !this.state.selection.peek().has(hit.id)) {
+      const ids = hit.groupId ? this.board.all().filter((i) => i.groupId === hit.groupId).map((i) => i.id) : [hit.id]
+      this.state.select(ids)
+    } else if (!hit) this.state.select([])
+    this.menu.open(clientX, clientY)
+  }
+
   private applyToSelection(fn: (it: Item) => Partial<Item> | null) {
     const patches = new Map<string, Partial<Item>>()
     for (const id of this.state.selection.peek()) {
@@ -312,6 +478,11 @@ export class App {
     const shapeKeys: Record<string, ShapeKind> = { r: 'rect', o: 'ellipse', g: 'diamond' }
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (this.menu.isOpen || this.sheet.isOpen) {
+          this.menu.close()
+          this.sheet.close()
+          return
+        }
         if (this.state.editing.peek()) this.state.editing.value = null
         else if (this.state.tool.peek() !== 'select') this.state.tool.value = 'select'
         else this.state.select([])
@@ -322,7 +493,45 @@ export class App {
       if (isTyping()) return
       const mod = e.metaKey || e.ctrlKey
       const k = e.key.toLowerCase()
-      if (mod && k === 'z') {
+      const code = e.code
+      const nudge: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+      const altAlign: Record<string, AlignKind> = { KeyA: 'left', KeyD: 'right', KeyW: 'top', KeyS: 'bottom', KeyH: 'hcenter', KeyV: 'vcenter' }
+      if (this.menu.isOpen) this.menu.close()
+      if (e.key === '?' || (e.shiftKey && code === 'Slash')) {
+        e.preventDefault()
+        this.sheet.toggle()
+      } else if (nudge[e.key] && !mod && this.state.selection.peek().size) {
+        e.preventDefault()
+        const [nx, ny] = nudge[e.key]
+        const step = e.shiftKey ? 10 : 1
+        const items = this.selectedItems().filter((i) => !i.locked)
+        this.commit(movePatches(items, nx * step, ny * step))
+      } else if (e.altKey && !mod && e.shiftKey && (code === 'KeyH' || code === 'KeyV')) {
+        e.preventDefault()
+        this.distributeSelection(code === 'KeyH' ? 'x' : 'y')
+      } else if (e.altKey && !mod && altAlign[code]) {
+        e.preventDefault()
+        this.alignSelection(altAlign[code])
+      } else if (mod && code === 'KeyG') {
+        e.preventDefault()
+        e.shiftKey ? this.ungroup() : this.group()
+      } else if (mod && e.shiftKey && code === 'KeyL') {
+        e.preventDefault()
+        this.toggleLock()
+      } else if (mod && code === 'Quote') {
+        e.preventDefault()
+        this.toggleGrid()
+      } else if (mod && e.shiftKey && code === 'KeyE') {
+        e.preventDefault()
+        void this.exportImage('png')
+      } else if (mod && e.shiftKey && code === 'KeyC') {
+        e.preventDefault()
+        void this.copyAsPng()
+      } else if (e.shiftKey && !mod && code === 'Digit2') {
+        this.zoomToSelection()
+      } else if (e.shiftKey && !mod && code === 'KeyD') {
+        this.state.tool.value = 'highlight'
+      } else if (mod && k === 'z') {
         e.preventDefault()
         e.shiftKey ? this.redo() : this.undo()
       } else if (mod && k === 'y') {
@@ -348,9 +557,9 @@ export class App {
       } else if (k === 'delete' || k === 'backspace') {
         this.deleteSelection()
       } else if (k === ']') {
-        this.board.bringToFront([...this.state.selection.peek()])
+        this.bringToFront()
       } else if (k === '[') {
-        this.board.sendToBack([...this.state.selection.peek()])
+        this.sendToBack()
       } else if (k === '`') {
         this.overlay.toggle()
       } else if (e.code === 'Space' && !e.repeat) {

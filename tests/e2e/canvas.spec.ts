@@ -257,7 +257,7 @@ test.describe('editing', () => {
     await nextFrames(page)
     await page.mouse.click(250, 250)
     expect(await page.evaluate(() => [...(window as any).__riff.app.state.selection.peek()])).toEqual([a])
-    await expect(page.locator('.riff-sel:not([hidden])')).toHaveCount(1)
+    await expect(page.locator('.riff-overlay-svg .sel')).toHaveCount(1)
     await drag(page, [{ x: 250, y: 250 }, { x: 300, y: 260 }])
     expect((await items(page)).find((i: any) => i.id === a).x).toBeCloseTo(250, 0)
     await drag(page, [{ x: 150, y: 150 }, { x: 600, y: 400 }])

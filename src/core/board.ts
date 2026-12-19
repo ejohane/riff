@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import type { Box, Vec } from './geom'
-import { arrowFrame, resolveArrow, type BindTarget, type ShapeKind } from './arrows'
+import { arrowFrame, arrowGeometry, resolveArrow, type ArrowHead, type ArrowRoute, type BindTarget, type ShapeKind } from './arrows'
+import { frameAABB } from './rotation'
 
 export type ItemType = 'ink' | 'shape' | 'arrow' | 'text' | 'note' | 'embed' | 'doc'
 
@@ -13,7 +14,16 @@ export interface ItemBase {
   h: number
   /** Stacking order. Every item, ink and embeds included, shares this one order. */
   z: number
+  /** Rotation in radians about the frame's centre. */
+  rot?: number
+  /** Locked items can't be selected by clicking or brushing, so backgrounds stay put. */
+  locked?: boolean
+  /** Items sharing a group id are selected and moved together. */
+  groupId?: string | null
 }
+
+export type Dash = 'solid' | 'dashed' | 'dotted'
+export type Align = 'start' | 'middle' | 'end'
 
 export interface InkItem extends ItemBase {
   type: 'ink'
@@ -23,6 +33,8 @@ export interface InkItem extends ItemBase {
   size: number
   /** True when the input had no real pressure (mouse, trackpad). */
   simulatePressure: boolean
+  /** Highlighter strokes: wide, flat, translucent. */
+  highlight?: boolean
 }
 
 export type FillStyle = 'none' | 'tint' | 'solid'
@@ -32,11 +44,16 @@ export interface ShapeItem extends ItemBase {
   kind: ShapeKind
   color: string
   fill: FillStyle
-  /** Label centred inside the shape. */
+  /** Label inside the shape; wraps to the shape's width. */
   text: string
+  /** Outline width. */
+  size?: number
+  dash?: Dash
+  fontSize?: number
+  align?: Align
 }
 
-export type ArrowHead = 'none' | 'arrow'
+export type { ArrowHead, ArrowRoute }
 
 /**
  * A straight arrow or line. `start` and `end` are where the user put the
@@ -57,6 +74,13 @@ export interface ArrowItem extends ItemBase {
   color: string
   size: number
   text: string
+  route?: ArrowRoute
+  /** Curve: sideways offset of the middle. Elbow: offset of the middle segment. */
+  bend?: number
+  /** Elbow arrows: axis of the first and last segments (set when resolving). */
+  axis?: 'x' | 'y'
+  dash?: Dash
+  fontSize?: number
 }
 
 export interface TextItem extends ItemBase {
@@ -64,6 +88,9 @@ export interface TextItem extends ItemBase {
   text: string
   color: string
   fontSize: number
+  align?: Align
+  /** Set once the text has been resized: it then wraps at its width. */
+  wrap?: boolean
 }
 
 export interface NoteItem extends ItemBase {
@@ -97,12 +124,15 @@ export interface BoardChange {
 
 export const LOCAL_ORIGIN = Symbol('riff-local')
 
+const GEOMETRY_KEYS = new Set(['x', 'y', 'w', 'h', 'rot', 'kind', 'start', 'end', 'startBind', 'endBind', 'route', 'bend'])
+
 const randomId = () => {
   const bytes = crypto.getRandomValues(new Uint8Array(10))
   return Array.from(bytes, (b) => (b % 36).toString(36)).join('')
 }
 
-export const itemBox = (i: ItemBase): Box => ({ x: i.x, y: i.y, w: i.w, h: i.h })
+/** Axis-aligned world bounds, rotation included. */
+export const itemBox = (i: ItemBase): Box => frameAABB(i)
 
 /**
  * The board document. Yjs is the source of truth: it gives us undo, a compact
@@ -261,10 +291,13 @@ export class Board {
       m.set('end', end)
       m.set('endBind', null)
     }
-    const { a, b } = resolveArrow({ start, end, startTarget, endTarget })
-    const f = arrowFrame(a, b)
+    const route = ar.route ?? 'straight'
+    const bend = ar.bend ?? 0
+    const { a, b, axis } = resolveArrow({ start, end, startTarget, endTarget, route, bend })
+    const f = arrowFrame(arrowGeometry({ a, b, route, bend, axis }).samples)
     if (ar.a?.x !== a.x || ar.a?.y !== a.y) m.set('a', a)
     if (ar.b?.x !== b.x || ar.b?.y !== b.y) m.set('b', b)
+    if (route === 'elbow' && ar.axis !== axis) m.set('axis', axis)
     for (const k of ['x', 'y', 'w', 'h'] as const) if (m.get(k) !== f[k]) m.set(k, f[k])
     this.cache.delete(id)
   }
@@ -322,7 +355,7 @@ export class Board {
         if (k === 'id' || k === 'type') continue
         if (m.get(k) !== v) {
           m.set(k, v)
-          if (k === 'x' || k === 'y' || k === 'w' || k === 'h' || k === 'kind' || k === 'start' || k === 'end' || k === 'startBind' || k === 'endBind') this.moved.add(id)
+          if (GEOMETRY_KEYS.has(k)) this.moved.add(id)
         }
       }
       this.cache.delete(id)

@@ -1,8 +1,8 @@
 import { getStroke, type StrokeOptions } from 'perfect-freehand'
 
-export const inkOptions = (size: number, simulatePressure: boolean, last = true): StrokeOptions => ({
+export const inkOptions = (size: number, simulatePressure: boolean, last = true, highlight = false): StrokeOptions => ({
   size,
-  thinning: 0.55,
+  thinning: highlight ? 0 : 0.55,
   smoothing: 0.5,
   streamline: 0.35,
   simulatePressure,
@@ -51,8 +51,8 @@ export const outlineToPath2D = (pts: number[][], path = new Path2D()): Path2D =>
   return path
 }
 
-export const inkPath = (flat: ArrayLike<number>, size: number, simulatePressure: boolean) =>
-  outlineToSvgPath(getStroke(toTriples(flat), inkOptions(size, simulatePressure)))
+export const inkPath = (flat: ArrayLike<number>, size: number, simulatePressure: boolean, highlight = false) =>
+  outlineToSvgPath(getStroke(toTriples(flat), inkOptions(size, simulatePressure, true, highlight)))
 
 /**
  * Turn absolute world points into an ink item: origin at the padded bounds,
