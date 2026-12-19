@@ -28,6 +28,7 @@ export class LiveSync {
   private resolveReady!: () => void
   readonly status: HTMLDivElement
   private statusTimer = 0
+  private stopped = false
 
   constructor(
     private app: App,
@@ -52,6 +53,7 @@ export class LiveSync {
   }
 
   private connect() {
+    if (this.stopped) return
     const ws = new WebSocket(this.url())
     ws.binaryType = 'arraybuffer'
     this.ws = ws
@@ -71,13 +73,28 @@ export class LiveSync {
         if (origin === AGENT_ORIGIN) this.flash('Agent changed the board')
         return
       }
-      void this.handle(JSON.parse(String(e.data)))
+      const msg = JSON.parse(String(e.data))
+      // The board was renamed or deleted in the library (maybe in another browser).
+      if (msg.t === 'library') {
+        this.stop()
+        this.app.boardGone(msg.event === 'renamed' ? msg.to : null)
+        return
+      }
+      void this.handle(msg)
     }
     ws.onclose = () => {
       this.ws = null
+      if (this.stopped) return
       this.setStatus('offline', 'Offline: changes are kept here and sync when Riff is back')
       setTimeout(() => this.connect(), Math.min(5000, 500 * 2 ** this.retry++))
     }
+  }
+
+  /** Disconnect for good: this tab no longer shows the board. */
+  stop() {
+    this.stopped = true
+    this.ws?.close()
+    this.ws = null
   }
 
   private send(kind: number, update: Uint8Array) {

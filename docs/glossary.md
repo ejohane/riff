@@ -9,7 +9,7 @@ The words we use for Riff, in the app, in the code, in docs and when talking to 
 | Word | Meaning |
 | --- | --- |
 | **Riff** | The app. Also a running copy of it: the dev server at `localhost:5173`, or `npm start` at `127.0.0.1:7717`. Agents connect to a running Riff. |
-| **Library** | All your boards. Today that is the folder `~/boards` (or `RIFF_BOARDS`), and `list_boards` lists it. Riff has no library screen yet. |
+| **Library** | All your root boards, and the screen that shows them: the board button at the top left, Cmd+O, or `/?library`. In a Riff that shares its boards it is the folder `~/boards` (or `RIFF_BOARDS`), which `list_boards` also lists; in a plain browser copy it is the boards kept in the browser. |
 | **Board** | An infinite surface you pan, zoom and draw on, with everything on it. Boards have names, and a board can hold other boards. |
 | **Root board** | A board that is not inside another board. It is the unit you open, save and share: `/?board=plan` is the file `~/boards/plan.riff`. "Top level" means directly on the root board. |
 | **Nested board** | A board placed as an item on another board. From far away it is a title card; dive in and it is a full board of its own. Boards nest to any depth. |
