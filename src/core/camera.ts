@@ -93,21 +93,28 @@ export class Camera {
   }
 
   animateTo(target: CameraState, ms = 220) {
-    this.stopAnimation()
     const from = this.state.peek()
-    const t0 = performance.now()
     const ease = (t: number) => 1 - Math.pow(1 - t, 3)
     // Interpolate in screen-stable terms: lerp zoom logarithmically, centre linearly.
     const { w, h } = this.viewport.peek()
     const c0 = { x: w / 2 / from.z - from.x, y: h / 2 / from.z - from.y }
     const c1 = { x: w / 2 / target.z - target.x, y: h / 2 / target.z - target.y }
-    const step = () => {
-      const t = Math.min(1, (performance.now() - t0) / ms)
+    this.animate(ms, (t) => {
       const k = ease(t)
       const z = Math.exp(Math.log(from.z) + (Math.log(target.z) - Math.log(from.z)) * k)
       const cx = c0.x + (c1.x - c0.x) * k
       const cy = c0.y + (c1.y - c0.y) * k
-      this.set({ x: w / 2 / z - cx, y: h / 2 / z - cy, z })
+      return { x: w / 2 / z - cx, y: h / 2 / z - cy, z }
+    })
+  }
+
+  /** Run a camera animation: `frame` maps progress 0..1 to a camera. Counts as animating, not as a hand zoom. */
+  animate(ms: number, frame: (t: number) => CameraState) {
+    this.stopAnimation()
+    const t0 = performance.now()
+    const step = () => {
+      const t = Math.min(1, (performance.now() - t0) / ms)
+      this.set(frame(t))
       this.anim = t < 1 ? requestAnimationFrame(step) : null
     }
     this.anim = requestAnimationFrame(step)
