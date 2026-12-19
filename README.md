@@ -1,3 +1,5 @@
+<img src="public/brand/riff-logo-light.svg" alt="Riff" height="64">
+
 # Riff
 
 An infinite canvas for thinking with an AI. Documents, videos, websites and
@@ -5,6 +7,8 @@ designs sit side by side, and you can draw and annotate on top of all of them.
 
 This is phase one of the [architecture plan](https://claude.ai/artifact/FTeovsukEzjQgFV1rSucjT):
 the board core, built from scratch, measured against speed budgets.
+
+The logo, its files and colours are in [docs/brand.md](docs/brand.md).
 
 The words we use for all of this (board, item, nested board, dive and the rest) are in [docs/glossary.md](docs/glossary.md).
 

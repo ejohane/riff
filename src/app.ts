@@ -26,7 +26,8 @@ import { docMarkdown } from './agent/docRead'
 import { docKeysUsed, loadDocEditor } from './doc/shared'
 import { LiveSync } from './sync/live'
 import { Library, boardUrl, libraryUrl, onLibraryEvent, touchBoard } from './library/store'
-import { ICON_BOARDS, LibraryScreen } from './ui/library'
+import { LibraryScreen } from './ui/library'
+import { RIFF_ICON_SMALL } from './ui/brand'
 import { Ingest } from './ingest/ingest'
 import { Navigator } from './nav/navigator'
 
@@ -212,7 +213,7 @@ export class App {
     chip.className = 'riff-boardchip'
     chip.dataset.testid = 'board-chip'
     chip.title = 'All boards (Cmd+O)'
-    chip.innerHTML = `${ICON_BOARDS}<span></span>`
+    chip.innerHTML = `${RIFF_ICON_SMALL}<span></span>`
     chip.querySelector('span')!.textContent = name
     chip.addEventListener('pointerdown', (e) => e.stopPropagation())
     chip.addEventListener('click', () => void this.library?.open())
