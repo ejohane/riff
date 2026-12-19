@@ -24,7 +24,7 @@ const byText = (page: Page, text: string) =>
   page.evaluate((t) => (window as any).__riff.app.board.all().find((i: any) => i.text === t)?.id as string, text)
 
 test.describe('diving into items', () => {
-  test('double-clicking a document glides in until it fills the screen; Escape glides back out', async ({ page }) => {
+  test('double-clicking a document glides in until it is a page; Escape glides back out', async ({ page }) => {
     await start(page)
     const doc = await addItem(page, { type: 'doc', x: 200, y: 200, w: 300, h: 200 })
     await nextFrames(page)
@@ -32,13 +32,16 @@ test.describe('diving into items', () => {
     await page.mouse.dblclick(350, 300)
     await settle(page)
     expect(await focus(page)).toBe(doc)
+    expect(await page.evaluate(() => (window as any).__riff.app.state.page.peek())).toBe(doc)
     const vp = page.viewportSize()!
     const b = await screenBox(page, doc)
-    expect(Math.max(b.w / vp.width, b.h / vp.height)).toBeGreaterThan(0.75)
+    // Centred, with its text at reading size (110%).
+    expect(Math.abs(b.x + b.w / 2 - vp.width / 2)).toBeLessThan(2)
+    expect((await camera(page)).z).toBeCloseTo(1.1, 2)
     await expect(page.locator('[data-testid=crumbs]')).toBeVisible()
     // Inside, the document takes typing straight away.
     await expect(page.locator('.riff-doc.editing')).toHaveCount(1)
-    await page.keyboard.press('Escape')
+    // One Escape closes the page, like closing a document.
     await page.keyboard.press('Escape')
     await settle(page)
     expect(await focus(page)).toBeNull()
@@ -52,13 +55,13 @@ test.describe('diving into items', () => {
     await nextFrames(page)
     await page.mouse.dblclick(450, 300)
     await settle(page)
-    await page.keyboard.press('Escape') // stop typing, stay inside
-    await page.keyboard.press('d')
+    await page.locator('[data-testid=page-draw]').click() // the page's pen
     await drag(page, [{ x: 30, y: 200 }, { x: 60, y: 400 }], 8) // in the margin
     const [ink] = (await items(page)).filter((i: any) => i.type === 'ink')
     expect(ink.parentId).toBe(doc)
-    await page.keyboard.press('v')
-    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape') // back to writing
+    await expect(page.locator('.riff-doc.editing')).toHaveCount(1)
+    await page.keyboard.press('Escape') // and out
     await settle(page)
     // Back on the board: drag the document; the margin note comes along.
     const b = await screenBox(page, doc)

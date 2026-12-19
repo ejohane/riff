@@ -22,6 +22,13 @@ export class AppState {
   readonly focus = signal<string | null>(null)
   /** The focused item takes the whole window: nothing else on the board shows. */
   readonly fullscreen = signal(false)
+  /**
+   * The document you opened, shown as a page: it fills the window at reading
+   * size and the board around it steps back. Zoom out and the board returns.
+   */
+  readonly page = signal<string | null>(null)
+  /** The page's own height on screen, in the document's CSS pixels, so it reaches the bottom of the window. */
+  readonly pageHeight = signal(0)
   readonly color = signal(INK_COLORS[0])
   readonly inkSize = signal(6)
   readonly shapeKind = signal<ShapeKind>('rect')

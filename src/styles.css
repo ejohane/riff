@@ -442,3 +442,35 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
   .riff-lib-more { width: 26px; height: 26px; top: 6px; right: 6px; border-radius: 8px; }
 }
 .riff-lib-plus svg { width: 30px; height: 30px; }
+
+/*
+ * A document opened as a page: the document is the experience. The board
+ * around it fades to the page's white, its card edges and ring go, and the
+ * board's tools step aside for the document's. Zoom out and it all comes back.
+ */
+.riff-viewport.page-fx { transition: background-color 260ms ease; }
+.riff-viewport.page-fx .riff-item { transition: opacity 260ms ease; }
+.riff-viewport.page-fx .riff-doc { transition: opacity 260ms ease, box-shadow 260ms ease, border-radius 260ms ease, height 260ms ease; }
+.riff-viewport.page-fx .riff-grid { transition: opacity 260ms ease; }
+.riff-viewport.page { background-color: #fff; }
+.riff-viewport.page .riff-item.page-off { opacity: 0; pointer-events: none !important; }
+.riff-viewport.page .riff-grid, .riff-viewport.page .riff-overlay-svg .focus, .riff-viewport.page .riff-overlay-svg .hover { opacity: 0; }
+.riff-viewport .riff-doc.page-doc { box-shadow: none; border-radius: 0; }
+.riff-doc.page-doc .riff-doc-body { padding-bottom: 160px; }
+.riff-viewport.page ~ .riff-toolbar,
+.riff-viewport.page ~ .riff-topbar,
+.riff-viewport.page ~ .riff-live,
+.riff-viewport.page ~ .riff-minimap,
+.riff-viewport.page ~ .riff-links,
+.riff-viewport.page ~ .riff-boardchip { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity 200ms ease, visibility 0s 200ms; }
+.riff-toolbar, .riff-topbar { transition: opacity 200ms ease; }
+.riff-viewport.page ~ .riff-docbar, .riff-viewport.page ~ .riff-style { bottom: max(14px, env(safe-area-inset-bottom)); }
+.riff-viewport.page ~ .riff-crumbs { box-shadow: none; background: rgba(255,255,255,0.9); }
+.riff-pagebar { position: absolute; z-index: 10; right: max(12px, env(safe-area-inset-right)); top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 2px; padding: 5px; background: var(--panel); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-radius: 14px; box-shadow: var(--shadow); animation: riff-fade 200ms ease-out; }
+.riff-pagebar[hidden] { display: none; }
+@media (max-width: 640px) {
+  /* On a phone the page keeps the top for the way back and the pens. */
+  .riff-viewport.page ~ .riff-crumbs { top: max(8px, env(safe-area-inset-top)); bottom: auto; left: 8px; transform: none; max-width: calc(100vw - 190px); }
+  .riff-pagebar { top: max(8px, env(safe-area-inset-top)); transform: none; flex-direction: row; right: 8px; padding: 3px; }
+  .riff-pagebar .riff-btn { width: 36px; height: 36px; }
+}
