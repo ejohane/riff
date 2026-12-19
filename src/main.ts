@@ -1,5 +1,6 @@
 import './styles.css'
 import { App } from './app'
+import { isHosted } from './sync/hosted'
 import { perf } from './perf/monitor'
 
 const params = new URLSearchParams(location.search)
@@ -9,7 +10,8 @@ const embedUrl = params.get('embedUrl') ?? `${location.origin}${import.meta.env.
 
 const app = new App(document.getElementById('app')!, {
   boardName: params.get('board') ?? (benchN ? `bench-${benchN}-${embeds}` : 'default'),
-  live: params.has('live'),
+  live: !benchN && (isHosted() || params.has('live')),
+  blank: params.has('live'),
   bench: benchN ? { n: Number(benchN), embeds, embedUrl } : undefined,
 })
 

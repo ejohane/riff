@@ -15,7 +15,7 @@ npm run dev          # http://localhost:5173
 
 Useful URLs:
 
-- `/?board=name` opens (or creates) a named board. Boards are saved in the browser's local storage (IndexedDB) and can be saved to and opened from `.riff` files.
+- `/?board=name` opens (or creates) a named board. Boards are saved in `~/boards` and in the browser's local storage (IndexedDB), and can be saved to and opened from `.riff` files.
 - `/?perf` shows the frame-time overlay (or press <kbd>`</kbd>).
 - `/?bench=1000&embeds=10` opens a stress board with 1,000 items and 10 live embeds.
 - `/?demo=dive&board=dive` opens the zoom demo: a document, a website and three boards nested inside each other.
@@ -51,26 +51,35 @@ Useful URLs:
 
 ## Work on a board with any agent
 
-`riff-mcp` is a local [MCP](https://modelcontextprotocol.io) server that owns one board file. Any agent that speaks MCP (Claude Code, Claude Desktop, the GitHub Copilot CLI and app, VS Code) connects to it and gets the same tools. The board opens in a browser tab served by the same process, and the tab and the agent edit the board live, both ways. Riff never calls a model itself: the agent comes from wherever you already are.
+Run Riff however you like, and your agent connects to it. `riff-mcp` is a small local [MCP](https://modelcontextprotocol.io) server that any agent can use (Claude Code, Claude Desktop, the GitHub Copilot CLI and app, VS Code). It finds the Riff running on this computer and works on the board you have open, live, both ways. Riff never calls a model itself: the agent comes from wherever you already are.
 
 ```sh
-npm install && npm run build      # builds the web app and dist-server/riff-mcp.mjs
+npm install && npm run build      # builds the web app and dist-server/
+npm run dev                       # Riff at http://localhost:5173, or
+npm start                         # the built Riff at http://127.0.0.1:7717
 ```
 
-Then add it to your agent, pointing at a board file (created if missing):
+Then add it to your agent, once:
 
 | Agent | Setup |
 | --- | --- |
-| Claude Code | `claude mcp add riff -- node /path/to/riff/dist-server/riff-mcp.mjs ~/boards/plan.riff` |
-| Claude Desktop | Settings > Developer > Edit Config, add `"riff": { "command": "node", "args": ["/path/to/riff/dist-server/riff-mcp.mjs", "/Users/you/boards/plan.riff"] }` under `mcpServers` |
-| VS Code (Copilot) | `.vscode/mcp.json`: `{ "servers": { "riff": { "type": "stdio", "command": "node", "args": ["/path/to/riff/dist-server/riff-mcp.mjs", "${workspaceFolder}/plan.riff"] } } }` |
+| Claude Code | `claude mcp add riff -- node /path/to/riff/dist-server/riff-mcp.mjs` |
+| Claude Desktop | Settings > Developer > Edit Config, add `"riff": { "command": "node", "args": ["/path/to/riff/dist-server/riff-mcp.mjs"] }` under `mcpServers` |
+| VS Code (Copilot) | `.vscode/mcp.json`: `{ "servers": { "riff": { "type": "stdio", "command": "node", "args": ["/path/to/riff/dist-server/riff-mcp.mjs"] } } }` |
 | Copilot CLI / Copilot app | `/mcp add` in the CLI (command `node`, the same args); the Copilot app picks up CLI servers |
 
-Ask the agent to open the board; it returns a link like `http://127.0.0.1:7717/?live=1&board=plan`. The pill in the top right says **Live** while the tab is connected and flashes when the agent changes something.
+The pill in the top right of the board says **Live** while the tab is connected and flashes when the agent changes something.
+
+- **Which Riff:** the one with the board you used last, then any you started. `--url http://localhost:5173` pins it to one address. If none is running, `riff-mcp` brings one up itself, and moves over when you start yours.
+- **Which board:** the one you used last, unless you name another. `/?board=name` is the file `~/boards/name.riff` (set `RIFF_BOARDS` to use another folder). Passing a `.riff` file to `riff-mcp` makes it work on that file instead.
+- **Several agents, several Riffs:** all safe on one board. Every save merges with what is in the file, so nobody's changes are overwritten.
+- **Boards you already had in the browser** move into the folder the first time you open them. The browser keeps a copy too, so work done while Riff is stopped syncs when it is back.
+- **Who can connect:** programs on this computer, and pages Riff itself serves. Other websites are refused. `npm run preview` and static copies of the app don't share boards.
 
 | Tool | What it does |
 | --- | --- |
 | `open_board` | The link to the live board (optionally opens your browser) |
+| `list_boards` | The boards in this Riff, and which are open |
 | `read_board` | Items as structured data: positions, text, colours, arrow ends, document text as markdown. Reads one level, or inside any board, document or embed in its own coordinates |
 | `find_items` | Search every depth by text or type |
 | `apply_ops` | Create, update, move, delete, group, reorder: shapes, arrows bound to shapes, text, notes, documents (markdown), embeds, ink, boards inside boards. All checked first, applied as one step. Cmd+Z in the tab undoes the agent's change |
@@ -78,7 +87,7 @@ Ask the agent to open the board; it returns a link like `http://127.0.0.1:7717/?
 | `show` | Glides your view to items or dives into one |
 | `snapshot` | A PNG of what you see, of some items, or of a region |
 
-The board file is the source of truth: it is saved on every change, and the next session (any agent, any day) opens the same board. `src/agent/boardTools.ts` holds the tools as plain functions over the board, with no browser needed, so a model built into Riff later can call the same ones. `node scripts/agent-studio.mjs` records an agent session for proof.
+`server/host.ts` is the part of a running Riff that shares boards, and `server/boardFile.ts` the saving and merging. `src/agent/boardTools.ts` holds the tools as plain functions over the board, with no browser needed, so a model built into Riff later can call the same ones. `node scripts/agent-studio.mjs` records an agent session for proof.
 
 ## How it is built
 

@@ -25,8 +25,10 @@ import { LiveSync } from './sync/live'
 
 export interface AppOptions {
   boardName: string
-  /** Sync with the local riff-mcp server that served this page, instead of browser storage. */
+  /** Sync with the Riff server that served this page, so agents can work on the board too. */
   live?: boolean
+  /** Leave a new board empty instead of adding the welcome items. */
+  blank?: boolean
   bench?: { n: number; embeds: number; embedUrl: string }
 }
 
@@ -51,18 +53,19 @@ export class App {
   ) {}
 
   async start() {
+    // The browser always keeps its own copy: it opens at once, and work done
+    // while the server is away isn't lost.
+    this.persistence = new IndexeddbPersistence(`riff:${this.opts.boardName}`, this.board.doc)
+    await this.persistence.whenSynced
+    let synced = true
     if (this.opts.live) {
-      // The board file lives with the server; wait for its copy (or give up
-      // after a moment and work offline until it comes back).
-      this.live = new LiveSync(this)
-      await Promise.race([this.live.ready, new Promise((r) => setTimeout(r, 3000))])
-    } else {
-      this.persistence = new IndexeddbPersistence(`riff:${this.opts.boardName}`, this.board.doc)
-      await this.persistence.whenSynced
+      this.live = new LiveSync(this, this.opts.boardName)
+      // Nothing here yet: wait for the server's copy, or carry on without it.
+      if (this.board.size === 0) synced = await Promise.race([this.live.ready.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 3000))])
     }
     // Loading from disk is not an undoable edit.
     this.board.undo.clear()
-    if (this.board.size === 0 && !this.opts.live) {
+    if (this.board.size === 0 && synced && !this.opts.blank) {
       if (this.opts.bench) seedBench(this.board, this.opts.bench.n, this.opts.bench.embeds, this.opts.bench.embedUrl)
       else if (new URLSearchParams(location.search).get('demo') === 'dive') seedDive(this.board, new URL('demo-site.html', location.href).href)
       else seedWelcome(this.board)
