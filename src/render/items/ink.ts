@@ -29,8 +29,9 @@ export class InkView implements ItemView {
       this.svg.setAttribute('viewBox', `0 0 ${ink.w} ${ink.h}`)
     }
     if (!prev || prev.points !== ink.points || prev.size !== ink.size)
-      this.path.setAttribute('d', inkPath(ink.points, ink.size, ink.simulatePressure))
+      this.path.setAttribute('d', inkPath(ink.points, ink.size, ink.simulatePressure, ink.highlight))
     if (!prev || prev.color !== ink.color) this.path.setAttribute('fill', ink.color)
+    if (!prev || prev.highlight !== ink.highlight) this.el.classList.toggle('highlight', !!ink.highlight)
     this.prev = ink
   }
 

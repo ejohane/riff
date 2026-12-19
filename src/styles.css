@@ -41,6 +41,8 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-label { position: absolute; inset: 8px; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 18px; line-height: 1.3; color: var(--ink); white-space: pre-wrap; word-break: break-word; outline: none; overflow: hidden; }
 .riff-shape[data-fill='solid'] .riff-label { color: #fff; }
 .riff-label.empty { visibility: hidden; }
+.riff-label[data-align='start'] { justify-content: flex-start; text-align: left; }
+.riff-label[data-align='end'] { justify-content: flex-end; text-align: right; }
 .riff-shape.editing .riff-label, .riff-text.editing .riff-text-body, .riff-arrow.editing .riff-arrow-label { user-select: text; -webkit-user-select: text; cursor: text; visibility: visible; }
 .riff-shape.editing { pointer-events: none; }
 .riff-shape.editing .riff-label { pointer-events: auto; }
@@ -54,6 +56,10 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 
 .riff-text { overflow: visible; line-height: 1.3; }
 .riff-text-body { display: inline-block; white-space: pre; outline: none; min-width: 1ch; min-height: 1.3em; font-weight: 500; }
+.riff-text.wrap .riff-text-body { white-space: pre-wrap; word-break: break-word; }
+.riff-text-body[data-align='middle'] { text-align: center; }
+.riff-text-body[data-align='end'] { text-align: right; }
+.riff-ink.highlight { opacity: 0.4; mix-blend-mode: multiply; }
 
 .riff-note { background: var(--c); border-radius: 4px; box-shadow: 0 1px 1px rgba(0,0,0,0.05), 0 4px 12px rgba(0,0,0,0.08); padding: 16px; overflow: hidden; }
 .riff-note-text { font-size: 18px; line-height: 1.35; white-space: pre-wrap; outline: none; height: 100%; word-break: break-word; }
@@ -80,13 +86,6 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 
 /* Far zoom: hide text that would be unreadable anyway. */
 .lod-far .riff-note-text, .lod-far .riff-doc-body, .lod-far .riff-embed-bar { visibility: hidden; }
-
-.riff-sel { position: absolute; left: 0; top: 0; border: 1.5px solid var(--accent); border-radius: 2px; }
-.riff-brush { position: absolute; left: 0; top: 0; border: 1px solid var(--accent); background: rgba(11, 124, 255, 0.08); }
-.riff-arrow-handle { border-radius: 50%; cursor: grab; }
-.riff-bind-hover { position: absolute; left: 0; top: 0; border: 2px solid var(--accent); border-radius: 8px; opacity: 0.6; }
-.riff-bind-hover[data-kind='ellipse'] { border-radius: 50%; }
-.riff-handle { position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; background: #fff; border: 1.5px solid var(--accent); border-radius: 3px; pointer-events: auto; cursor: nwse-resize; }
 
 .riff-toolbar, .riff-topbar {
   position: absolute; z-index: 10; display: flex; align-items: center; gap: 2px; padding: 5px;
@@ -122,3 +121,70 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
   .riff-btn { width: 42px; height: 42px; }
 }
 .riff-sep[hidden] { display: none; }
+
+/* Dot grid, drawn by the browser as one background: free at any zoom. */
+.riff-grid { position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(circle, var(--dot) 1.1px, transparent 1.3px); }
+.riff-grid[hidden] { display: none; }
+
+/* Selection overlay: screen space, so lines stay 1px at any zoom. */
+.riff-overlay-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.riff-overlay-svg * { vector-effect: non-scaling-stroke; }
+.riff-overlay-svg .hover { fill: none; stroke: var(--accent); stroke-width: 1.5; opacity: 0.45; }
+.riff-overlay-svg .bind { fill: rgba(11, 124, 255, 0.06); stroke: var(--accent); stroke-width: 2.5; opacity: 0.75; }
+.riff-overlay-svg .sel { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.riff-overlay-svg .sel-arrow { fill: none; stroke: var(--accent); stroke-width: 6; opacity: 0.18; stroke-linecap: round; stroke-linejoin: round; }
+.riff-overlay-svg .frame { fill: none; stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; }
+.riff-overlay-svg .guide { stroke: #f43f7a; stroke-width: 1; }
+.riff-overlay-svg .brush { fill: rgba(11, 124, 255, 0.08); stroke: var(--accent); stroke-width: 1; }
+.riff-handle { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; background: #fff; border: 1.5px solid var(--accent); border-radius: 2.5px; pointer-events: auto; touch-action: none; transition: transform 0s, background 80ms; }
+.riff-handle[hidden] { display: none; }
+.riff-handle:hover { background: var(--accent); }
+.riff-handle-n, .riff-handle-s, .riff-handle-e, .riff-handle-w { border-radius: 50%; width: 8px; height: 8px; left: -4px; top: -4px; }
+.riff-handle-rot { border-radius: 50%; cursor: grab; }
+.riff-handle-rot::after { content: ''; position: absolute; inset: -8px; }
+.riff-arrow-handle { border-radius: 50%; cursor: grab; width: 12px; height: 12px; left: -6px; top: -6px; }
+.riff-handle-mid { background: var(--accent); border-color: #fff; width: 10px; height: 10px; left: -5px; top: -5px; }
+@media (pointer: coarse) {
+  .riff-handle::after { content: ''; position: absolute; inset: -12px; }
+}
+.riff-viewport[data-tool='select'] .riff-handle-rot:active { cursor: grabbing; }
+.riff-viewport[data-tool='highlight'] { cursor: crosshair; }
+
+/* Style panel extras. */
+.riff-btn-text { font-size: 12px; font-weight: 600; width: 30px; }
+.riff-dot { display: block; width: var(--d); height: var(--d); border-radius: 50%; background: currentColor; }
+.riff-picker { position: relative; display: flex; }
+.riff-pop { position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%); display: flex; gap: 2px; padding: 5px; background: var(--panel); border-radius: 12px; box-shadow: var(--shadow); z-index: 12; }
+.riff-pop[hidden] { display: none; }
+.riff-style { overflow: visible; flex-wrap: nowrap; }
+.riff-style > .riff-group { flex: none; }
+
+/* Right-click menu. */
+.riff-menu { position: absolute; z-index: 30; min-width: 220px; padding: 5px; background: rgba(255,255,255,0.97); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-radius: 12px; box-shadow: 0 0 0 0.5px rgba(0,0,0,0.12), 0 10px 32px rgba(0,0,0,0.16); font-size: 13px; animation: riff-pop-in 90ms ease-out; max-height: calc(100% - 16px); overflow-y: auto; }
+.riff-menu[hidden] { display: none; }
+.riff-menu-item { all: unset; display: flex; justify-content: space-between; gap: 24px; align-items: center; width: 100%; box-sizing: border-box; padding: 6px 10px; border-radius: 7px; cursor: default; }
+.riff-menu-item:hover, .riff-menu-item:focus-visible { background: var(--accent); color: #fff; }
+.riff-menu-item kbd { font: inherit; opacity: 0.55; font-size: 12px; }
+.riff-menu-sep { height: 1px; background: rgba(0,0,0,0.08); margin: 4px 6px; }
+@keyframes riff-pop-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
+
+/* Shortcuts sheet. */
+.riff-sheet-backdrop { position: absolute; inset: 0; z-index: 40; background: rgba(20,20,22,0.25); display: grid; place-items: center; animation: riff-fade 120ms ease-out; }
+.riff-sheet-backdrop[hidden] { display: none; }
+.riff-sheet { background: #fff; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.25); padding: 18px 22px 22px; width: min(860px, calc(100vw - 24px)); max-height: calc(100vh - 40px); overflow: auto; }
+.riff-sheet header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.riff-sheet h2 { margin: 0; font-size: 17px; }
+.riff-sheet h3 { margin: 12px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: #8a8a8e; }
+.riff-sheet-cols { columns: 3 240px; column-gap: 28px; }
+.riff-sheet section { break-inside: avoid; }
+.riff-sheet .row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 3px 0; }
+.riff-sheet kbd { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: #f2f2f0; border-radius: 5px; padding: 1px 6px; white-space: nowrap; }
+@keyframes riff-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* Small screens: the top bar keeps only what matters and scrolls if it must. */
+@media (max-width: 640px) {
+  .riff-topbar { top: max(8px, env(safe-area-inset-top)); right: 8px; left: 8px; justify-content: flex-end; overflow-x: auto; scrollbar-width: none; }
+  .riff-topbar [title^='Save'], .riff-topbar [title^='Open'] { display: none; }
+  .riff-style { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px); left: 8px; right: 8px; transform: none; width: max-content; max-width: calc(100vw - 16px); margin: 0 auto; overflow-x: auto; justify-content: flex-start; }
+  .riff-pop { position: fixed; bottom: 128px; left: 50%; }
+}

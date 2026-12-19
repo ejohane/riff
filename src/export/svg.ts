@@ -1,0 +1,191 @@
+import type { Board, Item } from '../core/board'
+import { itemBox } from '../core/board'
+import { dashArray } from '../core/arrows'
+import { boxUnion } from '../core/geom'
+import { shapePath } from '../core/shapes'
+import { frameCenter } from '../core/rotation'
+import { inkPath } from '../render/ink'
+import { arrowSvg } from '../render/items/arrow'
+
+const FONT = `ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`
+const BG = '#f7f7f5'
+const INK = '#1d1d1f'
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/** Mix a hex colour with white, like the canvas's `color-mix(… 14%, white)` tint. */
+export const tint = (hex: string, k = 0.14) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
+  if (!m) return hex
+  const n = parseInt(m[1], 16)
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v * k + 255 * (1 - k)))
+  return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('')
+}
+
+let measureCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null
+const measure = (text: string, size: number, weight = 400) => {
+  if (!measureCtx) {
+    measureCtx = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1).getContext('2d') : document.createElement('canvas').getContext('2d')
+  }
+  if (!measureCtx) return text.length * size * 0.55
+  measureCtx.font = `${weight} ${size}px ${FONT}`
+  return measureCtx.measureText(text).width
+}
+
+/** Break text into lines that fit `max` pixels, keeping the user's own line breaks. */
+export const wrapLines = (text: string, size: number, max: number, weight = 400): string[] => {
+  const out: string[] = []
+  for (const para of text.split('\n')) {
+    if (!isFinite(max)) {
+      out.push(para)
+      continue
+    }
+    let line = ''
+    for (const word of para.split(/(\s+)/)) {
+      const next = line + word
+      if (line && measure(next.trimEnd(), size, weight) > max) {
+        out.push(line.trimEnd())
+        line = word.trimStart()
+      } else line = next
+    }
+    out.push(line)
+  }
+  return out
+}
+
+/** A block of text as an SVG <text>, aligned in a box. */
+const textBlock = (
+  text: string,
+  box: { x: number; y: number; w: number; h: number },
+  o: { size: number; color: string; align: 'start' | 'middle' | 'end'; valign: 'top' | 'middle'; wrap: boolean; weight?: number },
+) => {
+  if (!text.trim()) return ''
+  const lh = o.size * 1.3
+  const lines = wrapLines(text, o.size, o.wrap ? box.w : Infinity, o.weight)
+  const tx = o.align === 'start' ? box.x : o.align === 'end' ? box.x + box.w : box.x + box.w / 2
+  const top = o.valign === 'top' ? box.y : box.y + box.h / 2 - (lines.length * lh) / 2
+  const tspans = lines
+    .map((l, i) => `<tspan x="${tx}" y="${top + i * lh + lh / 2}">${esc(l) || ' '}</tspan>`)
+    .join('')
+  return `<text font-family="${esc(FONT)}" font-size="${o.size}"${o.weight ? ` font-weight="${o.weight}"` : ''} fill="${o.color}" text-anchor="${o.align}" dominant-baseline="central" xml:space="preserve">${tspans}</text>`
+}
+
+const rotateAttr = (it: Item) => {
+  if (!it.rot) return ''
+  const c = frameCenter(it)
+  return ` transform="rotate(${(it.rot * 180) / Math.PI} ${c.x} ${c.y})"`
+}
+
+const docText = (board: Board, id: string) => {
+  const f = board.docContent(id)
+  if (!f) return ''
+  // Block elements become lines; inline markup is dropped.
+  return f
+    .toString()
+    .replace(/<\/(paragraph|heading|listItem|blockquote|codeBlock)>/g, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .trim()
+}
+
+/** One item as SVG markup in world coordinates. */
+export const itemSvg = (board: Board, it: Item): string => {
+  const r = rotateAttr(it)
+  switch (it.type) {
+    case 'ink': {
+      const op = it.highlight ? ` opacity="0.4" style="mix-blend-mode:multiply"` : ''
+      return `<path transform="translate(${it.x} ${it.y})" d="${inkPath(it.points, it.size, it.simulatePressure, it.highlight)}" fill="${it.color}"${op}/>`
+    }
+    case 'shape': {
+      const size = it.size ?? 2.5
+      const fill = it.fill === 'solid' ? it.color : it.fill === 'tint' ? tint(it.color) : 'none'
+      const da = dashArray(it.dash, size)
+      const outline = `<path transform="translate(${it.x} ${it.y})" d="${shapePath(it.kind, it.w, it.h, size / 2)}" fill="${fill}" stroke="${it.color}" stroke-width="${size}" stroke-linejoin="round" stroke-linecap="round"${da ? ` stroke-dasharray="${da}"` : ''}/>`
+      const label = textBlock(it.text, { x: it.x + 8, y: it.y + 8, w: it.w - 16, h: it.h - 16 }, {
+        size: it.fontSize ?? 18,
+        color: it.fill === 'solid' ? '#fff' : INK,
+        align: it.align ?? 'middle',
+        valign: 'middle',
+        wrap: true,
+      })
+      return `<g${r}>${outline}${label}</g>`
+    }
+    case 'arrow': {
+      const { body, heads, mid } = arrowSvg(it)
+      let label = ''
+      if (it.text.trim()) {
+        const size = it.fontSize ?? 16
+        const lines = it.text.split('\n')
+        const w = Math.max(...lines.map((l) => measure(l, size))) + 12
+        const h = lines.length * size * 1.3 + 4
+        label =
+          `<rect x="${mid.x - w / 2}" y="${mid.y - h / 2}" width="${w}" height="${h}" rx="4" fill="${BG}"/>` +
+          textBlock(it.text, { x: mid.x - w / 2, y: mid.y - h / 2, w, h }, { size, color: INK, align: 'middle', valign: 'middle', wrap: false })
+      }
+      return `<g stroke="${it.color}" stroke-width="${it.size}" stroke-linecap="round" stroke-linejoin="round" fill="none">${body}${heads}</g>${label}`
+    }
+    case 'text':
+      return `<g${r}>${textBlock(it.text, it, { size: it.fontSize, color: it.color, align: it.align ?? 'start', valign: 'top', wrap: !!it.wrap, weight: 500 })}</g>`
+    case 'note':
+      return (
+        `<g${r}><rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" rx="4" fill="${it.color}"/>` +
+        textBlock(it.text, { x: it.x + 16, y: it.y + 16, w: it.w - 32, h: it.h - 32 }, { size: 18, color: INK, align: 'start', valign: 'top', wrap: true }) +
+        `</g>`
+      )
+    case 'doc':
+      return (
+        `<g${r}><rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" rx="10" fill="#fff" stroke="#e4e4e0"/>` +
+        textBlock(docText(board, it.id), { x: it.x + 24, y: it.y + 20, w: it.w - 48, h: it.h - 40 }, { size: 16, color: INK, align: 'start', valign: 'top', wrap: true }) +
+        `</g>`
+      )
+    case 'embed':
+      // Live pages can't be captured, so embeds export as a labelled card.
+      return (
+        `<g${r}><rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" rx="10" fill="#1c1c1e"/>` +
+        textBlock(it.title || it.url, { x: it.x + 10, y: it.y, w: it.w - 20, h: 28 }, { size: 12, color: '#cfcfcf', align: 'start', valign: 'middle', wrap: false }) +
+        textBlock(it.url, { x: it.x + 16, y: it.y + 28, w: it.w - 32, h: it.h - 28 }, { size: 14, color: '#aaa', align: 'middle', valign: 'middle', wrap: true }) +
+        `</g>`
+      )
+  }
+}
+
+/** The given items (or the whole board) as a standalone SVG document. */
+export const exportSvg = (board: Board, items?: Item[], opts: { padding?: number; background?: boolean } = {}) => {
+  const list = (items ?? board.all()).slice().sort((a, b) => a.z - b.z)
+  const pad = opts.padding ?? 32
+  const b = boxUnion(list.map(itemBox)) ?? { x: 0, y: 0, w: 1, h: 1 }
+  const x = Math.floor(b.x - pad)
+  const y = Math.floor(b.y - pad)
+  const w = Math.ceil(b.w + pad * 2)
+  const h = Math.ceil(b.h + pad * 2)
+  const bg = opts.background === false ? '' : `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${BG}"/>`
+  const body = list.map((it) => itemSvg(board, it)).join('\n')
+  return {
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${x} ${y} ${w} ${h}">${bg}\n${body}\n</svg>`,
+    width: w,
+    height: h,
+  }
+}
+
+/** Rasterise an exported SVG to a PNG blob at `scale` pixels per world unit. */
+export const svgToPng = async (svg: string, width: number, height: number, scale = 2): Promise<Blob> => {
+  const max = 8192
+  const s = Math.min(scale, max / width, max / height)
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+  try {
+    const img = new Image()
+    img.decoding = 'async'
+    img.src = url
+    await img.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(width * s))
+    canvas.height = Math.max(1, Math.round(height * s))
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    return await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('PNG encode failed'))), 'image/png'))
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}

@@ -26,9 +26,9 @@ test.describe('shapes', () => {
     const shapes = await byType(page, 'shape')
     expect(shapes.map((s: any) => s.kind)).toEqual(['rect', 'ellipse', 'diamond'])
     expect(shapes[0]).toMatchObject({ x: 100, y: 100, w: 160, h: 100 })
-    await expect(page.locator('.riff-shape rect.outline')).toHaveCount(1)
-    await expect(page.locator('.riff-shape ellipse.outline')).toHaveCount(1)
-    await expect(page.locator('.riff-shape polygon.outline')).toHaveCount(1)
+    await expect(page.locator('.riff-shape[data-kind=rect] path.outline')).toHaveCount(1)
+    await expect(page.locator('.riff-shape[data-kind=ellipse] path.outline')).toHaveCount(1)
+    await expect(page.locator('.riff-shape[data-kind=diamond] path.outline')).toHaveCount(1)
     // After drawing, the tool goes back to select and the new shape is selected.
     expect(await selection(page)).toEqual([shapes[2].id])
   })
@@ -66,6 +66,7 @@ test.describe('shapes', () => {
     const s = (await byType(page, 'shape'))[0]
     expect(s).toMatchObject({ color: BLUE, fill: 'solid' })
     expect(isColor(await pixel(page, 300, 260), BLUE)).toBe(true)
+    await page.locator('[data-testid=kind-picker]').click()
     await page.locator('[data-testid=kind-ellipse]').click()
     expect((await byType(page, 'shape'))[0].kind).toBe('ellipse')
     // Corner of the box is now outside the ellipse, so it shows the canvas.
@@ -119,7 +120,7 @@ test.describe('arrows and lines', () => {
     await drag(page, [{ x: 160, y: 250 }, { x: 560, y: 250 }], 10)
     const ar = (await byType(page, 'arrow'))[0]
     expect(ar.endBind).toBe(shapes[1].id)
-    const handle = page.locator('.riff-arrow-handle[data-end=end]')
+    const handle = page.locator('.riff-handle[data-handle=end]')
     await expect(handle).toBeVisible()
     const hb = (await handle.boundingBox())!
     await drag(page, [{ x: hb.x + hb.width / 2, y: hb.y + hb.height / 2 }, { x: 960, y: 260 }], 10)
@@ -169,7 +170,7 @@ test.describe('arrows and lines', () => {
     await page.locator(`.riff-swatch[data-color="${RED}"]`).click()
     await drag(page, [{ x: 200, y: 300 }, { x: 600, y: 300 }], 10)
     expect((await byType(page, 'arrow'))[0].color).toBe(RED)
-    expect(isColor(await pixel(page, 400, 300), RED)).toBe(true)
+    expect(isColor(await pixel(page, 300, 300), RED)).toBe(true)
   })
 })
 

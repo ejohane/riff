@@ -22,6 +22,17 @@ export class InputManager {
   private penDown = false
   spaceHeld = false
   private disposers: (() => void)[] = []
+  /** Two quick fingers on the screen without moving: undo. */
+  onTwoFingerTap: (() => void) | null = null
+  /** One finger held still: open the context menu there. */
+  onLongPress: ((clientX: number, clientY: number) => void) | null = null
+  private tap: { t: number; moved: number } | null = null
+  private longPress: { timer: number; start: Vec } | null = null
+  /** Recent pan positions for momentum, in screen px with timestamps. */
+  private panTrail: { x: number; y: number; t: number }[] = []
+  private momentumRaf = 0
+  /** Set when the current touch gesture became a pinch, until every finger lifts. */
+  private wasPinch = false
 
   constructor(
     private renderer: Renderer,
@@ -42,6 +53,9 @@ export class InputManager {
     on('pointermove', (e) => this.move(e))
     on('pointerup', (e) => this.up(e))
     on('pointercancel', (e) => this.up(e, true))
+    on('pointerleave', () => {
+      if (this.toolPointer === null) this.state.hover.value = null
+    })
     on('wheel', (e) => this.wheel(e), { passive: false })
     on('contextmenu', (e) => e.preventDefault())
     // Safari trackpad pinch.
@@ -108,6 +122,8 @@ export class InputManager {
     if (this.state.editing.peek()) this.state.editing.value = null
     this.renderer.root.focus({ preventScroll: true })
     this.measure()
+    this.stopMomentum()
+    this.state.hover.value = null
 
     if (e.pointerType === 'pen') {
       this.penDown = true
@@ -116,7 +132,10 @@ export class InputManager {
     if (e.pointerType === 'touch') {
       if (this.penDown) return // palm rejection
       this.touches.set(e.pointerId, this.toScreen(e))
+      if (this.touches.size === 1) this.startLongPress(e)
+      else this.cancelLongPress()
       if (this.touches.size === 2) {
+        this.tap = { t: e.timeStamp, moved: 0 }
         // Second finger: whatever the first finger started becomes a pinch.
         if (this.toolPointer !== null) {
           this.getTool().cancel()
@@ -124,10 +143,15 @@ export class InputManager {
         }
         this.panPointer = null
         this.pinch = this.pinchState()
+        this.wasPinch = true
+        this.panTrail = []
         this.capture(e)
         return
       }
-      if (this.touches.size > 2) return
+      if (this.touches.size > 2) {
+        this.tap = null
+        return
+      }
       if (this.state.penSeen.peek()) {
         this.panPointer = { id: e.pointerId, last: this.toScreen(e) }
         this.capture(e)
@@ -166,8 +190,11 @@ export class InputManager {
   private move(e: PointerEvent) {
     if (e.pointerType === 'touch' && this.touches.has(e.pointerId)) {
       this.touches.set(e.pointerId, this.toScreen(e))
+      if (this.longPress && Math.hypot(this.toScreen(e).x - this.longPress.start.x, this.toScreen(e).y - this.longPress.start.y) > 8) this.cancelLongPress()
       if (this.pinch && this.touches.size === 2) {
         const next = this.pinchState()
+        if (this.tap) this.tap.moved += Math.hypot(next.center.x - this.pinch.center.x, next.center.y - this.pinch.center.y) + Math.abs(next.dist - this.pinch.dist)
+        this.trackPan(next.center, e.timeStamp)
         this.camera.panBy(next.center.x - this.pinch.center.x, next.center.y - this.pinch.center.y)
         if (this.pinch.dist > 0) this.camera.zoomBy(next.center, next.dist / this.pinch.dist)
         this.pinch = next
@@ -178,16 +205,88 @@ export class InputManager {
       const p = this.toScreen(e)
       this.camera.panBy(p.x - this.panPointer.last.x, p.y - this.panPointer.last.y)
       this.panPointer.last = p
+      if (e.pointerType === 'touch') this.trackPan(p, e.timeStamp)
       return
     }
     if (this.toolPointer === e.pointerId) this.getTool().onPointerMove(this.info(e))
+    else if (this.toolPointer === null && e.pointerType !== 'touch' && e.buttons === 0) this.getTool().onHover?.(this.info(e))
+  }
+
+  private startLongPress(e: PointerEvent) {
+    this.cancelLongPress()
+    const { clientX, clientY } = e
+    const start = this.toScreen(e)
+    this.longPress = {
+      start,
+      timer: window.setTimeout(() => {
+        this.longPress = null
+        if (this.touches.size !== 1) return
+        if (this.toolPointer !== null) {
+          this.getTool().cancel()
+          this.toolPointer = null
+        }
+        this.panPointer = null
+        this.onLongPress?.(clientX, clientY)
+      }, 550),
+    }
+  }
+
+  private cancelLongPress() {
+    if (this.longPress) clearTimeout(this.longPress.timer)
+    this.longPress = null
+  }
+
+  private trackPan(p: Vec, t: number) {
+    this.panTrail.push({ x: p.x, y: p.y, t })
+    while (this.panTrail.length > 2 && t - this.panTrail[0].t > 80) this.panTrail.shift()
+  }
+
+  /** Keep a flicked touch pan gliding, slowing down like a scroll view. */
+  private startMomentum(now: number) {
+    const tr = this.panTrail
+    this.panTrail = []
+    if (tr.length < 2) return
+    const a = tr[0]
+    const b = tr[tr.length - 1]
+    const dt = b.t - a.t
+    if (dt <= 0 || now - b.t > 60) return
+    let vx = (b.x - a.x) / dt
+    let vy = (b.y - a.y) / dt
+    if (Math.hypot(vx, vy) < 0.3) return
+    let last = performance.now()
+    const step = (t: number) => {
+      const ms = Math.min(32, t - last)
+      last = t
+      this.camera.panBy(vx * ms, vy * ms)
+      const k = Math.pow(0.995, ms)
+      vx *= k
+      vy *= k
+      this.momentumRaf = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(step) : 0
+    }
+    this.momentumRaf = requestAnimationFrame(step)
+  }
+
+  stopMomentum() {
+    if (this.momentumRaf) cancelAnimationFrame(this.momentumRaf)
+    this.momentumRaf = 0
   }
 
   private up(e: PointerEvent, cancelled = false) {
     if (e.pointerType === 'pen') this.penDown = false
     if (e.pointerType === 'touch') {
       this.touches.delete(e.pointerId)
+      this.cancelLongPress()
       if (this.touches.size < 2) this.pinch = null
+      if (this.touches.size === 0) {
+        const tap = this.tap
+        const wasPinch = this.wasPinch
+        this.tap = null
+        this.wasPinch = false
+        if (tap && !cancelled && e.timeStamp - tap.t < 300 && tap.moved < 12) {
+          this.panTrail = []
+          this.onTwoFingerTap?.()
+        } else if (wasPinch || this.panPointer?.id === e.pointerId) this.startMomentum(e.timeStamp)
+      }
     }
     if (this.panPointer?.id === e.pointerId) {
       this.panPointer = null

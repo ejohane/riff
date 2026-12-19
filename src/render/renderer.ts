@@ -2,7 +2,11 @@ import { effect } from '@preact/signals-core'
 import type { Board, BoardChange, EmbedItem, Item } from '../core/board'
 import { itemBox } from '../core/board'
 import type { Camera } from '../core/camera'
-import { boxIntersects, distToSegment, type Box, type Vec } from '../core/geom'
+import { boxContainsPoint, boxIntersects, distToSegment, type Box, type Vec } from '../core/geom'
+import { arrowGeometry } from '../core/arrows'
+import { frameCenter, frameCorners, toLocal, toWorld } from '../core/rotation'
+import { pointInShape } from '../core/shapes'
+import { Overlay } from './overlay'
 import { SpatialIndex } from '../core/spatial'
 import type { AppState } from '../core/state'
 import { LiveInk } from './liveInk'
@@ -27,6 +31,8 @@ const MOUNT_BATCH = 60
 const MOUNT_BUDGET_MS = 5
 /** Below this zoom, text and document bodies are hidden. */
 const LOD_FAR = 0.2
+/** Grid spacing in world units. */
+export const GRID = 20
 
 export class Renderer {
   readonly root: HTMLDivElement
@@ -38,16 +44,12 @@ export class Renderer {
   private mounted = new Set<string>()
   private liveEmbeds = new Set<string>()
   private cullDirty = true
-  private overlayDirty = true
   private raf: number | null = null
   private settleTimer: number | null = null
   private lastZ = 1
   private disposers: (() => void)[] = []
-  private selBoxes: HTMLDivElement[] = []
-  private brushEl: HTMLDivElement
-  readonly handle: HTMLDivElement
-  readonly arrowHandles: [HTMLDivElement, HTMLDivElement]
-  private bindHoverEl: HTMLDivElement
+  readonly overlayLayer: Overlay
+  private gridEl: HTMLDivElement
 
   constructor(
     container: HTMLElement,
@@ -61,27 +63,11 @@ export class Renderer {
     this.world = document.createElement('div')
     this.world.className = 'riff-world'
     this.liveInk = new LiveInk(camera)
-    this.overlay = document.createElement('div')
-    this.overlay.className = 'riff-overlay'
-    this.brushEl = document.createElement('div')
-    this.brushEl.className = 'riff-brush'
-    this.brushEl.hidden = true
-    this.handle = document.createElement('div')
-    this.handle.className = 'riff-handle'
-    this.handle.hidden = true
-    const mk = (end: string) => {
-      const d = document.createElement('div')
-      d.className = 'riff-handle riff-arrow-handle'
-      d.dataset.end = end
-      d.hidden = true
-      return d
-    }
-    this.arrowHandles = [mk('start'), mk('end')]
-    this.bindHoverEl = document.createElement('div')
-    this.bindHoverEl.className = 'riff-bind-hover'
-    this.bindHoverEl.hidden = true
-    this.overlay.append(this.brushEl, this.bindHoverEl, this.handle, ...this.arrowHandles)
-    this.root.append(this.world, this.liveInk.canvas, this.overlay)
+    this.overlayLayer = new Overlay(board, camera, state, () => this.schedule())
+    this.overlay = this.overlayLayer.el
+    this.gridEl = document.createElement('div')
+    this.gridEl.className = 'riff-grid'
+    this.root.append(this.gridEl, this.world, this.liveInk.canvas, this.overlay)
     container.append(this.root)
 
     for (const item of board.all()) this.index.upsert(item.id, itemBox(item))
@@ -93,18 +79,20 @@ export class Renderer {
         this.world.style.transform = `scale(${z}) translate(${x}px, ${y}px)`
         if (z !== this.lastZ) this.onZoom(z)
         this.cullDirty = true
-        this.overlayDirty = true
         if (this.liveInk.isActive) this.liveInk.schedule()
         this.schedule()
       }),
     )
     this.disposers.push(
       effect(() => {
-        void state.selection.value
-        void state.brush.value
-        void state.bindHover.value
-        this.overlayDirty = true
-        this.schedule()
+        const on = state.grid.value
+        const { x, y, z } = camera.state.value
+        this.gridEl.hidden = !on || z < 0.25
+        if (on) {
+          const step = GRID * z
+          this.gridEl.style.backgroundSize = `${step}px ${step}px`
+          this.gridEl.style.backgroundPosition = `${x * z - step / 2}px ${y * z - step / 2}px`
+        }
       }),
     )
     let prevEditing: string | null = null
@@ -118,7 +106,6 @@ export class Renderer {
         }
         prevEditing = id
         this.cullDirty = true
-        this.overlayDirty = true
         this.schedule()
       }),
     )
@@ -151,7 +138,7 @@ export class Renderer {
   /** Apply pending work now. Normally runs once per animation frame. */
   flush() {
     if (this.cullDirty) this.cull()
-    if (this.overlayDirty) this.drawOverlay()
+    this.overlayLayer.draw()
   }
 
   /**
@@ -203,7 +190,7 @@ export class Renderer {
     if (c.local) for (const id of c.added) if (this.isInOverscan(id)) this.mountNow(id)
     if (c.removed.size || changed.length) {
       this.cullDirty = true
-      this.overlayDirty = true
+      this.overlayLayer.invalidate()
       this.schedule()
     }
   }
@@ -333,70 +320,16 @@ export class Renderer {
     this.liveEmbeds = next
   }
 
-  private drawOverlay() {
-    this.overlayDirty = false
-    const sel = [...this.state.selection.peek()].filter((id) => this.board.has(id))
-    while (this.selBoxes.length < sel.length) {
-      const d = document.createElement('div')
-      d.className = 'riff-sel'
-      this.overlay.append(d)
-      this.selBoxes.push(d)
-    }
-    const { x, y, z } = this.camera.state.peek()
-    sel.forEach((id, i) => {
-      const it = this.board.get(id)!
-      const d = this.selBoxes[i]
-      d.hidden = false
-      d.style.transform = `translate(${(it.x + x) * z}px, ${(it.y + y) * z}px)`
-      d.style.width = it.w * z + 'px'
-      d.style.height = it.h * z + 'px'
-    })
-    for (let i = sel.length; i < this.selBoxes.length; i++) this.selBoxes[i].hidden = true
-
-    const single = sel.length === 1 ? this.board.get(sel[0]) : undefined
-    const isArrow = single?.type === 'arrow'
-    this.arrowHandles.forEach((h, i) => {
-      h.hidden = !isArrow
-      if (single?.type === 'arrow') {
-        const p = i === 0 ? single.a : single.b
-        h.style.transform = `translate(${(p.x + x) * z}px, ${(p.y + y) * z}px)`
-      }
-    })
-    if (isArrow) sel.forEach((_, i) => (this.selBoxes[i].hidden = true))
-    const hover = this.state.bindHover.peek()
-    const hb = hover ? this.board.get(hover) : undefined
-    this.bindHoverEl.hidden = !hb
-    if (hb) {
-      this.bindHoverEl.style.transform = `translate(${(hb.x + x) * z - 4}px, ${(hb.y + y) * z - 4}px)`
-      this.bindHoverEl.style.width = hb.w * z + 8 + 'px'
-      this.bindHoverEl.style.height = hb.h * z + 8 + 'px'
-      this.bindHoverEl.dataset.kind = hb.type === 'shape' ? hb.kind : 'rect'
-    }
-    if (single && single.type !== 'ink' && single.type !== 'arrow' && single.type !== 'text' && this.state.editing.peek() !== single.id) {
-      this.handle.hidden = false
-      this.handle.style.transform = `translate(${(single.x + single.w + x) * z}px, ${(single.y + single.h + y) * z}px)`
-    } else this.handle.hidden = true
-
-    const b = this.state.brush.peek()
-    this.brushEl.hidden = !b
-    if (b) {
-      this.brushEl.style.transform = `translate(${b.x}px, ${b.y}px)`
-      this.brushEl.style.width = b.w + 'px'
-      this.brushEl.style.height = b.h + 'px'
-    }
-  }
-
-  /** Topmost item under a world point, using real geometry for ink. */
-  hitTest(p: Vec, tolerancePx = 6): Item | undefined {
+  /** Topmost item under a world point, using each item's real geometry and rotation. */
+  hitTest(p: Vec, tolerancePx = 6, opts: { includeLocked?: boolean } = {}): Item | undefined {
     const tol = tolerancePx / this.camera.z
     const ids = this.index.query({ x: p.x - tol, y: p.y - tol, w: tol * 2, h: tol * 2 })
     let best: Item | undefined
     for (const id of ids) {
       const it = this.board.get(id)
       if (!it || (best && best.z > it.z)) continue
-      if (it.type === 'ink' && !inkHit(it.points, it.x, it.y, p, tol + it.size / 2)) continue
-      if (it.type === 'arrow' && distToSegment(p, it.a, it.b) > tol + it.size / 2 + 2) continue
-      if (it.type === 'shape' && !shapeHit(it, p, tol)) continue
+      if (it.locked && !opts.includeLocked) continue
+      if (!itemHit(it, p, tol)) continue
       best = it
     }
     return best
@@ -410,19 +343,27 @@ export class Renderer {
       if (id === exclude) continue
       const it = this.board.get(id)
       if (!it || it.type === 'ink' || it.type === 'arrow') continue
-      if (it.x > p.x || it.y > p.y || it.x + it.w < p.x || it.y + it.h < p.y) continue
+      const l = toLocal(it, p)
+      if (l.x < it.x || l.y < it.y || l.x > it.x + it.w || l.y > it.y + it.h) continue
       if (!best || it.z > best.z) best = it
     }
     return best
   }
 
+  /** Unlocked items touched by a world-space brush rectangle. */
   itemsInBox(box: Box): string[] {
     const out: string[] = []
     for (const id of this.index.query(box)) {
       const it = this.board.get(id)
-      if (!it) continue
-      if (it.type === 'ink' && !inkIntersectsBox(it.points, it.x, it.y, box)) continue
-      if (it.type === 'arrow' && !segmentIntersectsBox(it.a, it.b, box)) continue
+      if (!it || it.locked) continue
+      if (it.type === 'ink') {
+        if (!inkIntersectsBox(it, box)) continue
+      } else if (it.type === 'arrow') {
+        const g = arrowGeometry({ a: it.a, b: it.b, route: it.route ?? 'straight', bend: it.bend ?? 0, axis: it.axis ?? 'x' })
+        if (!polylineIntersectsBox(g.samples, box)) continue
+      } else if (it.rot) {
+        if (!polylineIntersectsBox([...frameCorners(it), frameCorners(it)[0]], box) && !boxContainsPoint(box, frameCenter(it))) continue
+      }
       out.push(id)
     }
     return out
@@ -464,34 +405,40 @@ export const inkHit = (pts: number[], ox: number, oy: number, p: Vec, r: number)
   return false
 }
 
-const inkIntersectsBox = (pts: number[], ox: number, oy: number, box: Box) => {
+/** Precise hit test for one item at a world point. */
+export const itemHit = (it: Item, p: Vec, tol: number): boolean => {
+  if (it.type === 'arrow') {
+    const g = arrowGeometry({ a: it.a, b: it.b, route: it.route ?? 'straight', bend: it.bend ?? 0, axis: it.axis ?? 'x' })
+    for (let i = 1; i < g.samples.length; i++) if (distToSegment(p, g.samples[i - 1], g.samples[i]) <= tol + it.size / 2 + 2) return true
+    return false
+  }
+  const l = toLocal(it, p)
+  if (it.type === 'ink') return inkHit(it.points, it.x, it.y, l, tol + it.size / 2)
+  if (it.type === 'shape') return pointInShape(it.kind, it.w, it.h, { x: l.x - it.x, y: l.y - it.y }, tol)
+  return l.x >= it.x - tol && l.y >= it.y - tol && l.x <= it.x + it.w + tol && l.y <= it.y + it.h + tol
+}
+
+const inkIntersectsBox = (it: Extract<Item, { type: 'ink' }>, box: Box) => {
+  const pts = it.points
   for (let i = 0; i < pts.length; i += 3) {
-    const x = pts[i] + ox
-    const y = pts[i + 1] + oy
-    if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) return true
+    const q = toWorld(it, { x: pts[i] + it.x, y: pts[i + 1] + it.y })
+    if (q.x >= box.x && q.x <= box.x + box.w && q.y >= box.y && q.y <= box.y + box.h) return true
   }
   return false
 }
 
-/** Shapes are hit inside their outline (ellipse and diamond use their real geometry). */
-const shapeHit = (s: Extract<Item, { type: 'shape' }>, p: Vec, tol: number) => {
-  const rx = s.w / 2 + tol
-  const ry = s.h / 2 + tol
-  const dx = Math.abs(p.x - (s.x + s.w / 2))
-  const dy = Math.abs(p.y - (s.y + s.h / 2))
-  if (s.kind === 'ellipse') return (dx / rx) ** 2 + (dy / ry) ** 2 <= 1
-  if (s.kind === 'diamond') return dx / rx + dy / ry <= 1
-  return dx <= rx && dy <= ry
-}
-
-const segmentIntersectsBox = (a: Vec, b: Vec, box: Box) => {
-  // Sample along the segment; arrows are short relative to the brush.
-  for (let t = 0; t <= 1; t += 0.05) {
-    const x = a.x + (b.x - a.x) * t
-    const y = a.y + (b.y - a.y) * t
-    if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) return true
+const polylineIntersectsBox = (pts: Vec[], box: Box) => {
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1]
+    const b = pts[i]
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 8))
+    for (let k = 0; k <= n; k++) {
+      const x = a.x + ((b.x - a.x) * k) / n
+      const y = a.y + ((b.y - a.y) * k) / n
+      if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) return true
+    }
   }
-  return false
+  return pts.length === 1 && boxContainsPoint(box, pts[0])
 }
 
 export type { EmbedItem }

@@ -1,0 +1,238 @@
+import type { App } from '../app'
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+const MOD = isMac ? '⌘' : 'Ctrl+'
+const SHIFT = isMac ? '⇧' : 'Shift+'
+const ALT = isMac ? '⌥' : 'Alt+'
+
+interface Entry {
+  label: string
+  keys?: string
+  run: () => void
+  show?: () => boolean
+  id: string
+}
+
+/** Right-click menu. Entries depend on what is selected. */
+export class ContextMenu {
+  readonly el: HTMLDivElement
+  isOpen = false
+
+  constructor(
+    container: HTMLElement,
+    private app: App,
+  ) {
+    this.el = document.createElement('div')
+    this.el.className = 'riff-menu'
+    this.el.hidden = true
+    this.el.setAttribute('role', 'menu')
+    this.el.addEventListener('pointerdown', (e) => e.stopPropagation())
+    this.el.addEventListener('contextmenu', (e) => e.preventDefault())
+    container.append(this.el)
+    window.addEventListener('pointerdown', () => this.close())
+    window.addEventListener('blur', () => this.close())
+  }
+
+  private sections(): Entry[][] {
+    const a = this.app
+    const sel = a.selectedItems()
+    const n = sel.length
+    const any = () => n > 0
+    const grouped = sel.some((i) => i.groupId)
+    const allLocked = n > 0 && sel.every((i) => i.locked)
+    return [
+      [
+        { id: 'cut', label: 'Cut', keys: `${MOD}X`, show: any, run: () => (a.copy(), a.deleteSelection()) },
+        { id: 'copy', label: 'Copy', keys: `${MOD}C`, show: any, run: () => a.copy() },
+        { id: 'duplicate', label: 'Duplicate', keys: `${MOD}D`, show: any, run: () => a.duplicate() },
+        { id: 'delete', label: 'Delete', keys: '⌫', show: any, run: () => a.deleteSelection() },
+      ],
+      [
+        { id: 'front', label: 'Bring to front', keys: ']', show: any, run: () => a.bringToFront() },
+        { id: 'back', label: 'Send to back', keys: '[', show: any, run: () => a.sendToBack() },
+      ],
+      [
+        { id: 'group', label: 'Group', keys: `${MOD}G`, show: () => n > 1, run: () => a.group() },
+        { id: 'ungroup', label: 'Ungroup', keys: `${SHIFT}${MOD}G`, show: () => grouped, run: () => a.ungroup() },
+        { id: 'lock', label: allLocked ? 'Unlock' : 'Lock', keys: `${SHIFT}${MOD}L`, show: any, run: () => a.toggleLock() },
+      ],
+      [
+        { id: 'align-left', label: 'Align left', keys: `${ALT}A`, show: () => n > 1, run: () => a.alignSelection('left') },
+        { id: 'align-hcenter', label: 'Align centre', keys: `${ALT}H`, show: () => n > 1, run: () => a.alignSelection('hcenter') },
+        { id: 'align-right', label: 'Align right', keys: `${ALT}D`, show: () => n > 1, run: () => a.alignSelection('right') },
+        { id: 'align-top', label: 'Align top', keys: `${ALT}W`, show: () => n > 1, run: () => a.alignSelection('top') },
+        { id: 'align-vcenter', label: 'Align middle', keys: `${ALT}V`, show: () => n > 1, run: () => a.alignSelection('vcenter') },
+        { id: 'align-bottom', label: 'Align bottom', keys: `${ALT}S`, show: () => n > 1, run: () => a.alignSelection('bottom') },
+        { id: 'dist-x', label: 'Distribute horizontally', keys: `${SHIFT}${ALT}H`, show: () => n > 2, run: () => a.distributeSelection('x') },
+        { id: 'dist-y', label: 'Distribute vertically', keys: `${SHIFT}${ALT}V`, show: () => n > 2, run: () => a.distributeSelection('y') },
+      ],
+      [
+        { id: 'zoom-sel', label: 'Zoom to selection', keys: `${SHIFT}2`, show: any, run: () => a.zoomToSelection() },
+        { id: 'zoom-fit', label: 'Zoom to fit', keys: `${SHIFT}1`, run: () => a.zoomToFit() },
+        { id: 'grid', label: a.state.grid.peek() ? 'Hide grid' : 'Show grid', keys: `${MOD}'`, run: () => a.toggleGrid() },
+        { id: 'unlock-all', label: 'Unlock all', show: () => a.board.all().some((i) => i.locked), run: () => a.unlockAll() },
+        { id: 'select-all', label: 'Select all', keys: `${MOD}A`, run: () => a.state.select(a.board.ids()) },
+      ],
+      [
+        { id: 'export-png', label: n ? 'Export selection as PNG' : 'Export board as PNG', keys: `${SHIFT}${MOD}E`, run: () => void a.exportImage('png') },
+        { id: 'export-svg', label: n ? 'Export selection as SVG' : 'Export board as SVG', run: () => void a.exportImage('svg') },
+        { id: 'copy-png', label: 'Copy as PNG', keys: `${SHIFT}${MOD}C`, run: () => void a.copyAsPng() },
+      ],
+      [{ id: 'shortcuts', label: 'Keyboard shortcuts', keys: '?', run: () => a.sheet.open() }],
+    ]
+  }
+
+  open(clientX: number, clientY: number) {
+    this.el.innerHTML = ''
+    let first = true
+    for (const sec of this.sections()) {
+      const entries = sec.filter((e) => !e.show || e.show())
+      if (!entries.length) continue
+      if (!first) this.el.append(Object.assign(document.createElement('div'), { className: 'riff-menu-sep' }))
+      first = false
+      for (const e of entries) {
+        const b = document.createElement('button')
+        b.className = 'riff-menu-item'
+        b.dataset.testid = `menu-${e.id}`
+        b.setAttribute('role', 'menuitem')
+        b.innerHTML = `<span>${e.label}</span>${e.keys ? `<kbd>${e.keys}</kbd>` : ''}`
+        b.addEventListener('click', () => {
+          this.close()
+          e.run()
+        })
+        this.el.append(b)
+      }
+    }
+    this.el.hidden = false
+    this.isOpen = true
+    // Keep the menu on screen.
+    const parent = this.el.parentElement!.getBoundingClientRect()
+    const { width, height } = this.el.getBoundingClientRect()
+    const x = Math.min(clientX - parent.left, parent.width - width - 8)
+    const y = Math.min(clientY - parent.top, parent.height - height - 8)
+    this.el.style.left = Math.max(8, x) + 'px'
+    this.el.style.top = Math.max(8, y) + 'px'
+  }
+
+  close() {
+    if (!this.isOpen) return
+    this.isOpen = false
+    this.el.hidden = true
+  }
+}
+
+const SHORTCUTS: [string, [string, string][]][] = [
+  [
+    'Tools',
+    [
+      ['Select', 'V'],
+      ['Hand (or hold Space)', 'H'],
+      ['Draw', 'D'],
+      ['Highlighter', `${SHIFT}D`],
+      ['Eraser', 'E'],
+      ['Box / Ellipse / Diamond', 'R / O / G'],
+      ['Arrow / Line', 'A / L'],
+      ['Text', 'T'],
+      ['Sticky note', 'N'],
+    ],
+  ],
+  [
+    'Edit',
+    [
+      ['Undo / Redo', `${MOD}Z / ${SHIFT}${MOD}Z`],
+      ['Cut / Copy / Paste', `${MOD}X / C / V`],
+      ['Duplicate', `${MOD}D`],
+      ['Delete', '⌫'],
+      ['Edit text or label', 'Enter'],
+      ['Nudge (10px with Shift)', '← ↑ → ↓'],
+      ['Select all', `${MOD}A`],
+    ],
+  ],
+  [
+    'Arrange',
+    [
+      ['Group / Ungroup', `${MOD}G / ${SHIFT}${MOD}G`],
+      ['Lock / Unlock', `${SHIFT}${MOD}L`],
+      ['Bring to front / Send to back', '] / ['],
+      ['Align left / centre / right', `${ALT}A / H / D`],
+      ['Align top / middle / bottom', `${ALT}W / V / S`],
+      ['Distribute horizontally / vertically', `${SHIFT}${ALT}H / V`],
+    ],
+  ],
+  [
+    'While dragging',
+    [
+      ['Lock to an axis', 'Shift'],
+      ['Turn off snapping', MOD.replace('+', '')],
+      ['Keep proportions (resize)', 'Shift'],
+      ['Resize from centre', ALT.replace('+', '')],
+      ['Rotate in 15° steps', 'Shift'],
+    ],
+  ],
+  [
+    'View',
+    [
+      ['Zoom in / out', `${MOD}+ / ${MOD}−`],
+      ['Zoom to 100%', `${MOD}0`],
+      ['Zoom to fit', `${SHIFT}1`],
+      ['Zoom to selection', `${SHIFT}2`],
+      ['Grid', `${MOD}'`],
+      ['Export PNG', `${SHIFT}${MOD}E`],
+      ['Copy as PNG', `${SHIFT}${MOD}C`],
+      ['Shortcuts', '?'],
+    ],
+  ],
+  [
+    'Touch',
+    [
+      ['Pan and zoom', 'Two fingers'],
+      ['Undo', 'Two-finger tap'],
+      ['Menu', 'Long press'],
+    ],
+  ],
+]
+
+/** The "?" cheat sheet. */
+export class ShortcutSheet {
+  readonly el: HTMLDivElement
+  isOpen = false
+
+  constructor(container: HTMLElement) {
+    this.el = document.createElement('div')
+    this.el.className = 'riff-sheet-backdrop'
+    this.el.hidden = true
+    this.el.dataset.testid = 'shortcuts'
+    const card = document.createElement('div')
+    card.className = 'riff-sheet'
+    card.setAttribute('role', 'dialog')
+    card.setAttribute('aria-label', 'Keyboard shortcuts')
+    card.innerHTML =
+      `<header><h2>Keyboard shortcuts</h2><button class="riff-btn" aria-label="Close">✕</button></header><div class="riff-sheet-cols">` +
+      SHORTCUTS.map(
+        ([title, rows]) =>
+          `<section><h3>${title}</h3>${rows.map(([l, k]) => `<div class="row"><span>${l}</span><kbd>${k}</kbd></div>`).join('')}</section>`,
+      ).join('') +
+      `</div>`
+    card.querySelector('button')!.addEventListener('click', () => this.close())
+    this.el.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      if (e.target === this.el) this.close()
+    })
+    this.el.append(card)
+    container.append(this.el)
+  }
+
+  open() {
+    this.isOpen = true
+    this.el.hidden = false
+  }
+
+  close() {
+    this.isOpen = false
+    this.el.hidden = true
+  }
+
+  toggle() {
+    this.isOpen ? this.close() : this.open()
+  }
+}

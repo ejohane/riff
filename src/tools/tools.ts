@@ -1,8 +1,15 @@
 import type { ArrowItem, Board, Item } from '../core/board'
+import { itemBox } from '../core/board'
+import { boxUnion } from '../core/geom'
+import { frameCenter, snapRotation, type Frame } from '../core/rotation'
+import { snapBox, snapPoint } from '../core/snap'
+import { movePatches, resizePatches, rotatePatches } from '../core/transform'
+import { HANDLE_POS, selectionFrame, type HandleId } from '../render/overlay'
+import { GRID } from '../render/renderer'
 import { snapAngle } from '../core/arrows'
 import type { Camera } from '../core/camera'
 import { boxFromPoints, dist, type Vec } from '../core/geom'
-import type { AppState, ToolId } from '../core/state'
+import { ARROW_LABEL_SIZES, LABEL_SIZES, TEXT_SIZES, type AppState, type ToolId } from '../core/state'
 import { normalizeInk } from '../render/ink'
 import type { Renderer } from '../render/renderer'
 import type { PointerInfo, Tool } from './types'
@@ -18,49 +25,93 @@ export interface ToolContext {
 const DRAG_THRESHOLD_PX = 3
 const DOUBLE_CLICK_MS = 350
 const EDITABLE = new Set(['note', 'doc', 'embed', 'shape', 'arrow', 'text'])
-const MIN_SIZE = 24
+
+type SelectState =
+  | 'idle'
+  | 'pointing_item'
+  | 'dragging'
+  | 'pointing_canvas'
+  | 'brushing'
+  | 'resizing'
+  | 'rotating'
+  | 'dragging_arrow_end'
+  | 'dragging_arrow_mid'
+
+const SNAP_PX = 6
 
 export class SelectTool implements Tool {
   readonly id = 'select'
   readonly cursor = 'default'
-  state: 'idle' | 'pointing_item' | 'dragging' | 'pointing_canvas' | 'brushing' | 'resizing' | 'dragging_arrow_end' = 'idle'
-  private arrowEnd: { id: string; end: 'start' | 'end'; other: Vec } | null = null
-  private lastCanvasClick = 0
-  private pendingEdit = false
+  state: SelectState = 'idle'
   private origin: Vec = { x: 0, y: 0 }
   private originScreen: Vec = { x: 0, y: 0 }
-  private startPositions = new Map<string, Vec>()
+  private snapshot: Item[] = []
+  private frame: Frame | null = null
+  private handle: [number, number] = [0, 0]
+  private pivot: Vec = { x: 0, y: 0 }
+  private startAngle = 0
   private pressed: Item | null = null
   private lastClick = { id: '', t: 0 }
+  private lastCanvasClick = 0
+  private pendingText = false
+  private lastCanvasClickAt: Vec = { x: 0, y: 0 }
+  private pendingEdit = false
   private brushBase = new Set<string>()
-  private resizeStart: Item | null = null
-  private arrowStarts = new Map<string, { start: Vec; end: Vec }>()
+  private arrowEnd: { id: string; end: 'start' | 'end'; other: Vec } | null = null
 
   constructor(private c: ToolContext) {}
+
+  private selectedItems(): Item[] {
+    return [...this.c.state.selection.peek()].map((id) => this.c.board.get(id)).filter((i): i is Item => !!i)
+  }
+
+  /** Clicking one member of a group selects the whole group. */
+  private withGroup(it: Item): string[] {
+    if (!it.groupId) return [it.id]
+    return this.c.board.all().filter((o) => o.groupId === it.groupId).map((o) => o.id)
+  }
+
+  onHover(p: PointerInfo) {
+    const hit = this.c.renderer.hitTest(p.world)
+    const id = hit?.id ?? null
+    if (this.c.state.hover.peek() !== id) this.c.state.hover.value = id
+  }
 
   onPointerDown(p: PointerInfo) {
     const { state, renderer, board } = this.c
     this.origin = p.world
     this.originScreen = p.screen
-    if (p.target === renderer.handle) {
-      const id = [...state.selection.peek()][0]
-      this.resizeStart = board.get(id) ?? null
-      if (this.resizeStart) {
-        board.stopCapturing()
-        this.state = 'resizing'
-        return
-      }
-    }
-    const endEl = p.target as HTMLElement | null
-    if (endEl?.classList?.contains('riff-arrow-handle')) {
-      const id = [...state.selection.peek()][0]
-      const ar = board.get(id)
-      if (ar?.type === 'arrow') {
-        const end = endEl.dataset.end as 'start' | 'end'
-        board.stopCapturing()
-        this.arrowEnd = { id, end, other: end === 'start' ? ar.b : ar.a }
-        this.state = 'dragging_arrow_end'
-        return
+    state.hover.value = null
+    const handle = (p.target as HTMLElement | null)?.dataset?.handle as HandleId | undefined
+    if (handle) {
+      const items = this.selectedItems()
+      board.stopCapturing()
+      this.snapshot = items
+      if (handle === 'start' || handle === 'end') {
+        const ar = items[0]
+        if (ar?.type === 'arrow') {
+          this.arrowEnd = { id: ar.id, end: handle, other: handle === 'start' ? ar.b : ar.a }
+          this.state = 'dragging_arrow_end'
+          return
+        }
+      } else if (handle === 'mid') {
+        if (items[0]?.type === 'arrow') {
+          this.state = 'dragging_arrow_mid'
+          return
+        }
+      } else {
+        this.frame = selectionFrame(items)
+        if (this.frame) {
+          if (handle === 'rot') {
+            this.pivot = frameCenter(this.frame)
+            this.startAngle = Math.atan2(p.world.y - this.pivot.y, p.world.x - this.pivot.x)
+            this.state = 'rotating'
+          } else {
+            this.handle = HANDLE_POS[handle]
+            this.state = 'resizing'
+          }
+          return
+        }
       }
     }
     const hit = renderer.hitTest(p.world)
@@ -70,71 +121,79 @@ export class SelectTool implements Tool {
       this.pendingEdit = this.lastClick.id === hit.id && now - this.lastClick.t < DOUBLE_CLICK_MS && EDITABLE.has(hit.type)
       this.lastClick = this.pendingEdit ? { id: '', t: 0 } : { id: hit.id, t: now }
       const sel = state.selection.peek()
+      const ids = this.withGroup(hit)
       if (p.shift) {
         const next = new Set(sel)
-        next.has(hit.id) ? next.delete(hit.id) : next.add(hit.id)
+        const on = !sel.has(hit.id)
+        for (const id of ids) on ? next.add(id) : next.delete(id)
         state.select(next)
-      } else if (!sel.has(hit.id)) state.select([hit.id])
+      } else if (!sel.has(hit.id)) state.select(ids)
       this.pressed = hit
       this.state = 'pointing_item'
     } else {
       this.lastClick = { id: '', t: 0 }
       const now = performance.now()
-      if (now - this.lastCanvasClick < DOUBLE_CLICK_MS && !p.shift) {
-        // Double-click on empty canvas: start typing there.
+      const near = Math.hypot(p.screen.x - this.lastCanvasClickAt.x, p.screen.y - this.lastCanvasClickAt.y) < 8
+      if (now - this.lastCanvasClick < DOUBLE_CLICK_MS && near && !p.shift) {
+        // Double-click on empty canvas: start typing there, once the press
+        // ends without moving (a press that drags is a brush, not a double-click).
         this.lastCanvasClick = 0
-        createTextAt(this.c, p.world)
-        this.state = 'idle'
+        this.pendingText = true
+        this.state = 'pointing_canvas'
         return
       }
       this.lastCanvasClick = now
+      this.lastCanvasClickAt = p.screen
       this.brushBase = p.shift ? new Set(state.selection.peek()) : new Set()
       if (!p.shift) state.select([])
       this.state = 'pointing_canvas'
     }
   }
 
+  /** Boxes to snap to: visible, unselected items other than arrows and ink. */
+  private snapTargets(exclude: Set<string>) {
+    const { renderer, camera, board } = this.c
+    const out = []
+    for (const id of renderer.index.query(camera.viewportWorld())) {
+      if (exclude.has(id)) continue
+      const it = board.get(id)
+      if (!it || it.type === 'arrow' || it.type === 'ink') continue
+      out.push(itemBox(it))
+    }
+    return out
+  }
+
+  private snapping(p: PointerInfo) {
+    return !p.meta
+  }
+
   onPointerMove(p: PointerInfo) {
-    const { state, renderer, board } = this.c
+    const { state, renderer, board, camera } = this.c
     const moved = dist(p.screen, this.originScreen) > DRAG_THRESHOLD_PX
+    const grid = state.grid.peek() ? GRID : 0
     switch (this.state) {
       case 'pointing_item':
         if (!moved) return
         board.stopCapturing()
-        this.startPositions.clear()
-        this.arrowStarts.clear()
-        for (const id of state.selection.peek()) {
-          const it = board.get(id)
-          if (!it) continue
-          this.startPositions.set(id, { x: it.x, y: it.y })
-          // Unbound ends start where they are drawn; bound ends keep their raw point.
-          if (it.type === 'arrow')
-            this.arrowStarts.set(id, {
-              start: it.startBind && state.selection.peek().has(it.startBind) ? it.start : it.a,
-              end: it.endBind && state.selection.peek().has(it.endBind) ? it.end : it.b,
-            })
-        }
+        this.snapshot = this.selectedItems()
         this.state = 'dragging'
       // falls through
       case 'dragging': {
-        const dx = p.world.x - this.origin.x
-        const dy = p.world.y - this.origin.y
-        const patches = new Map<string, Partial<Item>>()
-        const moving = new Set(this.startPositions.keys())
-        for (const [id, s] of this.startPositions) {
-          const it = board.get(id)
-          if (it?.type === 'arrow') {
-            // Arrows move by their ends. An end stays attached only if its shape moves too.
-            const o = this.arrowStarts.get(id)!
-            patches.set(id, {
-              start: { x: o.start.x + dx, y: o.start.y + dy },
-              end: { x: o.end.x + dx, y: o.end.y + dy },
-              startBind: it.startBind && moving.has(it.startBind) ? it.startBind : null,
-              endBind: it.endBind && moving.has(it.endBind) ? it.endBind : null,
-            })
-          } else patches.set(id, { x: s.x + dx, y: s.y + dy })
+        let dx = p.world.x - this.origin.x
+        let dy = p.world.y - this.origin.y
+        if (p.shift) Math.abs(dx) > Math.abs(dy) ? (dy = 0) : (dx = 0)
+        state.guides.value = []
+        if (this.snapping(p)) {
+          const nonArrows = this.snapshot.filter((i) => i.type !== 'arrow')
+          const b = boxUnion(nonArrows.map(itemBox))
+          if (b) {
+            const r = snapBox({ ...b, x: b.x + dx, y: b.y + dy }, this.snapTargets(new Set(this.snapshot.map((i) => i.id))), SNAP_PX / camera.z, grid)
+            dx += r.dx
+            dy += r.dy
+            state.guides.value = r.guides
+          }
         }
-        board.updateMany(patches)
+        board.updateMany(movePatches(this.snapshot, dx, dy))
         return
       }
       case 'pointing_canvas':
@@ -143,8 +202,33 @@ export class SelectTool implements Tool {
       // falls through
       case 'brushing': {
         state.brush.value = boxFromPoints(this.originScreen, p.screen)
-        const hits = renderer.itemsInBox(boxFromPoints(this.origin, p.world))
+        const hits = new Set<string>()
+        for (const id of renderer.itemsInBox(boxFromPoints(this.origin, p.world))) {
+          const it = board.get(id)
+          if (it) for (const g of this.withGroup(it)) hits.add(g)
+        }
         state.select(new Set([...this.brushBase, ...hits]))
+        return
+      }
+      case 'resizing': {
+        const f = this.frame!
+        let pt = p.world
+        state.guides.value = []
+        if (this.snapping(p) && !f.rot) {
+          const r = snapPoint(pt, this.snapTargets(new Set(this.snapshot.map((i) => i.id))), SNAP_PX / camera.z, grid)
+          pt = { x: this.handle[0] ? r.p.x : pt.x, y: this.handle[1] ? r.p.y : pt.y }
+          state.guides.value = r.guides.filter((g) => (g.x1 === g.x2 ? this.handle[0] : this.handle[1]))
+        }
+        board.updateMany(resizePatches(this.snapshot, f, this.handle[0], this.handle[1], pt, { shift: p.shift, alt: p.alt }))
+        return
+      }
+      case 'rotating': {
+        let delta = Math.atan2(p.world.y - this.pivot.y, p.world.x - this.pivot.x) - this.startAngle
+        if (p.shift) {
+          const base = this.snapshot.length === 1 ? this.snapshot[0].rot ?? 0 : 0
+          delta = snapRotation(base + delta) - base
+        }
+        board.updateMany(rotatePatches(this.snapshot, this.pivot, delta))
         return
       }
       case 'dragging_arrow_end': {
@@ -152,12 +236,20 @@ export class SelectTool implements Tool {
         dragArrowEnd(this.c, e.id, e.end, p, e.other)
         return
       }
-      case 'resizing': {
-        const s = this.resizeStart!
-        const w = Math.max(MIN_SIZE, s.w + p.world.x - this.origin.x)
-        let h = Math.max(MIN_SIZE, s.h + p.world.y - this.origin.y)
-        if (p.shift) h = (w * s.h) / s.w
-        board.update(s.id, { w, h })
+      case 'dragging_arrow_mid': {
+        const ar = this.snapshot[0] as ArrowItem
+        if ((ar.route ?? 'straight') === 'elbow') {
+          const axis = ar.axis ?? 'x'
+          const bend = axis === 'x' ? p.world.x - (ar.a.x + ar.b.x) / 2 : p.world.y - (ar.a.y + ar.b.y) / 2
+          board.update(ar.id, { bend })
+        } else {
+          const len = Math.hypot(ar.b.x - ar.a.x, ar.b.y - ar.a.y) || 1
+          const n = { x: -(ar.b.y - ar.a.y) / len, y: (ar.b.x - ar.a.x) / len }
+          const m = { x: (ar.a.x + ar.b.x) / 2, y: (ar.a.y + ar.b.y) / 2 }
+          let bend = (p.world.x - m.x) * n.x + (p.world.y - m.y) * n.y
+          if (Math.abs(bend) < 4 / camera.z) bend = 0
+          board.update(ar.id, { route: bend ? 'curve' : 'straight', bend })
+        }
         return
       }
     }
@@ -165,50 +257,67 @@ export class SelectTool implements Tool {
 
   onPointerUp(p: PointerInfo) {
     // Apply the release position too: a fast flick can end before its last move arrives.
-    if (this.state === 'dragging' || this.state === 'brushing' || this.state === 'resizing' || this.state === 'dragging_arrow_end') this.onPointerMove(p)
-    if (this.state === 'pointing_item' && this.pendingEdit && this.pressed) {
-      this.c.state.select([this.pressed.id])
-      this.c.state.editing.value = this.pressed.id
+    if (this.state === 'dragging' || this.state === 'brushing' || this.state === 'resizing' || this.state === 'rotating' || this.state === 'dragging_arrow_end' || this.state === 'dragging_arrow_mid')
+      this.onPointerMove(p)
+    if (this.state === 'pointing_canvas' && this.pendingText) createTextAt(this.c, this.origin)
+    if (this.state === 'pointing_item' && this.pressed && !p.shift) {
+      if (this.pendingEdit) {
+        this.c.state.select([this.pressed.id])
+        this.c.state.editing.value = this.pressed.id
+      } else if (this.pressed.groupId === undefined || this.pressed.groupId === null) {
+        // Clicking one item of a multi-selection without dragging selects just it.
+        if (this.c.state.selection.peek().size > 1) this.c.state.select([this.pressed.id])
+      }
     }
+    this.finish()
+  }
+
+  private finish() {
+    if (this.state !== 'idle' && this.state !== 'pointing_item' && this.state !== 'pointing_canvas') this.c.board.stopCapturing()
     this.pendingEdit = false
-    if (this.state === 'dragging' || this.state === 'resizing' || this.state === 'dragging_arrow_end') this.c.board.stopCapturing()
+    this.pendingText = false
     this.c.state.brush.value = null
     this.c.state.bindHover.value = null
+    this.c.state.guides.value = []
     this.arrowEnd = null
-    this.state = 'idle'
     this.pressed = null
+    this.snapshot = []
+    this.state = 'idle'
   }
 
   cancel() {
-    this.state = 'idle'
-    this.pendingEdit = false
-    this.c.state.brush.value = null
-    this.c.state.bindHover.value = null
-    this.arrowEnd = null
-    this.pressed = null
-    this.c.board.stopCapturing()
-  }
-
-  get pressedItem() {
-    return this.pressed
+    this.finish()
   }
 }
 
 export class DrawTool implements Tool {
-  readonly id = 'draw'
   readonly cursor = 'crosshair'
   state: 'idle' | 'drawing' = 'idle'
   private pointerType = 'mouse'
 
-  constructor(private c: ToolContext) {}
+  constructor(
+    private c: ToolContext,
+    readonly id: 'draw' | 'highlight' = 'draw',
+  ) {}
+
+  private get highlight() {
+    return this.id === 'highlight'
+  }
+
+  private size() {
+    // Ink width follows the stroke-size setting; highlighter strokes are much wider.
+    const s = this.c.state.strokeSize.peek()
+    return this.highlight ? s * 7 : s * 2.4
+  }
 
   onPointerDown(p: PointerInfo) {
     const { renderer, state } = this.c
     this.pointerType = p.pointerType
     renderer.liveInk.begin({
       color: state.color.peek(),
-      size: state.inkSize.peek(),
-      simulatePressure: p.pointerType !== 'pen',
+      size: this.size(),
+      simulatePressure: p.pointerType !== 'pen' && !this.highlight,
+      highlight: this.highlight,
     })
     this.state = 'drawing'
     this.addSamples(p)
@@ -216,7 +325,7 @@ export class DrawTool implements Tool {
 
   private addSamples(p: PointerInfo) {
     const live = this.c.renderer.liveInk
-    const pen = this.pointerType === 'pen'
+    const pen = this.pointerType === 'pen' && !this.highlight
     for (const s of p.samples) live.add(s.world.x, s.world.y, pen ? s.pressure : 0.5, s.timeStamp)
     const pred: number[] = []
     for (const s of p.predicted) pred.push(s.world.x, s.world.y, pen ? s.pressure : 0.5)
@@ -234,7 +343,7 @@ export class DrawTool implements Tool {
     this.state = 'idle'
     if (pts.length < 3) return
     const { board, state } = this.c
-    const size = state.inkSize.peek()
+    const size = this.size()
     const n = normalizeInk(pts, size)
     board.stopCapturing()
     board.create({
@@ -242,7 +351,8 @@ export class DrawTool implements Tool {
       ...n,
       color: state.color.peek(),
       size,
-      simulatePressure: this.pointerType !== 'pen',
+      simulatePressure: this.pointerType !== 'pen' && !this.highlight,
+      ...(this.highlight ? { highlight: true } : {}),
     })
     board.stopCapturing()
   }
@@ -318,7 +428,16 @@ export class ShapeTool implements Tool {
 
   private style() {
     const { state } = this.c
-    return { kind: state.shapeKind.peek(), color: state.color.peek(), fill: state.fill.peek(), text: '' }
+    return {
+      kind: state.shapeKind.peek(),
+      color: state.color.peek(),
+      fill: state.fill.peek(),
+      text: '',
+      size: state.strokeSize.peek(),
+      dash: state.dash.peek(),
+      fontSize: LABEL_SIZES[state.textSize.peek()],
+      align: state.align.peek(),
+    }
   }
 
   onPointerDown(p: PointerInfo) {
@@ -335,7 +454,19 @@ export class ShapeTool implements Tool {
       this.created = this.c.board.create({ type: 'shape', x: this.origin.x, y: this.origin.y, w: 1, h: 1, ...this.style() })
       this.state = 'sizing'
     }
-    const b = boxFromPoints(this.origin, p.world)
+    let pt = p.world
+    if (!p.meta) {
+      const { renderer, camera, board, state } = this.c
+      const targets = [...renderer.index.query(camera.viewportWorld())]
+        .filter((id) => id !== this.created)
+        .map((id) => board.get(id))
+        .filter((i): i is Item => !!i && i.type !== 'arrow' && i.type !== 'ink')
+        .map(itemBox)
+      const r = snapPoint(pt, targets, 6 / camera.z, state.grid.peek() ? GRID : 0)
+      pt = r.p
+      state.guides.value = r.guides
+    }
+    const b = boxFromPoints(this.origin, pt)
     if (p.shift) {
       const s = Math.max(b.w, b.h)
       if (p.world.x < this.origin.x) b.x = this.origin.x - s
@@ -353,6 +484,7 @@ export class ShapeTool implements Tool {
   onPointerUp(p: PointerInfo) {
     const { board, state, setTool } = this.c
     if (this.state === 'sizing') this.onPointerMove(p)
+    state.guides.value = []
     if (this.state === 'pointing') {
       // A click places a default-size shape, centred on the click.
       board.stopCapturing()
@@ -420,10 +552,14 @@ export class ArrowTool implements Tool {
       b: this.origin,
       startBind: startTarget?.id ?? null,
       endBind: null,
-      startHead: 'none',
-      endHead: this.id === 'arrow' ? 'arrow' : 'none',
+      startHead: this.id === 'arrow' ? state.startHead.peek() : 'none',
+      endHead: this.id === 'arrow' ? state.endHead.peek() : 'none',
       color: state.color.peek(),
-      size: 2.5,
+      size: state.strokeSize.peek(),
+      dash: state.dash.peek(),
+      route: state.route.peek(),
+      bend: 0,
+      fontSize: ARROW_LABEL_SIZES[state.textSize.peek()],
       text: '',
     })
   }
@@ -475,9 +611,9 @@ export class TextTool implements Tool {
 
 export const createTextAt = (c: ToolContext, at: Vec) => {
   const { board, state } = c
-  const fontSize = 24
+  const fontSize = TEXT_SIZES[state.textSize.peek()]
   board.stopCapturing()
-  const id = board.create({ type: 'text', x: at.x, y: at.y - fontSize * 0.65, w: 24, h: fontSize * 1.3, text: '', color: state.color.peek(), fontSize })
+  const id = board.create({ type: 'text', x: at.x, y: at.y - fontSize * 0.65, w: 24, h: fontSize * 1.3, text: '', color: state.color.peek(), fontSize, align: 'start' })
   state.select([id])
   state.editing.value = id
   return id
