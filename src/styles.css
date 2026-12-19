@@ -55,6 +55,7 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-arrow.editing .riff-arrow-label { pointer-events: auto; }
 
 .riff-text { overflow: visible; line-height: 1.3; }
+[contenteditable]:focus, [contenteditable]:focus-visible { outline: none; }
 .riff-text-body { display: inline-block; white-space: pre; outline: none; min-width: 1ch; min-height: 1.3em; font-weight: 500; }
 .riff-text.wrap .riff-text-body { white-space: pre-wrap; word-break: break-word; }
 .riff-text-body[data-align='middle'] { text-align: center; }
