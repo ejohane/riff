@@ -223,7 +223,7 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 @media (pointer: coarse) { .riff-expand button { height: 36px; min-width: 36px; } }
 /* Full screen: the item is the whole window. No board, no edges, no chrome but a way out. */
 .riff-viewport.fullscreen { background: var(--fs-bg, #fff); }
-.riff-viewport.fullscreen .riff-grid, .riff-viewport.fullscreen .riff-overlay-svg .focus, .riff-viewport.fullscreen ~ .riff-topbar { display: none; }
+.riff-viewport.fullscreen .riff-grid, .riff-viewport.fullscreen .riff-overlay-svg .focus, .riff-viewport.fullscreen ~ .riff-topbar, .riff-viewport.fullscreen ~ .riff-live { display: none; }
 .riff-item.fs { box-shadow: none !important; border-color: transparent !important; border-radius: 0 !important; }
 .riff-frame.fs > .riff-frame-bar { visibility: hidden; }
 /* Live board status, shown when the page is synced with a local riff-mcp server. */
