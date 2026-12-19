@@ -13,7 +13,7 @@ const INK = '#1d1d1f'
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-/** Mix a hex colour with white, like the canvas's `color-mix(… 14%, white)` tint. */
+/** Mix a hex colour with white, like the board's `color-mix(… 14%, white)` tint. */
 export const tint = (hex: string, k = 0.14) => {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex)
   if (!m) return hex
@@ -140,7 +140,7 @@ export const itemSvg = (board: Board, it: Item): string => {
         textBlock(docText(board, it.id), { x: it.x + 24, y: it.y + 20, w: it.w - 48, h: it.h - 40 }, { size: 16, color: INK, align: 'start', valign: 'top', wrap: true }) +
         `</g>`
       )
-    case 'frame':
+    case 'board':
       return (
         `<g${r}><rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" rx="${14 * (it.s ?? 1)}" fill="${tint(it.color, 0.06)}" stroke="${tint(it.color, 0.35)}" stroke-width="${1.5 * (it.s ?? 1)}"/>` +
         textBlock(it.text || 'Untitled board', { x: it.x + 16 * (it.s ?? 1), y: it.y, w: it.w, h: 40 * (it.s ?? 1) }, { size: 16 * (it.s ?? 1), color: INK, align: 'start', valign: 'middle', wrap: false, weight: 650 }) +

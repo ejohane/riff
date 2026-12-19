@@ -4,7 +4,9 @@ An infinite canvas for thinking with an AI. Documents, videos, websites and
 designs sit side by side, and you can draw and annotate on top of all of them.
 
 This is phase one of the [architecture plan](https://claude.ai/artifact/FTeovsukEzjQgFV1rSucjT):
-the canvas core, built from scratch, measured against speed budgets.
+the board core, built from scratch, measured against speed budgets.
+
+The words we use for all of this (board, item, nested board, dive and the rest) are in [docs/glossary.md](docs/glossary.md).
 
 ## Run it
 
@@ -30,7 +32,7 @@ Useful URLs:
 | Erase | E | | |
 | Shapes | R box, O ellipse, G diamond, plus rounded, triangle, hexagon, parallelogram and cylinder from the shape picker. Drag to size (Shift for square, Alt from centre), click for default size | | |
 | Arrows and lines | A arrow, L line. Straight, curved or elbow. Start or end on a shape to attach; attached arrows follow the shape. Drag the middle dot to bend. Shift snaps to 15°, Alt skips attaching. Drag an end handle to re-attach. 6 arrowhead styles for each end | | |
-| Text | T then click, or double-click empty canvas. Sizes S to XL, left / centre / right. Drag a side handle to make text wrap | | |
+| Text | T then click, or double-click an empty spot. Sizes S to XL, left / centre / right. Drag a side handle to make text wrap | | |
 | Labels | Double-click a shape or arrow, or select it and press Enter. Labels wrap inside shapes | | |
 | Style | Style bar above the toolbar: colour, fill, shape kind, thickness, solid / dashed / dotted, text size and alignment, arrow route and heads. Applies to the selection and to what you draw next | | |
 | Duplicate, copy, paste | Cmd+D, Cmd+C, Cmd+X, Cmd+V (arrows between copied shapes stay attached) | | |
@@ -40,7 +42,7 @@ Useful URLs:
 | Group, lock | Cmd+G / Shift+Cmd+G group and ungroup. Shift+Cmd+L locks: locked items can't be selected by clicking or brushing (right-click to unlock) | | |
 | Grid | Cmd+' shows a dot grid and moves snap to it | | |
 | Menus | Right-click for a context menu, ? for every shortcut | | Long-press for the menu, two-finger tap to undo, flicked pans glide |
-| Edit a note, document or embed | Double-click; click the canvas or Esc to leave | | |
+| Edit a note, document or embed | Double-click; click the board or Esc to leave | | |
 | Stacking order | ] bring to front, [ send to back | | |
 | Zoom to | Shift+1 everything, Shift+2 the selection | | |
 | Export | Shift+Cmd+E PNG of the selection (or the whole board), SVG from the menu, Shift+Cmd+C copies a PNG | | |

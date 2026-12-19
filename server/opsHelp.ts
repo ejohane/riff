@@ -1,7 +1,7 @@
 /** The apply_ops tool description: the whole vocabulary an agent needs, in one place. */
 export const OPS_HELP = `Change the board. Pass a list of ops; they apply together as one step (the person can undo it with Cmd+Z). Everything is checked first: if any op is invalid, nothing changes and the error names the op.
 
-Coordinates: top-level items use world units (x right, y down). Items inside a board (frame), document or embed use that item's own units, with (0,0) at its top-left. Read the board first so new items don't overlap existing ones. Typical sizes: shape 160x90, note 200x200, text 24px, document 440x320, board 960x600.
+Coordinates: top-level items use world units (x right, y down). Items inside a nested board, document or embed use that item's own units, with (0,0) at its top-left. Read the board first so new items don't overlap existing ones. Typical sizes: shape 160x90, note 200x200, text 24px, document 440x320, board 960x600.
 
 Refer to items by id, or to items created earlier in the same call by "$ref".
 
@@ -10,7 +10,7 @@ create  {op:"create", type, ref?, parent?, ...}
   text:   x, y, text, color?, fontSize? (16|24|36|56), w? (wrap width)
   note:   x, y, w?, h?, text, color? (yellow|pink|green|blue)
   arrow / line: from, to (each an item id, "$ref", or {x,y}; ends on items attach and follow them), text? (label), route? (straight|curve|elbow), startHead?/endHead? (none|arrow|triangle|dot|bar|diamond), color?, dash?, size?
-  frame:  x, y, w?, h?, title  (a board inside the board; put items in it with parent)
+  board:  x, y, w?, h?, title  (a nested board: a board inside this one; put items in it with parent)
   doc:    x, y, w?, h?, markdown  (rich text document; # headings, - bullets, 1. lists, paragraphs)
   embed:  x, y, w?, h?, url, title?  (live website, YouTube or Figma link)
   ink:    points [[x,y], ...], color?, size?, highlight?  (freehand stroke: circle things, underline, sketch)

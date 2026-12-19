@@ -74,10 +74,10 @@ const forward = async (name: string, input: Record<string, unknown>): Promise<Re
 }
 
 const mcp = new McpServer(
-  { name: 'riff', version: '0.2.0' },
+  { name: 'riff', version: '0.3.0' },
   {
     instructions:
-      'Riff is an infinite canvas the person and you share. These tools connect to the Riff the person is already running, if there is one. ' +
+      'Riff is an infinite canvas app. You and the person share boards: a board holds items, and a board can sit inside another board as an item (a nested board). These tools connect to the Riff the person is already running, if there is one. ' +
       'Tools use the board the person used last unless you pass `board`; every answer names the board it used, so pass that name from then on. ' +
       'If no browser tab shows the board (openViews is 0), call open_board and give the person the link. ' +
       'Use get_view to see what they are looking at and what they selected, read_board to read items, apply_ops to change the board ' +
@@ -119,7 +119,7 @@ mcp.registerTool(
       'Items with `children` contain more items.',
     inputSchema: {
       board: boardArg,
-      inside: z.string().optional().describe('Id of a board (frame), document or embed to read inside.'),
+      inside: z.string().optional().describe('Id of a nested board, document or embed to read inside.'),
       deep: z.boolean().optional().describe('Include items at every depth, not just one level.'),
       region: boxSchema.optional().describe('Only items overlapping this box.'),
       docText: z.boolean().optional().describe('Include document text (default true).'),
@@ -137,7 +137,7 @@ mcp.registerTool(
     inputSchema: {
       board: boardArg,
       text: z.string().optional(),
-      type: z.enum(['shape', 'arrow', 'text', 'note', 'frame', 'doc', 'embed', 'ink']).optional(),
+      type: z.enum(['shape', 'arrow', 'text', 'note', 'board', 'doc', 'embed', 'ink']).optional(),
       inside: z.string().optional().describe('Only items inside this item, at any depth.'),
     },
   },

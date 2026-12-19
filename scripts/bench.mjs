@@ -1,4 +1,4 @@
-// Speed benchmark for the Riff canvas. Drives real input (CDP mouse, wheel and
+// Speed benchmark for a Riff board. Drives real input (CDP mouse, wheel and
 // pen events) against a built app and measures frame times, ink latency, click
 // response and board open time. Usage:
 //   npm run build && npx vite preview --port 4173 &   (or let this script start it)

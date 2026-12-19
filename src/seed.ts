@@ -110,7 +110,7 @@ export const seedDive = (board: Board, siteUrl: string) => {
     board.create({ type: 'note', x: -240, y: 110, w: 200, h: 200, text: 'Zoom into any card: it opens up. Keep zooming and you are inside it.', color: NOTE_COLORS[0] })
 
     // Level 1: a board on the board.
-    const L1 = board.create({ type: 'frame', x: 340, y: -260, w: 600, h: 400, s: 0.625, text: 'Launch plan', color: '#0b7cff' })
+    const L1 = board.create({ type: 'board', x: 340, y: -260, w: 600, h: 400, s: 0.625, text: 'Launch plan', color: '#0b7cff' })
     const k1 = 0.625
     const at1 = (x: number, y: number) => ({ x: 340 + x * k1, y: -260 + y * k1 })
     const d1 = board.create({ type: 'doc', parentId: L1, ...at1(40, 80), w: 300 * k1, h: 220 * k1, s: k1 * 0.68 })
@@ -121,7 +121,7 @@ export const seedDive = (board: Board, siteUrl: string) => {
     // Level 2: a board inside that board.
     const L2box = { ...at1(560, 80), w: 330 * k1, h: 210 * k1 }
     const k2 = L2box.w / 960
-    const L2 = board.create({ type: 'frame', parentId: L1, ...L2box, s: k2, text: 'Research', color: '#8e4ec6' })
+    const L2 = board.create({ type: 'board', parentId: L1, ...L2box, s: k2, text: 'Research', color: '#8e4ec6' })
     const at2 = (x: number, y: number) => ({ x: L2box.x + x * k2, y: L2box.y + y * k2 })
     const d2 = board.create({ type: 'doc', parentId: L2, ...at2(40, 80), w: 440 * k2, h: 320 * k2, s: k2 })
     seedDocContent(board.docContent(d2)!, 'Interview notes', ['Five of six people wanted to annotate a live page.', 'Nobody wanted another app to switch to.'])
@@ -130,7 +130,7 @@ export const seedDive = (board: Board, siteUrl: string) => {
     // Level 3: and another one inside that.
     const L3box = { ...at2(520, 300), w: 380 * k2, h: 250 * k2 }
     const k3 = L3box.w / 960
-    const L3 = board.create({ type: 'frame', parentId: L2, ...L3box, s: k3, text: 'Raw data', color: '#2fa84f' })
+    const L3 = board.create({ type: 'board', parentId: L2, ...L3box, s: k3, text: 'Raw data', color: '#2fa84f' })
     const at3 = (x: number, y: number) => ({ x: L3box.x + x * k3, y: L3box.y + y * k3 })
     board.create({ type: 'note', parentId: L3, ...at3(60, 90), w: 220 * k3, h: 220 * k3, s: k3, text: 'P1: "I want to draw on the Figma file itself."', color: NOTE_COLORS[0] })
     board.create({ type: 'note', parentId: L3, ...at3(320, 90), w: 220 * k3, h: 220 * k3, s: k3, text: 'P4: "Zooming in should just open it."', color: NOTE_COLORS[0] })

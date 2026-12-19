@@ -162,14 +162,14 @@ test.describe('embeds', () => {
     expect(e.y).toBeCloseTo(200, 0)
   })
 
-  test('double-click lets you use the page inside; clicking the canvas gives control back', async ({ page }) => {
+  test('double-click lets you use the page inside; clicking the board gives control back', async ({ page }) => {
     await freshBoard(page)
     await clearBoard(page)
     await addItem(page, { type: 'embed', x: 200, y: 150, w: 640, h: 400, url: embedUrl(page, 'demo-site.html'), title: 'Site' })
     await nextFrames(page, 4)
     const frame = page.frameLocator('.riff-embed iframe')
     await expect(frame.locator('#b')).toBeVisible()
-    // Not focused yet: a click lands on the canvas, not the button.
+    // Not focused yet: a click lands on the board, not the button.
     const btn = (await frame.locator('#b').boundingBox())!
     await page.mouse.click(btn.x + 10, btn.y + 10)
     await expect(frame.locator('#count')).toHaveText('0')
