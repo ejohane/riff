@@ -85,7 +85,7 @@ describe('spatial index', () => {
 describe('board', () => {
   it('creates items in one stacking order', () => {
     const b = new Board()
-    const a = b.create({ type: 'rect', x: 0, y: 0, w: 10, h: 10, color: 'red' })
+    const a = b.create({ type: 'shape', kind: 'rect', fill: 'none', text: '', x: 0, y: 0, w: 10, h: 10, color: 'red' })
     const c = b.create({ type: 'embed', x: 0, y: 0, w: 10, h: 10, url: 'https://example.com', title: 'x' })
     const d = b.create({ type: 'ink', x: 0, y: 0, w: 10, h: 10, points: [1, 1, 0.5], color: '#000', size: 4, simulatePressure: true })
     expect(b.get(a)!.z).toBeLessThan(b.get(c)!.z)
@@ -98,7 +98,7 @@ describe('board', () => {
 
   it('undoes and redoes edits', () => {
     const b = new Board()
-    const id = b.create({ type: 'rect', x: 0, y: 0, w: 10, h: 10, color: 'red' })
+    const id = b.create({ type: 'shape', kind: 'rect', fill: 'none', text: '', x: 0, y: 0, w: 10, h: 10, color: 'red' })
     b.stopCapturing()
     b.update(id, { x: 50 })
     b.stopCapturing()
@@ -133,7 +133,7 @@ describe('board', () => {
     const b = new Board()
     const seen: string[] = []
     b.onChange((c) => seen.push(...[...c.added].map((x) => '+' + x), ...[...c.updated].map((x) => '~' + x), ...[...c.removed].map((x) => '-' + x)))
-    const id = b.create({ type: 'rect', x: 0, y: 0, w: 10, h: 10, color: 'red' })
+    const id = b.create({ type: 'shape', kind: 'rect', fill: 'none', text: '', x: 0, y: 0, w: 10, h: 10, color: 'red' })
     b.update(id, { x: 3 })
     b.delete([id])
     expect(seen).toEqual(['+' + id, '~' + id, '-' + id])

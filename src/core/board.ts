@@ -1,7 +1,8 @@
 import * as Y from 'yjs'
-import type { Box } from './geom'
+import type { Box, Vec } from './geom'
+import { arrowFrame, resolveArrow, type BindTarget, type ShapeKind } from './arrows'
 
-export type ItemType = 'ink' | 'rect' | 'note' | 'embed' | 'doc'
+export type ItemType = 'ink' | 'shape' | 'arrow' | 'text' | 'note' | 'embed' | 'doc'
 
 export interface ItemBase {
   id: string
@@ -24,9 +25,45 @@ export interface InkItem extends ItemBase {
   simulatePressure: boolean
 }
 
-export interface RectItem extends ItemBase {
-  type: 'rect'
+export type FillStyle = 'none' | 'tint' | 'solid'
+
+export interface ShapeItem extends ItemBase {
+  type: 'shape'
+  kind: ShapeKind
   color: string
+  fill: FillStyle
+  /** Label centred inside the shape. */
+  text: string
+}
+
+export type ArrowHead = 'none' | 'arrow'
+
+/**
+ * A straight arrow or line. `start` and `end` are where the user put the
+ * ends; an end bound to a shape follows that shape. `a` and `b` are the
+ * resolved, visible end points (clipped to the bound shapes' outlines), kept
+ * in sync by the board whenever a bound shape moves.
+ */
+export interface ArrowItem extends ItemBase {
+  type: 'arrow'
+  start: Vec
+  end: Vec
+  startBind: string | null
+  endBind: string | null
+  a: Vec
+  b: Vec
+  startHead: ArrowHead
+  endHead: ArrowHead
+  color: string
+  size: number
+  text: string
+}
+
+export interface TextItem extends ItemBase {
+  type: 'text'
+  text: string
+  color: string
+  fontSize: number
 }
 
 export interface NoteItem extends ItemBase {
@@ -46,7 +83,7 @@ export interface DocItem extends ItemBase {
   /** Rich text lives in a Y.XmlFragment under the item's `content` key. */
 }
 
-export type Item = InkItem | RectItem | NoteItem | EmbedItem | DocItem
+export type Item = InkItem | ShapeItem | ArrowItem | TextItem | NoteItem | EmbedItem | DocItem
 
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never
 export type NewItem = DistributiveOmit<Item, 'id' | 'z'> & { id?: string; z?: number }
@@ -180,8 +217,77 @@ export class Board {
     return this.items.get(id)?.get('content') as Y.XmlFragment | undefined
   }
 
+  private depth = 0
+  /** Items whose frame changed in the current transaction; arrows bound to them need re-resolving. */
+  private moved = new Set<string>()
+
   transact(fn: () => void, origin: unknown = LOCAL_ORIGIN) {
-    this.doc.transact(fn, origin)
+    this.depth++
+    try {
+      this.doc.transact(() => {
+        fn()
+        if (this.depth === 1 && this.moved.size) this.flushArrows()
+      }, origin)
+    } finally {
+      this.depth--
+    }
+  }
+
+  private bindTarget(id: string | null): BindTarget | undefined {
+    if (!id) return undefined
+    const t = this.get(id)
+    if (!t || t.type === 'arrow' || t.type === 'ink') return undefined
+    return t as BindTarget
+  }
+
+  /** Recompute an arrow's visible ends and frame from its raw ends and bindings. */
+  resolveArrowItem(id: string) {
+    const ar = this.get(id) as ArrowItem | undefined
+    const m = this.items.get(id)
+    if (!ar || ar.type !== 'arrow' || !m) return
+    let { start, end, startBind, endBind } = ar
+    const startTarget = this.bindTarget(startBind)
+    const endTarget = this.bindTarget(endBind)
+    // A bound shape was deleted: keep the arrow where it was, unbound.
+    if (startBind && !startTarget) {
+      start = ar.a
+      startBind = null
+      m.set('start', start)
+      m.set('startBind', null)
+    }
+    if (endBind && !endTarget) {
+      end = ar.b
+      endBind = null
+      m.set('end', end)
+      m.set('endBind', null)
+    }
+    const { a, b } = resolveArrow({ start, end, startTarget, endTarget })
+    const f = arrowFrame(a, b)
+    if (ar.a?.x !== a.x || ar.a?.y !== a.y) m.set('a', a)
+    if (ar.b?.x !== b.x || ar.b?.y !== b.y) m.set('b', b)
+    for (const k of ['x', 'y', 'w', 'h'] as const) if (m.get(k) !== f[k]) m.set(k, f[k])
+    this.cache.delete(id)
+  }
+
+  private flushArrows() {
+    const moved = this.moved
+    this.moved = new Set()
+    for (const id of this.items.keys()) {
+      const it = this.get(id)
+      if (it?.type !== 'arrow') continue
+      if (moved.has(id) || (it.startBind && moved.has(it.startBind)) || (it.endBind && moved.has(it.endBind)))
+        this.resolveArrowItem(id)
+    }
+  }
+
+  /** Arrows attached to any of these items. */
+  arrowsBoundTo(ids: Set<string>): string[] {
+    const out: string[] = []
+    for (const id of this.items.keys()) {
+      const it = this.get(id)
+      if (it?.type === 'arrow' && ((it.startBind && ids.has(it.startBind)) || (it.endBind && ids.has(it.endBind)))) out.push(id)
+    }
+    return out
   }
 
   create(input: NewItem): string {
@@ -194,6 +300,8 @@ export class Board {
       m.set('z', z)
       if (input.type === 'doc') m.set('content', new Y.XmlFragment())
       this.items.set(id, m)
+      this.cache.delete(id)
+      if (input.type === 'arrow') this.moved.add(id)
     })
     return id
   }
@@ -212,8 +320,12 @@ export class Board {
     this.transact(() => {
       for (const [k, v] of Object.entries(patch)) {
         if (k === 'id' || k === 'type') continue
-        if (m.get(k) !== v) m.set(k, v)
+        if (m.get(k) !== v) {
+          m.set(k, v)
+          if (k === 'x' || k === 'y' || k === 'w' || k === 'h' || k === 'kind' || k === 'start' || k === 'end' || k === 'startBind' || k === 'endBind') this.moved.add(id)
+        }
       }
+      this.cache.delete(id)
     })
   }
 
@@ -225,7 +337,11 @@ export class Board {
 
   delete(ids: Iterable<string>) {
     this.transact(() => {
-      for (const id of ids) this.items.delete(id)
+      for (const id of ids) {
+        this.items.delete(id)
+        this.cache.delete(id)
+        this.moved.add(id)
+      }
     })
   }
 

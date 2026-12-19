@@ -27,6 +27,12 @@ Useful URLs:
 | Zoom | Cmd/Ctrl+wheel, Cmd +/-, Cmd 0, Shift+1 to fit | Pinch | Pinch |
 | Draw | D, then drag | | Pen, with pressure. Palm touches are ignored while the pen is down |
 | Erase | E | | |
+| Shapes | R box, O ellipse, G diamond. Drag to size (Shift for square, Alt from centre), click for default size | | |
+| Arrows and lines | A arrow, L line. Start or end on a shape to attach; attached arrows follow the shape. Shift snaps to 15°, Alt skips attaching. Drag an end handle to re-attach | | |
+| Text | T then click, or double-click empty canvas. Empty text is removed when you leave it | | |
+| Labels | Double-click a shape or arrow, or select it and press Enter | | |
+| Colour, fill, shape kind | Style bar above the toolbar; applies to the selection | | |
+| Duplicate, copy, paste | Cmd+D, Cmd+C, Cmd+X, Cmd+V (arrows between copied shapes stay attached) | | |
 | Select, move, resize | V, click, drag, drag the corner handle, brush-select | | |
 | Edit a note, document or embed | Double-click; click the canvas or Esc to leave | | |
 | Stacking order | ] bring to front, [ send to back | | |
@@ -35,7 +41,7 @@ Useful URLs:
 
 ## How it is built
 
-Every item (ink, boxes, notes, documents, embeds) is a real DOM element inside
+Every item (ink, shapes, arrows, text, notes, documents, embeds) is a real DOM element inside
 one transformed container, so ink, documents and live websites share one
 stacking order and ink can go on top of anything.
 
@@ -45,6 +51,7 @@ stacking order and ink can go on top of anything.
 - `src/render/renderer.ts`: per-item DOM views, culling with a per-frame mount budget, and the live-embed policy (on screen, big enough, at most 12).
 - `src/render/liveInk.ts`: the ink fast path. Coalesced and predicted pointer events, drawn on a low-latency canvas; committed as an SVG item on pen-up.
 - `src/tools/`: each tool is an explicit state machine; `input.ts` normalises mouse, trackpad, touch and pen.
+- `src/core/arrows.ts`: arrow geometry. Bound ends are clipped to the shape's outline (box, ellipse or diamond); the board re-resolves arrows in the same transaction as the shape move, so undo restores both together.
 - `src/render/items/doc.ts`: TipTap rich text bound to the board's Yjs document.
 
 tldraw's current code is used only as a reference for ideas; no code is copied
@@ -54,9 +61,10 @@ from it. Libraries: Yjs, y-indexeddb, perfect-freehand, TipTap, @preact/signals-
 
 ```sh
 npm test                    # unit tests (vitest)
-npx playwright test         # 24 browser tests with real mouse, wheel, pen and touch input
+npx playwright test         # 41 browser tests with real mouse, wheel, pen and touch input
 npm run build && npm run bench -- --items 1000,5000 --embeds 0,10
-node scripts/record-demo.mjs proof   # narrated demo video and screenshots
+node scripts/record-demo.mjs proof        # narrated demo video and screenshots
+node scripts/record-flowchart.mjs proof   # a flowchart drawn from scratch
 ```
 
 Results for phase one are in [docs/phase-1-results.md](docs/phase-1-results.md).

@@ -10,7 +10,9 @@ import { DocView } from './items/doc'
 import { EmbedView } from './items/embed'
 import { InkView } from './items/ink'
 import { NoteView } from './items/note'
-import { RectView } from './items/rect'
+import { ShapeView } from './items/shape'
+import { ArrowView } from './items/arrow'
+import { TextView } from './items/text'
 import type { ItemView } from './items/types'
 
 /** Embeds narrower than this on screen show a placeholder instead of a live page. */
@@ -44,6 +46,8 @@ export class Renderer {
   private selBoxes: HTMLDivElement[] = []
   private brushEl: HTMLDivElement
   readonly handle: HTMLDivElement
+  readonly arrowHandles: [HTMLDivElement, HTMLDivElement]
+  private bindHoverEl: HTMLDivElement
 
   constructor(
     container: HTMLElement,
@@ -65,7 +69,18 @@ export class Renderer {
     this.handle = document.createElement('div')
     this.handle.className = 'riff-handle'
     this.handle.hidden = true
-    this.overlay.append(this.brushEl, this.handle)
+    const mk = (end: string) => {
+      const d = document.createElement('div')
+      d.className = 'riff-handle riff-arrow-handle'
+      d.dataset.end = end
+      d.hidden = true
+      return d
+    }
+    this.arrowHandles = [mk('start'), mk('end')]
+    this.bindHoverEl = document.createElement('div')
+    this.bindHoverEl.className = 'riff-bind-hover'
+    this.bindHoverEl.hidden = true
+    this.overlay.append(this.brushEl, this.bindHoverEl, this.handle, ...this.arrowHandles)
     this.root.append(this.world, this.liveInk.canvas, this.overlay)
     container.append(this.root)
 
@@ -87,6 +102,7 @@ export class Renderer {
       effect(() => {
         void state.selection.value
         void state.brush.value
+        void state.bindHover.value
         this.overlayDirty = true
         this.schedule()
       }),
@@ -196,8 +212,12 @@ export class Renderer {
     switch (item.type) {
       case 'ink':
         return new InkView(item)
-      case 'rect':
-        return new RectView(item)
+      case 'shape':
+        return new ShapeView(item, this.board)
+      case 'arrow':
+        return new ArrowView(item, this.board)
+      case 'text':
+        return new TextView(item, this.board)
       case 'note':
         return new NoteView(item, this.board)
       case 'embed':
@@ -334,7 +354,25 @@ export class Renderer {
     for (let i = sel.length; i < this.selBoxes.length; i++) this.selBoxes[i].hidden = true
 
     const single = sel.length === 1 ? this.board.get(sel[0]) : undefined
-    if (single && single.type !== 'ink' && this.state.editing.peek() !== single.id) {
+    const isArrow = single?.type === 'arrow'
+    this.arrowHandles.forEach((h, i) => {
+      h.hidden = !isArrow
+      if (single?.type === 'arrow') {
+        const p = i === 0 ? single.a : single.b
+        h.style.transform = `translate(${(p.x + x) * z}px, ${(p.y + y) * z}px)`
+      }
+    })
+    if (isArrow) sel.forEach((_, i) => (this.selBoxes[i].hidden = true))
+    const hover = this.state.bindHover.peek()
+    const hb = hover ? this.board.get(hover) : undefined
+    this.bindHoverEl.hidden = !hb
+    if (hb) {
+      this.bindHoverEl.style.transform = `translate(${(hb.x + x) * z - 4}px, ${(hb.y + y) * z - 4}px)`
+      this.bindHoverEl.style.width = hb.w * z + 8 + 'px'
+      this.bindHoverEl.style.height = hb.h * z + 8 + 'px'
+      this.bindHoverEl.dataset.kind = hb.type === 'shape' ? hb.kind : 'rect'
+    }
+    if (single && single.type !== 'ink' && single.type !== 'arrow' && single.type !== 'text' && this.state.editing.peek() !== single.id) {
       this.handle.hidden = false
       this.handle.style.transform = `translate(${(single.x + single.w + x) * z}px, ${(single.y + single.h + y) * z}px)`
     } else this.handle.hidden = true
@@ -357,7 +395,23 @@ export class Renderer {
       const it = this.board.get(id)
       if (!it || (best && best.z > it.z)) continue
       if (it.type === 'ink' && !inkHit(it.points, it.x, it.y, p, tol + it.size / 2)) continue
+      if (it.type === 'arrow' && distToSegment(p, it.a, it.b) > tol + it.size / 2 + 2) continue
+      if (it.type === 'shape' && !shapeHit(it, p, tol)) continue
       best = it
+    }
+    return best
+  }
+
+  /** Topmost item an arrow end can attach to under a world point. */
+  bindTargetAt(p: Vec, exclude?: string): Item | undefined {
+    const ids = this.index.query({ x: p.x - 1, y: p.y - 1, w: 2, h: 2 })
+    let best: Item | undefined
+    for (const id of ids) {
+      if (id === exclude) continue
+      const it = this.board.get(id)
+      if (!it || it.type === 'ink' || it.type === 'arrow') continue
+      if (it.x > p.x || it.y > p.y || it.x + it.w < p.x || it.y + it.h < p.y) continue
+      if (!best || it.z > best.z) best = it
     }
     return best
   }
@@ -368,6 +422,7 @@ export class Renderer {
       const it = this.board.get(id)
       if (!it) continue
       if (it.type === 'ink' && !inkIntersectsBox(it.points, it.x, it.y, box)) continue
+      if (it.type === 'arrow' && !segmentIntersectsBox(it.a, it.b, box)) continue
       out.push(id)
     }
     return out
@@ -413,6 +468,27 @@ const inkIntersectsBox = (pts: number[], ox: number, oy: number, box: Box) => {
   for (let i = 0; i < pts.length; i += 3) {
     const x = pts[i] + ox
     const y = pts[i + 1] + oy
+    if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) return true
+  }
+  return false
+}
+
+/** Shapes are hit inside their outline (ellipse and diamond use their real geometry). */
+const shapeHit = (s: Extract<Item, { type: 'shape' }>, p: Vec, tol: number) => {
+  const rx = s.w / 2 + tol
+  const ry = s.h / 2 + tol
+  const dx = Math.abs(p.x - (s.x + s.w / 2))
+  const dy = Math.abs(p.y - (s.y + s.h / 2))
+  if (s.kind === 'ellipse') return (dx / rx) ** 2 + (dy / ry) ** 2 <= 1
+  if (s.kind === 'diamond') return dx / rx + dy / ry <= 1
+  return dx <= rx && dy <= ry
+}
+
+const segmentIntersectsBox = (a: Vec, b: Vec, box: Box) => {
+  // Sample along the segment; arrows are short relative to the brush.
+  for (let t = 0; t <= 1; t += 0.05) {
+    const x = a.x + (b.x - a.x) * t
+    const y = a.y + (b.y - a.y) * t
     if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) return true
   }
   return false

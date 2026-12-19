@@ -17,7 +17,8 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
   touch-action: none; user-select: none; -webkit-user-select: none;
   contain: strict;
 }
-.riff-viewport[data-tool='draw'], .riff-viewport[data-tool='rect'], .riff-viewport[data-tool='note'] { cursor: crosshair; }
+.riff-viewport[data-tool='draw'], .riff-viewport[data-tool='shape'], .riff-viewport[data-tool='arrow'], .riff-viewport[data-tool='line'], .riff-viewport[data-tool='note'] { cursor: crosshair; }
+.riff-viewport[data-tool='text'] { cursor: text; }
 .riff-viewport[data-tool='eraser'] { cursor: cell; }
 .riff-viewport[data-tool='hand'], .riff-viewport.space { cursor: grab; }
 .riff-viewport.panning { cursor: grabbing; }
@@ -33,7 +34,26 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-item.editing { pointer-events: auto; }
 .riff-ink svg { display: block; overflow: visible; }
 
-.riff-rect { border: 2px solid var(--c); border-radius: 6px; background: color-mix(in srgb, var(--c) 8%, transparent); }
+.riff-shape svg { position: absolute; inset: 0; overflow: visible; }
+.riff-shape .outline { stroke: var(--c); fill: transparent; }
+.riff-shape[data-fill='tint'] .outline { fill: color-mix(in srgb, var(--c) 14%, white); }
+.riff-shape[data-fill='solid'] .outline { fill: var(--c); }
+.riff-label { position: absolute; inset: 8px; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 18px; line-height: 1.3; color: var(--ink); white-space: pre-wrap; word-break: break-word; outline: none; overflow: hidden; }
+.riff-shape[data-fill='solid'] .riff-label { color: #fff; }
+.riff-label.empty { visibility: hidden; }
+.riff-shape.editing .riff-label, .riff-text.editing .riff-text-body, .riff-arrow.editing .riff-arrow-label { user-select: text; -webkit-user-select: text; cursor: text; visibility: visible; }
+.riff-shape.editing { pointer-events: none; }
+.riff-shape.editing .riff-label { pointer-events: auto; }
+
+.riff-arrow svg { position: absolute; left: 0; top: 0; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.riff-arrow { overflow: visible; }
+.riff-arrow.editing { pointer-events: none; }
+.riff-arrow-label { position: absolute; transform: translate(-50%, -50%); background: var(--bg); padding: 2px 6px; border-radius: 4px; font-size: 16px; line-height: 1.3; white-space: pre; outline: none; min-width: 1ch; }
+.riff-arrow-label.empty { visibility: hidden; }
+.riff-arrow.editing .riff-arrow-label { pointer-events: auto; }
+
+.riff-text { overflow: visible; line-height: 1.3; }
+.riff-text-body { display: inline-block; white-space: pre; outline: none; min-width: 1ch; min-height: 1.3em; font-weight: 500; }
 
 .riff-note { background: var(--c); border-radius: 4px; box-shadow: 0 1px 1px rgba(0,0,0,0.05), 0 4px 12px rgba(0,0,0,0.08); padding: 16px; overflow: hidden; }
 .riff-note-text { font-size: 18px; line-height: 1.35; white-space: pre-wrap; outline: none; height: 100%; word-break: break-word; }
@@ -63,6 +83,9 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 
 .riff-sel { position: absolute; left: 0; top: 0; border: 1.5px solid var(--accent); border-radius: 2px; }
 .riff-brush { position: absolute; left: 0; top: 0; border: 1px solid var(--accent); background: rgba(11, 124, 255, 0.08); }
+.riff-arrow-handle { border-radius: 50%; cursor: grab; }
+.riff-bind-hover { position: absolute; left: 0; top: 0; border: 2px solid var(--accent); border-radius: 8px; opacity: 0.6; }
+.riff-bind-hover[data-kind='ellipse'] { border-radius: 50%; }
 .riff-handle { position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; background: #fff; border: 1.5px solid var(--accent); border-radius: 3px; pointer-events: auto; cursor: nwse-resize; }
 
 .riff-toolbar, .riff-topbar {
@@ -70,7 +93,11 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
   background: var(--panel); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   border-radius: 14px; box-shadow: var(--shadow);
 }
-.riff-toolbar { bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); }
+.riff-toolbar { bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); max-width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none; }
+.riff-style { position: absolute; z-index: 10; left: 50%; transform: translateX(-50%); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 58px); display: flex; align-items: center; gap: 2px; padding: 5px 8px; background: var(--panel); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-radius: 14px; box-shadow: var(--shadow); max-width: calc(100vw - 16px); overflow-x: auto; }
+.riff-style[hidden], .riff-group[hidden] { display: none; }
+.riff-group { display: flex; gap: 2px; }
+.riff-style .riff-btn { width: 32px; height: 32px; }
 .riff-topbar { top: 12px; right: 12px; }
 .riff-btn { all: unset; width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; cursor: pointer; color: #3a3a3c; transition: background 80ms; }
 .riff-btn:hover { background: rgba(0,0,0,0.06); }
@@ -81,7 +108,7 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-swatches[hidden] { display: none; }
 .riff-swatch { all: unset; width: 20px; height: 20px; border-radius: 50%; background: var(--c); cursor: pointer; box-shadow: inset 0 0 0 2px rgba(255,255,255,0.8); }
 .riff-swatch.active { outline: 2px solid var(--c); outline-offset: 2px; }
-.riff-embed-popover { position: absolute; z-index: 11; bottom: 70px; left: 50%; transform: translateX(-50%); background: var(--panel); padding: 8px; border-radius: 12px; box-shadow: var(--shadow); }
+.riff-embed-popover { position: absolute; z-index: 11; bottom: 120px; left: 50%; transform: translateX(-50%); background: var(--panel); padding: 8px; border-radius: 12px; box-shadow: var(--shadow); }
 .riff-embed-popover input { width: min(420px, 80vw); font: inherit; padding: 8px 10px; border: 1px solid #ddd; border-radius: 8px; outline: none; }
 .riff-embed-popover input:focus { border-color: var(--accent); }
 

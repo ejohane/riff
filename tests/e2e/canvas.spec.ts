@@ -24,7 +24,7 @@ test.describe('camera', () => {
   test('two-finger scroll pans and items move exactly with it', async ({ page }) => {
     await freshBoard(page)
     await clearBoard(page)
-    const id = await addItem(page, { type: 'rect', x: 400, y: 300, w: 100, h: 80, color: '#0b7cff' })
+    const id = await addItem(page, { type: 'shape', kind: 'rect', fill: 'none', text: '', x: 400, y: 300, w: 100, h: 80, color: '#0b7cff' })
     await nextFrames(page)
     const el = page.locator(`[data-id="${id}"]`)
     const before = (await el.boundingBox())!
@@ -39,7 +39,7 @@ test.describe('camera', () => {
   test('pinch zoom keeps the point under the fingers fixed', async ({ page }) => {
     await freshBoard(page)
     await clearBoard(page)
-    const id = await addItem(page, { type: 'rect', x: 600, y: 400, w: 100, h: 100, color: '#0b7cff' })
+    const id = await addItem(page, { type: 'shape', kind: 'rect', fill: 'none', text: '', x: 600, y: 400, w: 100, h: 100, color: '#0b7cff' })
     await nextFrames(page)
     // Trackpad pinch arrives as wheel events with ctrlKey.
     await page.mouse.move(650, 450)
@@ -138,7 +138,7 @@ test.describe('ink', () => {
   test('the eraser removes strokes it touches and nothing else', async ({ page }) => {
     await freshBoard(page)
     await clearBoard(page)
-    await addItem(page, { type: 'rect', x: 380, y: 250, w: 60, h: 200, color: '#0b7cff' })
+    await addItem(page, { type: 'shape', kind: 'rect', fill: 'none', text: '', x: 380, y: 250, w: 60, h: 200, color: '#0b7cff' })
     await page.keyboard.press('d')
     await drag(page, [{ x: 300, y: 300 }, { x: 600, y: 300 }])
     await drag(page, [{ x: 300, y: 400 }, { x: 600, y: 400 }])
@@ -146,7 +146,7 @@ test.describe('ink', () => {
     await drag(page, [{ x: 500, y: 280 }, { x: 500, y: 320 }])
     const all = await items(page)
     expect(all.filter((i: any) => i.type === 'ink')).toHaveLength(1)
-    expect(all.filter((i: any) => i.type === 'rect')).toHaveLength(1)
+    expect(all.filter((i: any) => i.type === 'shape')).toHaveLength(1)
   })
 })
 
@@ -252,8 +252,8 @@ test.describe('editing', () => {
   test('click selects, drag moves, brush selects many, Delete removes', async ({ page }) => {
     await freshBoard(page)
     await clearBoard(page)
-    const a = await addItem(page, { type: 'rect', x: 200, y: 200, w: 100, h: 100, color: '#0b7cff' })
-    const b = await addItem(page, { type: 'rect', x: 400, y: 200, w: 100, h: 100, color: '#0b7cff' })
+    const a = await addItem(page, { type: 'shape', kind: 'rect', fill: 'none', text: '', x: 200, y: 200, w: 100, h: 100, color: '#0b7cff' })
+    const b = await addItem(page, { type: 'shape', kind: 'rect', fill: 'none', text: '', x: 400, y: 200, w: 100, h: 100, color: '#0b7cff' })
     await nextFrames(page)
     await page.mouse.click(250, 250)
     expect(await page.evaluate(() => [...(window as any).__riff.app.state.selection.peek()])).toEqual([a])
@@ -269,7 +269,7 @@ test.describe('editing', () => {
   test('the corner handle resizes', async ({ page }) => {
     await freshBoard(page)
     await clearBoard(page)
-    const id = await addItem(page, { type: 'rect', x: 200, y: 200, w: 100, h: 100, color: '#0b7cff' })
+    const id = await addItem(page, { type: 'shape', kind: 'rect', fill: 'none', text: '', x: 200, y: 200, w: 100, h: 100, color: '#0b7cff' })
     await nextFrames(page)
     await page.mouse.click(250, 250)
     await drag(page, [{ x: 300, y: 300 }, { x: 400, y: 350 }])

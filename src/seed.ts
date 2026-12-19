@@ -53,7 +53,7 @@ export const seedBench = (board: Board, n: number, embeds: number, embedUrl: str
     const y = r() * side - side / 2
     const k = r()
     if (k < 0.6) items.push(inkFrom(scribble(r, x, y, 160), INK_COLORS[Math.floor(r() * INK_COLORS.length)], 4 + r() * 6))
-    else if (k < 0.8) items.push({ type: 'rect', x, y, w: 60 + r() * 160, h: 50 + r() * 120, color: INK_COLORS[Math.floor(r() * INK_COLORS.length)] })
+    else if (k < 0.8) items.push({ type: 'shape', kind: (['rect', 'ellipse', 'diamond'] as const)[Math.floor(r() * 3)], x, y, w: 60 + r() * 160, h: 50 + r() * 120, color: INK_COLORS[Math.floor(r() * INK_COLORS.length)], fill: 'tint', text: '' })
     else items.push({ type: 'note', x, y, w: 180, h: 180, text: `Note ${i}\nSome thoughts to riff on.`, color: NOTE_COLORS[i % NOTE_COLORS.length] })
   }
   const ids = board.createMany(items)
