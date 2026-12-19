@@ -163,7 +163,9 @@ export class SelectTool implements Tool {
     }
   }
 
-  onPointerUp() {
+  onPointerUp(p: PointerInfo) {
+    // Apply the release position too: a fast flick can end before its last move arrives.
+    if (this.state === 'dragging' || this.state === 'brushing' || this.state === 'resizing' || this.state === 'dragging_arrow_end') this.onPointerMove(p)
     if (this.state === 'pointing_item' && this.pendingEdit && this.pressed) {
       this.c.state.select([this.pressed.id])
       this.c.state.editing.value = this.pressed.id
@@ -178,7 +180,13 @@ export class SelectTool implements Tool {
   }
 
   cancel() {
-    this.onPointerUp()
+    this.state = 'idle'
+    this.pendingEdit = false
+    this.c.state.brush.value = null
+    this.c.state.bindHover.value = null
+    this.arrowEnd = null
+    this.pressed = null
+    this.c.board.stopCapturing()
   }
 
   get pressedItem() {
@@ -344,6 +352,7 @@ export class ShapeTool implements Tool {
   }
   onPointerUp(p: PointerInfo) {
     const { board, state, setTool } = this.c
+    if (this.state === 'sizing') this.onPointerMove(p)
     if (this.state === 'pointing') {
       // A click places a default-size shape, centred on the click.
       board.stopCapturing()
@@ -431,6 +440,7 @@ export class ArrowTool implements Tool {
 
   onPointerUp(p: PointerInfo) {
     const { board, state, setTool } = this.c
+    if (this.state === 'dragging') this.onPointerMove(p)
     if (this.state === 'pointing') {
       // A click makes a default-length arrow pointing right.
       this.create(p)
