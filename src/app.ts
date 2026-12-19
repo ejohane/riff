@@ -20,6 +20,7 @@ import type { Item, NewItem } from './core/board'
 import type { ShapeKind } from './core/arrows'
 import type { Tool } from './tools/types'
 import { Toolbar } from './ui/toolbar'
+import { ExpandButton, ICON_EXIT_FULLSCREEN, ICON_FULLSCREEN } from './ui/expand'
 import { LiveSync } from './sync/live'
 
 export interface AppOptions {
@@ -136,7 +137,9 @@ export class App {
       this.live.watchView()
     }
     this.watchZoomForDive()
+    this.watchFullscreen()
     this.buildBreadcrumb()
+    new ExpandButton(this.container, this)
     effect(() => {
       // Whatever you make while dived into something belongs to it.
       this.board.defaultParent = this.state.focus.value
@@ -237,13 +240,90 @@ export class App {
     if (!it || !DIVEABLE.has(it.type)) return
     const cur = this.state.focus.peek()
     if (cur !== id) this.diveStack.push({ id, cam: { ...this.camera.state.peek() } })
-    const { w, h } = this.camera.viewport.peek()
-    // Leave room around documents for notes in the margin; boards fill the screen.
-    const pad = it.type === 'frame' ? Math.max(56, Math.min(w, h) * 0.06) : Math.max(56, Math.min(w, h) * 0.1)
-    this.camera.animateTo(this.camera.fitState(itemBox(it), pad, MAX_ZOOM), 420)
+    this.camera.animateTo(this.diveView(it), 420)
     this.state.focus.value = id
     this.state.select([])
     if (it.type !== 'frame' && this.state.tool.peek() === 'select') this.state.editing.value = id
+  }
+
+  /** Camera for being inside an item: room around documents for notes in the margin; boards fill the screen. */
+  private diveView(it: Item) {
+    const { w, h } = this.camera.viewport.peek()
+    const pad = it.type === 'frame' ? Math.max(56, Math.min(w, h) * 0.06) : Math.max(56, Math.min(w, h) * 0.1)
+    return this.camera.fitState(itemBox(it), pad, MAX_ZOOM)
+  }
+
+  /**
+   * Camera for full screen: edge to edge. Notes and documents stop growing
+   * once their text is comfortably large; the space around them takes their
+   * colour, so their edges disappear either way.
+   */
+  private fullscreenView(it: Item) {
+    const cap = it.type === 'note' || it.type === 'doc' ? 2.5 / (it.s ?? 1) : MAX_ZOOM
+    return this.camera.fitState(itemBox(it), 0, cap)
+  }
+
+  /** True when full screen dived in by itself, so leaving it backs out too. */
+  private fsDived = false
+
+  /** The item full screen or the expand button acts on: one selected item, or the one you are in. */
+  expandTarget(): string | null {
+    const sel = [...this.state.selection.peek()]
+    if (sel.length === 1) {
+      const it = this.board.get(sel[0])
+      if (it && DIVEABLE.has(it.type)) return it.id
+    }
+    return sel.length ? null : this.state.focus.peek()
+  }
+
+  /** Make an item take the whole window, with nothing of the board around it. */
+  enterFullscreen(id = this.expandTarget()) {
+    const it = id ? this.board.get(id) : undefined
+    if (!it || !DIVEABLE.has(it.type)) return
+    this.fsDived = this.state.focus.peek() !== it.id
+    if (this.fsDived) this.diveInto(it.id)
+    this.state.select([])
+    this.state.fullscreen.value = true
+    this.camera.animateTo(this.fullscreenView(it), 420)
+    document.documentElement.requestFullscreen?.().catch(() => {})
+  }
+
+  /** Back to the board: where you were before, or the normal view of the item you were in. */
+  exitFullscreen(restore = true) {
+    if (!this.state.fullscreen.peek()) return
+    this.state.fullscreen.value = false
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
+    if (!restore) return
+    const f = this.state.focus.peek()
+    const it = f ? this.board.get(f) : undefined
+    if (this.fsDived) this.exitFocus()
+    else if (it) this.camera.animateTo(this.diveView(it), 420)
+  }
+
+  toggleFullscreen() {
+    if (this.state.fullscreen.peek()) this.exitFullscreen()
+    else this.enterFullscreen()
+  }
+
+  private watchFullscreen() {
+    // Leaving the item any other way (zooming out, the breadcrumb) ends full screen.
+    let fsId: string | null = null
+    effect(() => {
+      const on = this.state.fullscreen.value
+      const f = this.state.focus.value
+      if (on && fsId && f !== fsId) this.exitFullscreen(false)
+      fsId = this.state.fullscreen.peek() ? f : null
+    })
+    // The window changed size (or the browser went full screen): stay edge to edge.
+    effect(() => {
+      void this.camera.viewport.value
+      const f = this.state.focus.peek()
+      const it = f ? this.board.get(f) : undefined
+      if (this.state.fullscreen.peek() && it) this.camera.set(this.fullscreenView(it))
+    })
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement) this.exitFullscreen()
+    })
   }
 
   /** Back out one level: to the board around this item, where you were before diving. */
@@ -331,6 +411,7 @@ export class App {
     this.board.onChange(() => tick.value++)
     effect(() => {
       const f = this.state.focus.value
+      const fs = this.state.fullscreen.value
       void tick.value
       el.hidden = !f
       if (!f) return
@@ -342,7 +423,10 @@ export class App {
         const b = document.createElement('button')
         b.textContent = label
         b.dataset.target = id ?? 'board'
-        b.addEventListener('click', () => (id === f ? this.diveInto(f) : this.exitTo(id)))
+        b.addEventListener('click', () => {
+          this.exitFullscreen(false)
+          id === f ? this.diveInto(f) : this.exitTo(id)
+        })
         return b
       }
       el.append(crumb('Board', null))
@@ -351,6 +435,14 @@ export class App {
         sep.textContent = '›'
         el.append(sep, crumb(this.renderer.cardTitle(a), a.id))
       }
+      const t = document.createElement('button')
+      t.className = 'riff-fs-toggle'
+      t.dataset.testid = 'fs-toggle'
+      t.title = fs ? 'Exit full screen (Esc)' : 'Full screen (F)'
+      t.setAttribute('aria-label', t.title)
+      t.innerHTML = fs ? ICON_EXIT_FULLSCREEN : ICON_FULLSCREEN
+      t.addEventListener('click', () => this.toggleFullscreen())
+      el.append(t)
     })
   }
 
@@ -658,7 +750,10 @@ export class App {
           this.sheet.close()
           return
         }
-        if (this.state.editing.peek()) this.state.editing.value = null
+        if (this.state.fullscreen.peek()) {
+          this.state.editing.value = null
+          this.exitFullscreen()
+        } else if (this.state.editing.peek()) this.state.editing.value = null
         else if (this.state.tool.peek() !== 'select') this.state.tool.value = 'select'
         else if (this.state.selection.peek().size) this.state.select([])
         else if (this.state.focus.peek()) this.exitFocus()
@@ -749,11 +844,17 @@ export class App {
       } else if (mod && k === 'x') {
         this.copy()
         this.deleteSelection()
+      } else if (k === 'f' && !mod && !e.altKey && !e.shiftKey) {
+        this.toggleFullscreen()
       } else if (k === 'enter' && this.state.selection.peek().size === 1) {
-        // Enter edits the selected shape's label, like double-clicking it.
+        // Enter does what double-click does: open a note, document, embed or
+        // board, or edit the selected shape's label.
         const id = [...this.state.selection.peek()][0]
         const it = this.board.get(id)
-        if (it && it.type !== 'ink') {
+        if (it && DIVEABLE.has(it.type) && !it.locked) {
+          e.preventDefault()
+          this.diveInto(id)
+        } else if (it && it.type !== 'ink') {
           e.preventDefault()
           this.state.editing.value = id
         }
@@ -799,3 +900,4 @@ export class App {
 export { perf }
 
 const CLIP_PREFIX = 'riff-items:'
+

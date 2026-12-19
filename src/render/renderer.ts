@@ -58,6 +58,7 @@ export class Renderer {
   private gridEl: HTMLDivElement
   /** Items currently drawn as title cards. */
   private cards = new Set<string>()
+  private fsShown: string | null = null
 
   constructor(
     container: HTMLElement,
@@ -106,6 +107,7 @@ export class Renderer {
     this.disposers.push(
       effect(() => {
         void state.focus.value
+        this.root.classList.toggle('fullscreen', state.fullscreen.value)
         this.cullDirty = true
         this.schedule()
       }),
@@ -288,6 +290,13 @@ export class Renderer {
     const editing = this.state.editing.peek()
     if (editing) visible.add(editing)
     for (const id of visible) if (this.hiddenByCard(id)) visible.delete(id)
+    // Full screen: only the item and what belongs to it.
+    const fs = this.state.fullscreen.peek() ? this.state.focus.peek() : null
+    if (fs) {
+      const keep = new Set(this.board.withDescendants([fs]))
+      for (const id of visible) if (!keep.has(id)) visible.delete(id)
+      this.root.style.setProperty('--fs-bg', this.fullscreenBg(this.board.get(fs)))
+    }
     for (const id of this.mounted) if (!visible.has(id)) this.unmount(id)
     const toMount: string[] = []
     for (const id of visible) if (!this.mounted.has(id)) toMount.push(id)
@@ -314,6 +323,14 @@ export class Renderer {
       this.cullDirty = true
       this.schedule()
     }
+    if (this.fsShown !== fs) {
+      if (this.fsShown) this.views.get(this.fsShown)?.el.classList.remove('fs')
+      this.fsShown = null
+    }
+    if (fs && this.views.has(fs)) {
+      this.views.get(fs)!.el.classList.add('fs')
+      this.fsShown = fs
+    }
     this.updateCards()
     this.updateLiveEmbeds()
   }
@@ -322,6 +339,12 @@ export class Renderer {
   isCard(it: Item) {
     const min = CARD_WIDTH[it.type]
     return min !== undefined && it.w * this.camera.z < min && it.id !== this.state.focus.peek()
+  }
+
+  /** In full screen, everything but the item and what belongs to it is hidden. */
+  outsideFullscreen(it: Item) {
+    const fs = this.state.fullscreen.peek() ? this.state.focus.peek() : null
+    return !!fs && it.id !== fs && !this.board.ancestors(it.id).some((a) => a.id === fs)
   }
 
   /** Items that belong to something shown as a card are hidden. */
@@ -358,7 +381,16 @@ export class Renderer {
     }
   }
 
+  /** The colour around a full-screen item, so its edges disappear. */
+  fullscreenBg(it?: Item): string {
+    if (it?.type === 'note') return it.color
+    if (it?.type === 'frame') return `color-mix(in srgb, ${it.color} 6%, #fff)`
+    if (it?.type === 'embed') return '#1c1c1e'
+    return '#fff'
+  }
+
   cardTitle(it: Item): string {
+    if (it.type === 'note') return it.text.split('\n').find((l) => l.trim())?.trim().slice(0, 40) || 'Note'
     if (it.type === 'frame') return it.text || 'Untitled board'
     if (it.type === 'embed') return it.title || it.url
     if (it.type === 'doc') {
@@ -403,6 +435,7 @@ export class Renderer {
       // Inside a board you dived into, its empty space acts like the canvas.
       if (it.type === 'frame' && it.id === this.state.focus.peek()) continue
       if (it.parentId && this.hiddenByCard(it.id)) continue
+      if (this.outsideFullscreen(it)) continue
       if (!itemHit(it, p, tol)) continue
       best = it
     }
@@ -416,7 +449,7 @@ export class Renderer {
     for (const id of ids) {
       if (id === exclude) continue
       const it = this.board.get(id)
-      if (!it || it.type === 'ink' || it.type === 'arrow') continue
+      if (!it || it.type === 'ink' || it.type === 'arrow' || this.outsideFullscreen(it)) continue
       const l = toLocal(it, p)
       if (l.x < it.x || l.y < it.y || l.x > it.x + it.w || l.y > it.y + it.h) continue
       if (!best || it.z > best.z) best = it
@@ -429,7 +462,7 @@ export class Renderer {
     const out: string[] = []
     for (const id of this.index.query(box)) {
       const it = this.board.get(id)
-      if (!it || it.locked) continue
+      if (!it || it.locked || this.outsideFullscreen(it)) continue
       if (it.type === 'ink') {
         if (!inkIntersectsBox(it, box)) continue
       } else if (it.type === 'arrow') {

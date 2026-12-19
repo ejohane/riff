@@ -211,10 +211,22 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-crumbs[hidden] { display: none; }
 .riff-crumbs button { all: unset; padding: 5px 8px; border-radius: 7px; cursor: pointer; white-space: nowrap; color: #3a3a3c; }
 .riff-crumbs button:hover { background: rgba(0,0,0,0.06); }
-.riff-crumbs button:last-child { font-weight: 650; color: var(--ink); }
+.riff-crumbs button:nth-last-child(2) { font-weight: 650; color: var(--ink); }
 .riff-crumbs i { opacity: 0.35; font-style: normal; }
 @media (max-width: 640px) { .riff-crumbs { top: auto; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 118px); left: 50%; transform: translateX(-50%); } }
 
+/* Expand: a visible way into a selected note, doc, embed or board. */
+.riff-expand { position: absolute; z-index: 9; left: 0; top: 0; display: flex; gap: 2px; padding: 3px; background: var(--panel); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-radius: 10px; box-shadow: var(--shadow); animation: riff-fade 120ms ease-out; }
+.riff-expand[hidden] { display: none; }
+.riff-expand button, .riff-fs-toggle { all: unset; display: flex; align-items: center; gap: 5px; height: 28px; min-width: 28px; justify-content: center; padding: 0 7px; border-radius: 7px; cursor: pointer; color: #3a3a3c; font-size: 13px; font-weight: 550; }
+.riff-expand button:hover, .riff-crumbs .riff-fs-toggle:hover { background: rgba(0,0,0,0.06); }
+.riff-crumbs .riff-fs-toggle { margin-left: 6px; padding: 0 6px; height: 26px; min-width: 0; }
+@media (pointer: coarse) { .riff-expand button { height: 36px; min-width: 36px; } }
+/* Full screen: the item is the whole window. No board, no edges, no chrome but a way out. */
+.riff-viewport.fullscreen { background: var(--fs-bg, #fff); }
+.riff-viewport.fullscreen .riff-grid, .riff-viewport.fullscreen .riff-overlay-svg .focus, .riff-viewport.fullscreen ~ .riff-topbar, .riff-viewport.fullscreen ~ .riff-live { display: none; }
+.riff-item.fs { box-shadow: none !important; border-color: transparent !important; border-radius: 0 !important; }
+.riff-frame.fs > .riff-frame-bar { visibility: hidden; }
 /* Live board status, shown when the page is synced with a local riff-mcp server. */
 .riff-live { position: absolute; z-index: 10; top: 66px; right: 12px; padding: 5px 10px 5px 22px; background: var(--panel); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-radius: 12px; box-shadow: var(--shadow); font-size: 12px; color: #555; pointer-events: none; transition: color 160ms ease; }
 .riff-live::before { content: ''; position: absolute; left: 9px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: #aaa; transition: background 160ms ease, box-shadow 160ms ease; }
