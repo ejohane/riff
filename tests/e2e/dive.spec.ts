@@ -92,7 +92,7 @@ test.describe('diving into items', () => {
 
   test('things made while zoomed far in are made small, so they look normal there', async ({ page }) => {
     await start(page)
-    const f = await addItem(page, { type: 'frame', x: 0, y: 0, w: 40, h: 25, s: 40 / 960, text: 'Tiny board', color: '#0b7cff' })
+    const f = await addItem(page, { type: 'board', x: 0, y: 0, w: 40, h: 25, s: 40 / 960, text: 'Tiny board', color: '#0b7cff' })
     await nextFrames(page)
     await page.evaluate((id) => (window as any).__riff.app.diveInto(id), f)
     await settle(page)
@@ -117,7 +117,7 @@ test.describe('semantic zoom and boards inside boards', () => {
     await demo(page)
     const research = await byText(page, 'Research')
     // At the start, the Research board is small, so it is a card and its contents are hidden.
-    await expect(page.locator(`.riff-frame.card[data-id="${research}"] .riff-cardface`)).toContainText('Research')
+    await expect(page.locator(`.riff-board.card[data-id="${research}"] .riff-cardface`)).toContainText('Research')
     const inside = await byText(page, '6 interviews done')
     await expect(page.locator(`[data-id="${inside}"]`)).toBeHidden()
     // Zoom out further: even the documents become cards with their titles.
@@ -130,7 +130,7 @@ test.describe('semantic zoom and boards inside boards', () => {
     const launch = await byText(page, 'Launch plan')
     await page.evaluate((id) => (window as any).__riff.app.diveInto(id), launch)
     await settle(page)
-    await expect(page.locator(`.riff-frame[data-id="${research}"]`)).not.toHaveClass(/card/)
+    await expect(page.locator(`.riff-board[data-id="${research}"]`)).not.toHaveClass(/card/)
     await expect(page.locator(`[data-id="${inside}"]`)).toBeVisible()
   })
 
@@ -261,7 +261,7 @@ test.describe('expand and full screen', () => {
 
   test('F toggles full screen for a board; the breadcrumb button leaves it; zooming out leaves it', async ({ page }) => {
     await start(page)
-    const f = await addItem(page, { type: 'frame', x: 200, y: 150, w: 480, h: 300, text: 'Plan', color: '#0b7cff' })
+    const f = await addItem(page, { type: 'board', x: 200, y: 150, w: 480, h: 300, text: 'Plan', color: '#0b7cff' })
     await addItem(page, { type: 'shape', kind: 'rect', x: 250, y: 250, w: 80, h: 60, color: '#1d1d1f', parentId: f })
     await addItem(page, { type: 'shape', kind: 'rect', x: 800, y: 250, w: 80, h: 60, color: '#e5484d' })
     await nextFrames(page)

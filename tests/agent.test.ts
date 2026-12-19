@@ -59,7 +59,7 @@ describe('agent board tools', () => {
 
   it('uses local coordinates inside nested boards', () => {
     const b = new Board()
-    const outer = b.create({ type: 'frame', x: 1000, y: 1000, w: 480, h: 300, s: 0.5, text: 'Outer', color: '#0b7cff' })
+    const outer = b.create({ type: 'board', x: 1000, y: 1000, w: 480, h: 300, s: 0.5, text: 'Outer', color: '#0b7cff' })
     const r = applyOps(b, [{ op: 'create', ref: 'n', type: 'note', parent: outer, x: 100, y: 40, text: 'inside' }])
     const n = b.get(r.created.n)!
     expect(n.x).toBe(1050)

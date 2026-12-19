@@ -66,7 +66,7 @@ test.describe('shapes and arrowheads', () => {
     }
     expect((await byType(page, 'shape')).map((s: any) => s.kind)).toEqual(kinds)
     for (const k of kinds) await expect(page.locator(`.riff-shape[data-kind=${k}] path.outline`)).toHaveCount(1)
-    // The triangle's top-left corner is empty canvas, its middle is the shape.
+    // The triangle's top-left corner is empty board, its middle is the shape.
     await page.mouse.click(1000, 600)
     await page.mouse.click(250, 108)
     expect(await selection(page)).toEqual([])

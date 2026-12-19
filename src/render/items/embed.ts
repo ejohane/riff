@@ -7,7 +7,7 @@ import { applyFrame, baseEl, type ItemView } from './types'
  * says it is live (on screen, big enough, under the cap). Otherwise a cheap
  * placeholder shows. The iframe ignores the pointer until the embed is
  * focused with a double-click, so drags and ink over it always reach the
- * canvas.
+ * board.
  */
 export class EmbedView implements ItemView {
   readonly el: HTMLElement

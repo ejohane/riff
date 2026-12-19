@@ -3,7 +3,7 @@ import type { Box, Vec } from './geom'
 import { arrowFrame, arrowGeometry, resolveArrow, type ArrowHead, type ArrowRoute, type BindTarget, type ShapeKind } from './arrows'
 import { frameAABB } from './rotation'
 
-export type ItemType = 'ink' | 'shape' | 'arrow' | 'text' | 'note' | 'embed' | 'doc' | 'frame'
+export type ItemType = 'ink' | 'shape' | 'arrow' | 'text' | 'note' | 'embed' | 'doc' | 'board'
 
 export interface ItemBase {
   id: string
@@ -122,17 +122,20 @@ export interface DocItem extends ItemBase {
 }
 
 /** A board inside the board: a titled area that holds its own items. */
-export interface FrameItem extends ItemBase {
-  type: 'frame'
+export interface BoardItem extends ItemBase {
+  type: 'board'
   /** The board's name, shown in its title bar and in the breadcrumb. */
   text: string
   color: string
 }
 
-export type Item = InkItem | ShapeItem | ArrowItem | TextItem | NoteItem | EmbedItem | DocItem | FrameItem
+export type Item = InkItem | ShapeItem | ArrowItem | TextItem | NoteItem | EmbedItem | DocItem | BoardItem
+
+/** What a nested board's type was called before "board" became the only noun. Read as 'board'. */
+export const LEGACY_BOARD_TYPE = 'frame'
 
 /** Items you can dive into. */
-export const DIVEABLE = new Set<ItemType>(['note', 'doc', 'embed', 'frame'])
+export const DIVEABLE = new Set<ItemType>(['note', 'doc', 'embed', 'board'])
 
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never
 export type NewItem = DistributiveOmit<Item, 'id' | 'z'> & { id?: string; z?: number }
@@ -257,6 +260,8 @@ export class Board {
     m.forEach((v, k) => {
       if (k !== 'content') obj[k] = v
     })
+    // Boards saved before the rename call a nested board a "frame".
+    if (obj.type === LEGACY_BOARD_TYPE) obj.type = 'board'
     item = obj as unknown as Item
     this.cache.set(id, item)
     return item

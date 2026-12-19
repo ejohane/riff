@@ -29,13 +29,13 @@ const unit = (c: ToolContext) => unitFor(c.camera.z)
 
 const DRAG_THRESHOLD_PX = 3
 const DOUBLE_CLICK_MS = 350
-const EDITABLE = new Set(['note', 'doc', 'embed', 'shape', 'arrow', 'text', 'frame'])
+const EDITABLE = new Set(['note', 'doc', 'embed', 'shape', 'arrow', 'text', 'board'])
 
 type SelectState =
   | 'idle'
   | 'pointing_item'
   | 'dragging'
-  | 'pointing_canvas'
+  | 'pointing_empty'
   | 'brushing'
   | 'resizing'
   | 'rotating'
@@ -59,9 +59,9 @@ export class SelectTool implements Tool {
   private startAngle = 0
   private pressed: Item | null = null
   private lastClick = { id: '', t: 0 }
-  private lastCanvasClick = 0
+  private lastEmptyClick = 0
   private pendingText = false
-  private lastCanvasClickAt: Vec = { x: 0, y: 0 }
+  private lastEmptyClickAt: Vec = { x: 0, y: 0 }
   private pendingEdit = false
   private brushBase = new Set<string>()
   private arrowEnd: { id: string; end: 'start' | 'end'; other: Vec } | null = null
@@ -147,20 +147,20 @@ export class SelectTool implements Tool {
     } else {
       this.lastClick = { id: '', t: 0 }
       const now = performance.now()
-      const near = Math.hypot(p.screen.x - this.lastCanvasClickAt.x, p.screen.y - this.lastCanvasClickAt.y) < 8
-      if (now - this.lastCanvasClick < DOUBLE_CLICK_MS && near && !p.shift) {
-        // Double-click on empty canvas: start typing there, once the press
+      const near = Math.hypot(p.screen.x - this.lastEmptyClickAt.x, p.screen.y - this.lastEmptyClickAt.y) < 8
+      if (now - this.lastEmptyClick < DOUBLE_CLICK_MS && near && !p.shift) {
+        // Double-click on an empty spot: start typing there, once the press
         // ends without moving (a press that drags is a brush, not a double-click).
-        this.lastCanvasClick = 0
+        this.lastEmptyClick = 0
         this.pendingText = true
-        this.state = 'pointing_canvas'
+        this.state = 'pointing_empty'
         return
       }
-      this.lastCanvasClick = now
-      this.lastCanvasClickAt = p.screen
+      this.lastEmptyClick = now
+      this.lastEmptyClickAt = p.screen
       this.brushBase = p.shift ? new Set(state.selection.peek()) : new Set()
       if (!p.shift) state.select([])
-      this.state = 'pointing_canvas'
+      this.state = 'pointing_empty'
     }
   }
 
@@ -211,7 +211,7 @@ export class SelectTool implements Tool {
         board.updateMany(movePatches(this.snapshot, dx, dy))
         return
       }
-      case 'pointing_canvas':
+      case 'pointing_empty':
         if (!moved) return
         this.state = 'brushing'
       // falls through
@@ -274,7 +274,7 @@ export class SelectTool implements Tool {
     // Apply the release position too: a fast flick can end before its last move arrives.
     if (this.state === 'dragging' || this.state === 'brushing' || this.state === 'resizing' || this.state === 'rotating' || this.state === 'dragging_arrow_end' || this.state === 'dragging_arrow_mid')
       this.onPointerMove(p)
-    if (this.state === 'pointing_canvas' && this.pendingText) createTextAt(this.c, this.origin)
+    if (this.state === 'pointing_empty' && this.pendingText) createTextAt(this.c, this.origin)
     if (this.state === 'pointing_item' && this.pressed && !p.shift) {
       if (this.pendingEdit) {
         this.c.state.select([this.pressed.id])
@@ -291,7 +291,7 @@ export class SelectTool implements Tool {
   }
 
   private finish() {
-    if (this.state !== 'idle' && this.state !== 'pointing_item' && this.state !== 'pointing_canvas') this.c.board.stopCapturing()
+    if (this.state !== 'idle' && this.state !== 'pointing_item' && this.state !== 'pointing_empty') this.c.board.stopCapturing()
     this.pendingEdit = false
     this.pendingText = false
     this.c.state.brush.value = null

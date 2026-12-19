@@ -1,0 +1,45 @@
+# Riff glossary
+
+The words we use for Riff, in the app, in the code, in docs and when talking to an agent. Agreed with Erik on 19 December 2026.
+
+**One rule first:** *board* is the only noun for the space you work in. "Canvas" is not a product word. It only survives as a description of the kind of app Riff is ("Riff is an infinite canvas app"), and as the name of the HTML `<canvas>` element, which Riff uses for live ink and the perf graph.
+
+## Product words
+
+| Word | Meaning |
+| --- | --- |
+| **Riff** | The app. Also a running copy of it: the dev server at `localhost:5173`, or `npm start` at `127.0.0.1:7717`. Agents connect to a running Riff. |
+| **Library** | All your boards. Today that is the folder `~/boards` (or `RIFF_BOARDS`), and `list_boards` lists it. Riff has no library screen yet. |
+| **Board** | An infinite surface you pan, zoom and draw on, with everything on it. Boards have names, and a board can hold other boards. |
+| **Root board** | A board that is not inside another board. It is the unit you open, save and share: `/?board=plan` is the file `~/boards/plan.riff`. "Top level" means directly on the root board. |
+| **Nested board** | A board placed as an item on another board. From far away it is a title card; dive in and it is a full board of its own. Boards nest to any depth. |
+| **Item** | Anything placed on a board: shape, arrow, line, text, note, document, embed, ink, or a nested board. |
+| **Shape** | A box-like drawing with an optional label: rectangle, ellipse, diamond, triangle, hexagon, parallelogram, cylinder, pill. |
+| **Arrow, line** | A connector. Its ends can attach to items and follow them. Straight, curved or elbow. |
+| **Text** | Free-standing text. |
+| **Note** | A sticky note. |
+| **Document** (doc) | Rich text: headings, lists, paragraphs. |
+| **Embed** | A live website, YouTube video or Figma design. |
+| **Ink** | Freehand marks from the draw tool. **Highlighter** ink is wide and see-through. |
+| **Dive** | Go into an item to work inside it: double-click a document, embed, note or nested board, or zoom in until it fills the screen. Esc or zooming out leaves. |
+| **Belongs to** | What you make while dived in belongs to the item you dived into and moves, copies and deletes with it. Erik's rule was stated for ink; Riff applies it to every new item. |
+| **Full screen** | The expand button: the item you dived into takes the whole window, with nothing else of the board showing. |
+| **Title card** | How a document, embed, note or nested board draws when it is too small on screen to read: just its colour and title. |
+| **Breadcrumb** | The path back out from where you have dived, top left, shown while you are inside an item. |
+| **Agent** | The AI you work with on a board, from Claude, Copilot or any other MCP client. It connects to a running Riff through `riff-mcp`; Riff never calls a model itself. |
+| **Live** | The pill in the top right that shows the tab is connected, and flashes when an agent changes something. |
+
+## Words in the code
+
+These are code names, not product words. Keep them out of the UI and of what agents read.
+
+| Code | Product word | Note |
+| --- | --- | --- |
+| `Board` (`src/core/board.ts`) | root board | One Yjs document holds a root board and every board nested in it. |
+| `type: 'board'` | nested board | Called `'frame'` before December 2026. Old files and agents that send `'frame'` still work: Riff reads it as `'board'`. |
+| `state.focus` | the item you dived into | |
+| `state.fullscreen` | full screen | |
+| `parentId` | belongs to | |
+| `s` | content scale | Lets an item made while zoomed in 40x read normally there. |
+| frame, `Frame` | an item's box | Position, size and rotation (`x, y, w, h, rot`). Not a product word. |
+| world | board coordinates | Units on the root board, independent of zoom. |

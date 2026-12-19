@@ -220,11 +220,11 @@ export class App {
   }
 
   /** A new, empty board inside this one, sized to fill most of the screen. */
-  addFrame() {
+  addBoard() {
     const c = this.viewportCenter()
     const u = unitFor(this.camera.z)
     this.board.stopCapturing()
-    const id = this.board.create({ type: 'frame', x: c.x - 480 * u, y: c.y - 300 * u, w: 960 * u, h: 600 * u, s: u, text: 'New board', color: '#0b7cff' })
+    const id = this.board.create({ type: 'board', x: c.x - 480 * u, y: c.y - 300 * u, w: 960 * u, h: 600 * u, s: u, text: 'New board', color: '#0b7cff' })
     this.board.stopCapturing()
     this.state.tool.value = 'select'
     this.state.select([id])
@@ -246,13 +246,13 @@ export class App {
     this.camera.animateTo(this.diveView(it), 420)
     this.state.focus.value = id
     this.state.select([])
-    if (it.type !== 'frame' && this.state.tool.peek() === 'select') this.state.editing.value = id
+    if (it.type !== 'board' && this.state.tool.peek() === 'select') this.state.editing.value = id
   }
 
   /** Camera for being inside an item: room around documents for notes in the margin; boards fill the screen. */
   private diveView(it: Item) {
     const { w, h } = this.camera.viewport.peek()
-    const pad = it.type === 'frame' ? Math.max(56, Math.min(w, h) * 0.06) : Math.max(56, Math.min(w, h) * 0.1)
+    const pad = it.type === 'board' ? Math.max(56, Math.min(w, h) * 0.06) : Math.max(56, Math.min(w, h) * 0.1)
     return this.camera.fitState(itemBox(it), pad, MAX_ZOOM)
   }
 
@@ -346,7 +346,7 @@ export class App {
     }
   }
 
-  /** Jump out to a level in the breadcrumb (null is the top board). */
+  /** Jump out to a level in the breadcrumb (null is the root board). */
   exitTo(id: string | null) {
     while (this.state.focus.peek() && this.state.focus.peek() !== id) this.exitFocus(false)
     if (id) {

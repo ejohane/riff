@@ -69,7 +69,7 @@ test.describe('shapes', () => {
     await page.locator('[data-testid=kind-picker]').click()
     await page.locator('[data-testid=kind-ellipse]').click()
     expect((await byType(page, 'shape'))[0].kind).toBe('ellipse')
-    // Corner of the box is now outside the ellipse, so it shows the canvas.
+    // Corner of the box is now outside the ellipse, so it shows the empty board.
     expect(isColor(await pixel(page, 205, 205), BLUE)).toBe(false)
   })
 })
@@ -188,7 +188,7 @@ test.describe('text', () => {
     await expect(page.locator('.riff-text-body')).toHaveText('Quarterly plan')
   })
 
-  test('double-click on empty canvas starts text; leaving it empty removes it', async ({ page }) => {
+  test('double-click on an empty spot starts text; leaving it empty removes it', async ({ page }) => {
     await start(page)
     await page.mouse.dblclick(400, 400)
     await expect(page.locator('.riff-text.editing')).toHaveCount(1)

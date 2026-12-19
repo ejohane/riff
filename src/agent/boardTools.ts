@@ -1,5 +1,5 @@
 import type { Board, Item, NewItem } from '../core/board'
-import { itemBox } from '../core/board'
+import { itemBox, LEGACY_BOARD_TYPE } from '../core/board'
 import { boxIntersects, boxUnion, type Box, type Vec } from '../core/geom'
 import { resolveEmbed } from '../core/embeds'
 import { movePatches } from '../core/transform'
@@ -12,7 +12,7 @@ import { appendDocMarkdown, docMarkdown, setDocMarkdown } from './docText'
  * no DOM, so they run in the local server, in a host's iframe, or (later) next
  * to a model built into Riff. Every caller gets the same abilities.
  *
- * Coordinates: on the top level they are world units. Inside a board (frame),
+ * Coordinates: on the top level they are world units. Inside a nested board,
  * document or embed they are that item's own units: (0, 0) is its top-left
  * corner and one unit is one of its content pixels. So a board nested ten
  * levels deep reads and writes like the top level.
@@ -110,7 +110,7 @@ export const summarize = (board: Board, it: Item, opts: { docText?: boolean } = 
     case 'embed':
       Object.assign(out, { url: it.url, title: it.title })
       break
-    case 'frame':
+    case 'board':
       Object.assign(out, { title: it.text, color: it.color })
       break
     case 'doc': {
@@ -189,7 +189,7 @@ export const findItems = (board: Board, q: FindInput) => {
   const within = q.inside ? new Set(board.withDescendants([q.inside])) : null
   const out: ItemSummary[] = []
   for (const it of board.all()) {
-    if (q.type && it.type !== q.type) continue
+    if (q.type && it.type !== ((q.type as string) === LEGACY_BOARD_TYPE ? 'board' : q.type)) continue
     if (within && (!within.has(it.id) || it.id === q.inside)) continue
     if (needle) {
       const hay = [
@@ -215,7 +215,7 @@ export type CreateOp = {
   op: 'create'
   /** A name for this new item, so later ops in the same call can refer to it as "$name". */
   ref?: string
-  type: 'shape' | 'text' | 'note' | 'arrow' | 'line' | 'frame' | 'doc' | 'embed' | 'ink'
+  type: 'shape' | 'text' | 'note' | 'arrow' | 'line' | 'board' | 'doc' | 'embed' | 'ink'
   /** Put it inside this board, document or embed (coordinates become that item's own). */
   parent?: Ref
   x?: number
@@ -308,12 +308,14 @@ export const applyOps = (board: Board, ops: BoardOp[], origin: unknown = AGENT_O
   const names = new Set<string>()
   const live = new Set(board.ids())
   const exists = (r: Ref) => (r.startsWith('$') ? names.has(r.slice(1)) : live.has(r))
+  // Agents that learned the old word for a nested board still work.
+  for (const op of ops) if ((op as { type?: string }).type === LEGACY_BOARD_TYPE) (op as { type: string }).type = 'board'
   ops.forEach((op, i) => {
     const at = `ops[${i}] (${(op as { op?: string }).op ?? '?'})`
     try {
       switch (op.op) {
         case 'create': {
-          check(['shape', 'text', 'note', 'arrow', 'line', 'frame', 'doc', 'embed', 'ink'].includes(op.type), `unknown type "${op.type}"`)
+          check(['shape', 'text', 'note', 'arrow', 'line', 'board', 'doc', 'embed', 'ink'].includes(op.type), `unknown type "${op.type}"`)
           if (op.parent) check(exists(op.parent), `parent "${op.parent}" not found`)
           if (op.type === 'arrow' || op.type === 'line') {
             check(op.from !== undefined && op.to !== undefined, 'arrows need "from" and "to" (an item id, "$ref", or {x, y})')
@@ -469,8 +471,8 @@ const create = (board: Board, op: CreateOp, resolve: (r: Ref) => string): string
     case 'note':
       item = { ...base, type: 'note', ...at(200, 200), s: k, text: op.text ?? '', color: colorOf(op.color, NOTE_COLORS.yellow, true) }
       break
-    case 'frame':
-      item = { ...base, type: 'frame', ...at(960, 600), s: k, text: op.title ?? op.text ?? 'Board', color: colorOf(op.color, NAMED_COLORS.blue) }
+    case 'board':
+      item = { ...base, type: 'board', ...at(960, 600), s: k, text: op.title ?? op.text ?? 'Board', color: colorOf(op.color, NAMED_COLORS.blue) }
       break
     case 'doc':
       item = { ...base, type: 'doc', ...at(440, 320), s: k }
@@ -545,7 +547,7 @@ const update = (board: Board, op: UpdateOp, resolve: (r: Ref) => string) => {
   if (op.rot !== undefined) patch.rot = op.rot
   if (op.kind !== undefined) patch.kind = op.kind
   if (op.text !== undefined) patch.text = op.text
-  if (op.title !== undefined) patch[it.type === 'frame' ? 'text' : 'title'] = op.title
+  if (op.title !== undefined) patch[it.type === 'board' ? 'text' : 'title'] = op.title
   if (op.url !== undefined && it.type === 'embed') patch.url = op.url
   if (op.color !== undefined) patch.color = colorOf(op.color, '#000000', it.type === 'note')
   if (op.fill !== undefined) patch.fill = op.fill

@@ -1,4 +1,4 @@
-// Records a narrated screen video of the canvas being used with real input,
+// Records a narrated screen video of a board being used with real input,
 // plus screenshots of each step. Output: proof/demo.mp4 and proof/*.png
 //   node scripts/record-demo.mjs   (expects `vite preview` on :4173 or starts it)
 import { chromium } from '@playwright/test'
@@ -83,7 +83,7 @@ await page.evaluate(() => {
   app.camera.set({ x: 0, y: 0, z: 1 })
 })
 await chrome()
-await caption('Riff: a video, a website, a document and a note on one canvas', 'board')
+await caption('Riff: a video, a website, a document and a note on one board', 'board')
 
 // ---- Scene 2: pan and zoom with trackpad-style input.
 await page.mouse.move(640, 400)
@@ -112,9 +112,9 @@ await glide([{ x: 80, y: 640 }, { x: 300, y: 600 }, { x: 520, y: 650 }], 14)
 await caption('The video kept playing underneath the whole time', 'ink-over-everything')
 await sleep(800)
 
-// ---- Scene 4: use the website inside the canvas.
+// ---- Scene 4: use the website inside the board.
 await page.keyboard.press('v')
-await caption('Double-click a website to use it; click the canvas to come back')
+await caption('Double-click a website to use it; click the board to come back')
 const frame = page.frameLocator('iframe[src*="demo-site"]')
 const btn = await frame.locator('#b').boundingBox()
 await page.mouse.dblclick(btn.x + 20, btn.y + 10)

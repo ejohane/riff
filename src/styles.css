@@ -28,7 +28,7 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-live-ink { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; }
 .riff-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
 
-/* Items ignore the pointer: the canvas does its own hit testing, so ink and
+/* Items ignore the pointer: the board does its own hit testing, so ink and
    drags work over embeds. Only the item being edited takes input. */
 .riff-item { position: absolute; left: 0; top: 0; pointer-events: none; contain: layout style; transform-origin: 0 0; }
 .riff-item.editing { pointer-events: auto; }
@@ -93,7 +93,7 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-cardface b { font-size: clamp(1px, 11cqw, 40cqh); line-height: 1.15; font-weight: 650; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .riff-cardface span { font-size: clamp(1px, 6.5cqw, 18cqh); opacity: 0.6; }
 .riff-embed.card .riff-cardface { color: #fff; background: #1c1c1e; }
-.riff-frame.card { background: color-mix(in srgb, var(--c) 18%, white); }
+.riff-board.card { background: color-mix(in srgb, var(--c) 18%, white); }
 
 .riff-toolbar, .riff-topbar {
   position: absolute; z-index: 10; display: flex; align-items: center; gap: 2px; padding: 5px;
@@ -198,12 +198,12 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 }
 
 /* A board inside the board. */
-.riff-frame { background: color-mix(in srgb, var(--c) 6%, #fff); border: 1.5px solid color-mix(in srgb, var(--c) 35%, #fff); border-radius: 14px; box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
-.riff-frame-bar { position: absolute; left: 0; right: 0; top: 0; height: 40px; padding: 0 16px; display: flex; align-items: center; border-bottom: 1px solid color-mix(in srgb, var(--c) 20%, #fff); }
-.riff-frame-title { font-size: 16px; font-weight: 650; color: color-mix(in srgb, var(--c) 70%, #000); white-space: nowrap; outline: none; min-width: 1ch; }
-.riff-frame-title.empty::before { content: 'Untitled board'; opacity: 0.5; }
-.riff-frame-title.empty { visibility: visible; }
-.riff-frame.editing .riff-frame-title { pointer-events: auto; user-select: text; -webkit-user-select: text; cursor: text; }
+.riff-board { background: color-mix(in srgb, var(--c) 6%, #fff); border: 1.5px solid color-mix(in srgb, var(--c) 35%, #fff); border-radius: 14px; box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
+.riff-board-bar { position: absolute; left: 0; right: 0; top: 0; height: 40px; padding: 0 16px; display: flex; align-items: center; border-bottom: 1px solid color-mix(in srgb, var(--c) 20%, #fff); }
+.riff-board-title { font-size: 16px; font-weight: 650; color: color-mix(in srgb, var(--c) 70%, #000); white-space: nowrap; outline: none; min-width: 1ch; }
+.riff-board-title.empty::before { content: 'Untitled board'; opacity: 0.5; }
+.riff-board-title.empty { visibility: visible; }
+.riff-board.editing .riff-board-title { pointer-events: auto; user-select: text; -webkit-user-select: text; cursor: text; }
 
 /* Dived into an item. */
 .riff-overlay-svg .focus { fill: none; stroke: var(--accent); stroke-width: 2; opacity: 0.5; }
@@ -226,7 +226,7 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-viewport.fullscreen { background: var(--fs-bg, #fff); }
 .riff-viewport.fullscreen .riff-grid, .riff-viewport.fullscreen .riff-overlay-svg .focus, .riff-viewport.fullscreen ~ .riff-topbar, .riff-viewport.fullscreen ~ .riff-live { display: none; }
 .riff-item.fs { box-shadow: none !important; border-color: transparent !important; border-radius: 0 !important; }
-.riff-frame.fs > .riff-frame-bar { visibility: hidden; }
+.riff-board.fs > .riff-board-bar { visibility: hidden; }
 /* Live board status, shown when the page is synced with a local riff-mcp server. */
 .riff-live { position: absolute; z-index: 10; top: 66px; right: 12px; padding: 5px 10px 5px 22px; background: var(--panel); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-radius: 12px; box-shadow: var(--shadow); font-size: 12px; color: #555; pointer-events: none; transition: color 160ms ease; }
 .riff-live::before { content: ''; position: absolute; left: 9px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: #aaa; transition: background 160ms ease, box-shadow 160ms ease; }

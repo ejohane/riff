@@ -17,7 +17,7 @@ import { NoteView } from './items/note'
 import { ShapeView } from './items/shape'
 import { ArrowView } from './items/arrow'
 import { TextView } from './items/text'
-import { FrameView } from './items/frame'
+import { BoardView } from './items/board'
 import type { ItemView } from './items/types'
 
 /** Embeds narrower than this on screen show a placeholder instead of a live page. */
@@ -36,7 +36,7 @@ const LOD_FAR = 0.2
  * Semantic zoom: below these on-screen widths an item turns into a title
  * card, and whatever belongs to it is hidden until you zoom closer.
  */
-export const CARD_WIDTH: Partial<Record<Item['type'], number>> = { doc: 160, embed: 160, frame: 200, note: 48 }
+export const CARD_WIDTH: Partial<Record<Item['type'], number>> = { doc: 160, embed: 160, board: 200, note: 48 }
 /** Grid spacing in world units. */
 export const GRID = 20
 
@@ -228,8 +228,8 @@ export class Renderer {
         return new EmbedView(item)
       case 'doc':
         return new DocView(item, this.board)
-      case 'frame':
-        return new FrameView(item, this.board)
+      case 'board':
+        return new BoardView(item, this.board)
     }
   }
 
@@ -374,7 +374,7 @@ export class Renderer {
           const n = this.board.withDescendants([id]).length - 1
           face.innerHTML = `<b></b><span></span>`
           face.firstElementChild!.textContent = this.cardTitle(it)
-          face.lastElementChild!.textContent = it.type === 'frame' ? `Board · ${n} item${n === 1 ? '' : 's'}` : it.type === 'doc' ? 'Document' : 'Embed'
+          face.lastElementChild!.textContent = it.type === 'board' ? `Board · ${n} item${n === 1 ? '' : 's'}` : it.type === 'doc' ? 'Document' : 'Embed'
         }
       } else this.cards.delete(id)
       el.classList.toggle('card', on)
@@ -384,14 +384,14 @@ export class Renderer {
   /** The colour around a full-screen item, so its edges disappear. */
   fullscreenBg(it?: Item): string {
     if (it?.type === 'note') return it.color
-    if (it?.type === 'frame') return `color-mix(in srgb, ${it.color} 6%, #fff)`
+    if (it?.type === 'board') return `color-mix(in srgb, ${it.color} 6%, #fff)`
     if (it?.type === 'embed') return '#1c1c1e'
     return '#fff'
   }
 
   cardTitle(it: Item): string {
     if (it.type === 'note') return it.text.split('\n').find((l) => l.trim())?.trim().slice(0, 40) || 'Note'
-    if (it.type === 'frame') return it.text || 'Untitled board'
+    if (it.type === 'board') return it.text || 'Untitled board'
     if (it.type === 'embed') return it.title || it.url
     if (it.type === 'doc') {
       const f = this.board.docContent(it.id)
@@ -432,8 +432,8 @@ export class Renderer {
       const it = this.board.get(id)
       if (!it || (best && best.z > it.z)) continue
       if (it.locked && !opts.includeLocked) continue
-      // Inside a board you dived into, its empty space acts like the canvas.
-      if (it.type === 'frame' && it.id === this.state.focus.peek()) continue
+      // Inside a board you dived into, its empty space acts like the board around it.
+      if (it.type === 'board' && it.id === this.state.focus.peek()) continue
       if (it.parentId && this.hiddenByCard(it.id)) continue
       if (this.outsideFullscreen(it)) continue
       if (!itemHit(it, p, tol)) continue

@@ -1,4 +1,4 @@
-# Phase one results: canvas core spike
+# Phase one results: board core spike
 
 Date: 2026-12-19. Raw numbers: [bench/2026-12-19-headless-swiftshader.json](bench/2026-12-19-headless-swiftshader.json).
 
@@ -53,7 +53,7 @@ so 10 of them is heavier than 10 paused YouTube videos.
   ink into one canvas instead of thousands of SVG elements.
 - **YouTube** could not load in the test container (its network blocks YouTube). The YouTube link handling is tested up to
   the player URL; playback with ink on top is shown with a local page that repaints every frame.
-- **Escape inside an embedded website** goes to that website. Clicking the canvas gives control back. The desktop app
+- **Escape inside an embedded website** goes to that website. Clicking the board gives control back. The desktop app
   (phase three) can catch the key before the website does.
 - Boards save to the browser's local storage and to `.riff` files. Board folders on disk come with the desktop app in phase three.
 
