@@ -18,6 +18,8 @@ export class AppState {
   readonly tool = signal<ToolId>('select')
   readonly selection = signal<ReadonlySet<string>>(new Set())
   readonly editing = signal<string | null>(null)
+  /** The item you have dived into, if any. New items belong to it. */
+  readonly focus = signal<string | null>(null)
   readonly color = signal(INK_COLORS[0])
   readonly inkSize = signal(6)
   readonly shapeKind = signal<ShapeKind>('rect')

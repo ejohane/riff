@@ -3,7 +3,7 @@ import type { Box, Vec } from './geom'
 import { arrowFrame, arrowGeometry, resolveArrow, type ArrowHead, type ArrowRoute, type BindTarget, type ShapeKind } from './arrows'
 import { frameAABB } from './rotation'
 
-export type ItemType = 'ink' | 'shape' | 'arrow' | 'text' | 'note' | 'embed' | 'doc'
+export type ItemType = 'ink' | 'shape' | 'arrow' | 'text' | 'note' | 'embed' | 'doc' | 'frame'
 
 export interface ItemBase {
   id: string
@@ -20,6 +20,17 @@ export interface ItemBase {
   locked?: boolean
   /** Items sharing a group id are selected and moved together. */
   groupId?: string | null
+  /**
+   * The item this one belongs to: ink and notes made while dived into a
+   * document, embed or board belong to it and travel with it.
+   */
+  parentId?: string | null
+  /**
+   * Content scale for box-like items (notes, documents, embeds, boards): the
+   * content is laid out at w/s by h/s CSS pixels and scaled by s. Items made
+   * while zoomed far in get a small s, so they read normally at that zoom.
+   */
+  s?: number
 }
 
 export type Dash = 'solid' | 'dashed' | 'dotted'
@@ -110,7 +121,18 @@ export interface DocItem extends ItemBase {
   /** Rich text lives in a Y.XmlFragment under the item's `content` key. */
 }
 
-export type Item = InkItem | ShapeItem | ArrowItem | TextItem | NoteItem | EmbedItem | DocItem
+/** A board inside the board: a titled area that holds its own items. */
+export interface FrameItem extends ItemBase {
+  type: 'frame'
+  /** The board's name, shown in its title bar and in the breadcrumb. */
+  text: string
+  color: string
+}
+
+export type Item = InkItem | ShapeItem | ArrowItem | TextItem | NoteItem | EmbedItem | DocItem | FrameItem
+
+/** Items you can dive into. */
+export const DIVEABLE = new Set<ItemType>(['doc', 'embed', 'frame'])
 
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never
 export type NewItem = DistributiveOmit<Item, 'id' | 'z'> & { id?: string; z?: number }
@@ -147,6 +169,8 @@ export class Board {
   private cache = new Map<string, Item>()
   private listeners = new Set<(c: BoardChange) => void>()
   private _maxZ = 0
+  /** New items without an explicit parent belong to this item (the one dived into). */
+  defaultParent: string | null = null
 
   constructor(doc = new Y.Doc()) {
     this.doc = doc
@@ -236,6 +260,43 @@ export class Board {
     item = obj as unknown as Item
     this.cache.set(id, item)
     return item
+  }
+
+  /** The ids given plus everything that belongs to them, at any depth. */
+  withDescendants(ids: Iterable<string>): string[] {
+    const out = new Set(ids)
+    const kids = new Map<string, string[]>()
+    for (const it of this.all()) {
+      if (!it.parentId) continue
+      let k = kids.get(it.parentId)
+      if (!k) kids.set(it.parentId, (k = []))
+      k.push(it.id)
+    }
+    const stack = [...out]
+    while (stack.length) {
+      for (const c of kids.get(stack.pop()!) ?? []) {
+        if (!out.has(c)) {
+          out.add(c)
+          stack.push(c)
+        }
+      }
+    }
+    return [...out]
+  }
+
+  /** Parent chain from the nearest parent outwards. */
+  ancestors(id: string): Item[] {
+    const out: Item[] = []
+    const seen = new Set<string>([id])
+    let p = this.get(id)?.parentId
+    while (p && !seen.has(p)) {
+      const it = this.get(p)
+      if (!it) break
+      out.push(it)
+      seen.add(p)
+      p = it.parentId
+    }
+    return out
   }
 
   all(): Item[] {
@@ -330,6 +391,7 @@ export class Board {
     this.transact(() => {
       const m = new Y.Map<unknown>()
       for (const [k, v] of Object.entries(input)) if (k !== 'id' && k !== 'z') m.set(k, v)
+      if (input.parentId === undefined && this.defaultParent && this.items.has(this.defaultParent)) m.set('parentId', this.defaultParent)
       m.set('z', z)
       if (input.type === 'doc') m.set('content', new Y.XmlFragment())
       this.items.set(id, m)

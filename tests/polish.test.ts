@@ -122,3 +122,27 @@ describe('export', () => {
     expect(tint('#ffffff')).toBe('#ffffff')
   })
 })
+
+describe('items inside items', () => {
+  it('withDescendants finds children at any depth; ancestors walks back out', async () => {
+    const { Board } = await import('../src/core/board')
+    const b = new Board()
+    const f = b.create({ type: 'frame', x: 0, y: 0, w: 100, h: 100, text: 'A', color: '#000' })
+    b.defaultParent = f
+    const g = b.create({ type: 'frame', x: 10, y: 10, w: 20, h: 20, text: 'B', color: '#000' })
+    b.defaultParent = g
+    const n = b.create({ type: 'note', x: 12, y: 12, w: 2, h: 2, text: '', color: '#fff' })
+    b.defaultParent = null
+    const other = b.create({ type: 'note', x: 200, y: 0, w: 2, h: 2, text: '', color: '#fff' })
+    expect(b.withDescendants([f]).sort()).toEqual([f, g, n].sort())
+    expect(b.ancestors(n).map((i) => i.id)).toEqual([g, f])
+    expect(b.get(other)!.parentId).toBeUndefined()
+  })
+
+  it('new items are sized for the zoom they are made at', async () => {
+    const { unitFor } = await import('../src/core/camera')
+    expect(unitFor(1)).toBe(1)
+    expect(unitFor(10)).toBe(1 / 8)
+    expect(unitFor(0.2)).toBe(4)
+  })
+})

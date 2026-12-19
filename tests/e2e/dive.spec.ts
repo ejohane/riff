@@ -1,0 +1,193 @@
+import { expect, test, type Page } from '@playwright/test'
+import { addItem, camera, clearBoard, drag, freshBoard, items, nextFrames } from './helpers'
+
+const start = async (page: Page) => {
+  await freshBoard(page)
+  await clearBoard(page)
+}
+const focus = (page: Page) => page.evaluate(() => (window as any).__riff.app.state.focus.peek())
+const get = async (page: Page, id: string) => (await items(page)).find((i: any) => i.id === id)
+const screenBox = (page: Page, id: string) =>
+  page.evaluate((id) => {
+    const a = (window as any).__riff.app
+    const it = a.board.get(id)
+    const p = a.camera.worldToScreen({ x: it.x, y: it.y })
+    return { x: p.x, y: p.y, w: it.w * a.camera.z, h: it.h * a.camera.z }
+  }, id)
+const settle = (page: Page) => page.waitForTimeout(600)
+const demo = async (page: Page) => {
+  await page.goto(`/?demo=dive&board=dive-${Math.random().toString(36).slice(2)}`)
+  await page.waitForSelector('body[data-ready=true]')
+  await nextFrames(page, 3)
+}
+const byText = (page: Page, text: string) =>
+  page.evaluate((t) => (window as any).__riff.app.board.all().find((i: any) => i.text === t)?.id as string, text)
+
+test.describe('diving into items', () => {
+  test('double-clicking a document glides in until it fills the screen; Escape glides back out', async ({ page }) => {
+    await start(page)
+    const doc = await addItem(page, { type: 'doc', x: 200, y: 200, w: 300, h: 200 })
+    await nextFrames(page)
+    const before = await camera(page)
+    await page.mouse.dblclick(350, 300)
+    await settle(page)
+    expect(await focus(page)).toBe(doc)
+    const vp = page.viewportSize()!
+    const b = await screenBox(page, doc)
+    expect(Math.max(b.w / vp.width, b.h / vp.height)).toBeGreaterThan(0.75)
+    await expect(page.locator('[data-testid=crumbs]')).toBeVisible()
+    // Inside, the document takes typing straight away.
+    await expect(page.locator('.riff-doc.editing')).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await settle(page)
+    expect(await focus(page)).toBeNull()
+    expect((await camera(page)).z).toBeCloseTo(before.z, 3)
+    await expect(page.locator('[data-testid=crumbs]')).toBeHidden()
+  })
+
+  test('ink drawn while inside a document belongs to it and moves with it', async ({ page }) => {
+    await start(page)
+    const doc = await addItem(page, { type: 'doc', x: 300, y: 200, w: 300, h: 200 })
+    await nextFrames(page)
+    await page.mouse.dblclick(450, 300)
+    await settle(page)
+    await page.keyboard.press('Escape') // stop typing, stay inside
+    await page.keyboard.press('d')
+    await drag(page, [{ x: 30, y: 200 }, { x: 60, y: 400 }], 8) // in the margin
+    const [ink] = (await items(page)).filter((i: any) => i.type === 'ink')
+    expect(ink.parentId).toBe(doc)
+    await page.keyboard.press('v')
+    await page.keyboard.press('Escape')
+    await settle(page)
+    // Back on the board: drag the document; the margin note comes along.
+    const b = await screenBox(page, doc)
+    await drag(page, [{ x: b.x + b.w / 2, y: b.y + b.h / 2 }, { x: b.x + b.w / 2 + 100, y: b.y + b.h / 2 + 50 }], 6)
+    const moved = await get(page, ink.id)
+    const z = (await camera(page)).z
+    expect(moved.x - ink.x).toBeCloseTo(100 / z, 0)
+    expect(moved.y - ink.y).toBeCloseTo(50 / z, 0)
+    // Deleting the document deletes its notes too; undo brings both back.
+    await page.keyboard.press('Delete')
+    expect(await items(page)).toHaveLength(0)
+    await page.keyboard.press('ControlOrMeta+z')
+    expect(await items(page)).toHaveLength(2)
+  })
+
+  test('drawing on top of an embed while inside it', async ({ page }) => {
+    await start(page)
+    const url = new URL('demo-site.html', page.url()).href
+    const e = await addItem(page, { type: 'embed', x: 200, y: 150, w: 480, h: 300, url, title: 'Site' })
+    await nextFrames(page)
+    await page.mouse.dblclick(440, 300)
+    await settle(page)
+    expect(await focus(page)).toBe(e)
+    await expect(page.locator('.riff-embed.editing iframe')).toHaveCount(1)
+    await page.keyboard.press('d')
+    await expect(page.locator('.riff-embed.editing')).toHaveCount(0)
+    await drag(page, [{ x: 500, y: 350 }, { x: 800, y: 380 }], 8)
+    const [ink] = (await items(page)).filter((i: any) => i.type === 'ink')
+    expect(ink.parentId).toBe(e)
+  })
+
+  test('things made while zoomed far in are made small, so they look normal there', async ({ page }) => {
+    await start(page)
+    const f = await addItem(page, { type: 'frame', x: 0, y: 0, w: 40, h: 25, s: 40 / 960, text: 'Tiny board', color: '#0b7cff' })
+    await nextFrames(page)
+    await page.evaluate((id) => (window as any).__riff.app.diveInto(id), f)
+    await settle(page)
+    expect((await camera(page)).z).toBeGreaterThan(20)
+    await page.keyboard.press('n')
+    await page.mouse.click(600, 400)
+    await page.keyboard.press('Escape')
+    const note = (await items(page)).find((i: any) => i.type === 'note')
+    expect(note.parentId).toBe(f)
+    expect(note.w).toBeLessThan(15)
+    const b = await screenBox(page, note.id)
+    expect(b.w).toBeGreaterThan(100)
+    expect(b.w).toBeLessThan(400)
+    // And the text inside is laid out at normal size, then scaled.
+    const fontPx = await page.locator('.riff-note-text').evaluate((el) => el.getBoundingClientRect().height)
+    expect(fontPx).toBeGreaterThan(100)
+  })
+})
+
+test.describe('semantic zoom and boards inside boards', () => {
+  test('far away, documents, embeds and boards are title cards; up close they open', async ({ page }) => {
+    await demo(page)
+    const research = await byText(page, 'Research')
+    // At the start, the Research board is small, so it is a card and its contents are hidden.
+    await expect(page.locator(`.riff-frame.card[data-id="${research}"] .riff-cardface`)).toContainText('Research')
+    const inside = await byText(page, '6 interviews done')
+    await expect(page.locator(`[data-id="${inside}"]`)).toBeHidden()
+    // Zoom out further: even the documents become cards with their titles.
+    await page.evaluate(() => (window as any).__riff.app.camera.zoomAt({ x: 640, y: 400 }, 0.2))
+    await nextFrames(page, 3)
+    await expect(page.locator('.riff-doc.card .riff-cardface').first()).toContainText('Product spec')
+    // Dive into Launch plan: Research opens up and shows what is inside it.
+    await page.evaluate(() => (window as any).__riff.app.zoomToFit())
+    await settle(page)
+    const launch = await byText(page, 'Launch plan')
+    await page.evaluate((id) => (window as any).__riff.app.diveInto(id), launch)
+    await settle(page)
+    await expect(page.locator(`.riff-frame[data-id="${research}"]`)).not.toHaveClass(/card/)
+    await expect(page.locator(`[data-id="${inside}"]`)).toBeVisible()
+  })
+
+  test('three boards deep, with a breadcrumb back to the top', async ({ page }) => {
+    await demo(page)
+    for (const name of ['Launch plan', 'Research', 'Raw data']) {
+      const id = await byText(page, name)
+      const b = await screenBox(page, id)
+      // The title bar: the rest of each board is covered with its own items.
+      await page.mouse.dblclick(b.x + b.w / 2, b.y + b.h * 0.03)
+      await settle(page)
+      expect(await focus(page)).toBe(id)
+    }
+    await expect(page.locator('[data-testid=crumbs]')).toHaveText(/Board›Launch plan›Research›Raw data/)
+    const quote = await byText(page, 'P4: "Zooming in should just open it."')
+    await expect(page.locator(`[data-id="${quote}"]`)).toBeVisible()
+    expect((await camera(page)).z).toBeGreaterThan(10)
+    await page.locator('[data-testid=crumbs] button[data-target=board]').click()
+    await settle(page)
+    expect(await focus(page)).toBeNull()
+    expect((await camera(page)).z).toBeLessThan(1.5)
+  })
+
+  test('zooming in by hand snaps into the board under the middle of the screen; zooming out leaves it', async ({ page }) => {
+    await demo(page)
+    const launch = await byText(page, 'Launch plan')
+    const b = await screenBox(page, launch)
+    await page.mouse.move(b.x + b.w / 2, b.y + b.h / 2)
+    await page.keyboard.down('Control')
+    for (let i = 0; i < 30 && (await focus(page)) !== launch; i++) {
+      const bb = await screenBox(page, launch)
+      await page.mouse.move(bb.x + bb.w / 2, bb.y + bb.h / 2)
+      await page.mouse.wheel(0, -15)
+      await page.waitForTimeout(60)
+      if (bb.w > 900) await page.waitForTimeout(400)
+    }
+    await page.keyboard.up('Control')
+    await settle(page)
+    expect(await focus(page)).toBe(launch)
+    await page.keyboard.down('Control')
+    for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 30)
+    await page.keyboard.up('Control')
+    await nextFrames(page, 2)
+    expect(await focus(page)).toBeNull()
+  })
+
+  test('duplicating a board copies everything inside it', async ({ page }) => {
+    await demo(page)
+    const launch = await byText(page, 'Launch plan')
+    const before = (await items(page)).length
+    await page.evaluate((id) => (window as any).__riff.app.state.select([id]), launch)
+    await page.keyboard.press('ControlOrMeta+d')
+    const all = await items(page)
+    const inside = all.filter((i: any) => i.parentId && !all.find((p: any) => p.id === i.parentId))
+    expect(inside).toHaveLength(0)
+    const copies = all.length - before
+    const original = await page.evaluate((id) => (window as any).__riff.app.board.withDescendants([id]).length, launch)
+    expect(copies).toBe(original)
+  })
+})

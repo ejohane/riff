@@ -65,6 +65,7 @@ export class Overlay {
       void state.hover.value
       void state.guides.value
       void state.editing.value
+      void state.focus.value
       void camera.state.value
       this.invalidate()
     })
@@ -114,6 +115,9 @@ export class Overlay {
     const items = [...state.selection.peek()].map((id) => board.get(id)).filter((i): i is Item => !!i)
     let html = ''
 
+    const focus = state.focus.peek()
+    const fo = focus ? board.get(focus) : undefined
+    if (fo) html += this.outline(fo, 'focus')
     const hover = state.hover.peek()
     const hv = hover && !state.selection.peek().has(hover) ? board.get(hover) : undefined
     if (hv) html += this.outline(hv, 'hover')

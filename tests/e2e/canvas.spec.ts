@@ -203,7 +203,8 @@ test.describe('embeds', () => {
     await page.evaluate(() => (window as any).__riff.app.camera.zoomAt({ x: 400, y: 300 }, 0.2))
     await nextFrames(page, 3)
     await expect(page.locator('.riff-embed iframe')).toHaveCount(0)
-    await expect(page.locator('.riff-embed-placeholder')).toBeVisible()
+    // That far out it is a title card.
+    await expect(page.locator('.riff-embed.card .riff-cardface')).toContainText('Live')
     await page.evaluate(() => (window as any).__riff.app.camera.zoomAt({ x: 400, y: 300 }, 1))
     await nextFrames(page, 3)
     await expect(page.locator('.riff-embed iframe')).toHaveCount(1)
