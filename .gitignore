@@ -5,3 +5,4 @@ bench-results/*.png
 test-report
 test-results
 bench-results
+dist-server
