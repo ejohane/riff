@@ -7,6 +7,7 @@ import { shapePath } from '../core/shapes'
 import { frameCenter } from '../core/rotation'
 import { inkPath } from '../render/ink'
 import { arrowSvg } from '../render/items/arrow'
+import { docPlainText } from '../agent/docRead'
 
 const FONT = `ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`
 const BG = '#f7f7f5'
@@ -77,19 +78,7 @@ const rotateAttr = (it: Item) => {
   return ` transform="rotate(${(it.rot * 180) / Math.PI} ${c.x} ${c.y})"`
 }
 
-const docText = (board: Board, id: string) => {
-  const f = board.docContent(id)
-  if (!f) return ''
-  // Block elements become lines; inline markup is dropped.
-  return f
-    .toString()
-    .replace(/<\/(paragraph|heading|listItem|blockquote|codeBlock)>/g, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
-    .trim()
-}
+const docText = (board: Board, id: string) => docPlainText(board.docContent(id))
 
 /** One item as SVG markup in world coordinates. */
 export const itemSvg = (board: Board, it: Item): string => {

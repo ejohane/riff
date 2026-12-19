@@ -21,6 +21,9 @@ import type { ShapeKind } from './core/arrows'
 import type { Tool } from './tools/types'
 import { Toolbar } from './ui/toolbar'
 import { ExpandButton, ICON_EXIT_FULLSCREEN, ICON_FULLSCREEN } from './ui/expand'
+import { DocBar } from './ui/docBar'
+import { docMarkdown } from './agent/docRead'
+import { docKeysUsed, loadDocEditor } from './doc/shared'
 import { LiveSync } from './sync/live'
 import { Ingest } from './ingest/ingest'
 import { Navigator } from './nav/navigator'
@@ -59,6 +62,8 @@ export class App {
   ) {}
 
   async start() {
+    // The document editor is its own chunk: fetch it alongside the board.
+    const docEditor = loadDocEditor()
     // The browser always keeps its own copy: it opens at once, and work done
     // while the server is away isn't lost.
     this.persistence = new IndexeddbPersistence(`riff:${this.opts.boardName}`, this.board.doc)
@@ -78,6 +83,8 @@ export class App {
       this.board.undo.clear()
     }
 
+    // Documents show their text from the first frame.
+    if (this.board.all().some((i) => i.type === 'doc')) await docEditor
     this.renderer = new Renderer(this.container, this.board, this.camera, this.state)
     const ctx: ToolContext = {
       board: this.board,
@@ -149,6 +156,7 @@ export class App {
     this.watchFullscreen()
     this.buildBreadcrumb()
     new ExpandButton(this.container, this)
+    new DocBar(this.container, this)
     effect(() => {
       // Whatever you make while dived into something belongs to it.
       this.board.defaultParent = this.state.focus.value
@@ -214,6 +222,17 @@ export class App {
     this.state.tool.value = 'select'
     this.state.select([id])
     return id
+  }
+
+  /** A document's text as markdown, the same text an agent reads. */
+  readDocMarkdown(id: string) {
+    return docMarkdown(this.board.docContent(id))
+  }
+
+  /** Replace a document's text with markdown (one undo step). */
+  async setDocMarkdown(id: string, md: string) {
+    const f = this.board.docContent(id)
+    if (f) (await import('./agent/docText')).setDocMarkdown(f, md)
   }
 
   addDoc() {
@@ -768,6 +787,8 @@ export class App {
     const toolKeys: Record<string, ToolId> = { v: 'select', d: 'draw', p: 'draw', e: 'eraser', h: 'hand', a: 'arrow', l: 'line', t: 'text', n: 'note' }
     const shapeKeys: Record<string, ShapeKind> = { r: 'rect', o: 'ellipse', g: 'diamond' }
     window.addEventListener('keydown', (e) => {
+      // A document's own menu (the / menu) used this key.
+      if (docKeysUsed.has(e)) return
       if (e.key === 'Escape') {
         if (this.menu.isOpen || this.sheet.isOpen) {
           this.menu.close()

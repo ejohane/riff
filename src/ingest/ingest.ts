@@ -4,7 +4,6 @@ import { unitFor } from '../core/camera'
 import { linkKind, onlyUrls, resolveEmbed } from '../core/embeds'
 import { assetData, assetsOf, assetInfo, fromBase64, putAsset, toBase64, MAX_ASSET_BYTES, formatBytes } from '../core/assets'
 import { bareUnfurl, type Unfurl } from '../core/unfurl'
-import { setDocMarkdown } from '../agent/docText'
 import { NOTE_COLORS } from '../tools/tools'
 import { isHosted } from '../sync/hosted'
 import { openPdf, pdfLayout, pdfPageSizes } from '../render/pdf'
@@ -277,7 +276,8 @@ export class Ingest {
     const h = Math.min(900, Math.max(220, 48 + lines * 26))
     return {
       item: { type: 'doc', w: 560 * u, h: h * u, s: u },
-      after: (id) => setDocMarkdown(this.app.board.docContent(id)!, md),
+      // The markdown parser is its own chunk, loaded on first use.
+      after: (id) => void import('../agent/docText').then(({ setDocMarkdown }) => setDocMarkdown(this.app.board.docContent(id)!, md)),
     }
   }
 

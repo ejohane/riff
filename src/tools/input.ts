@@ -117,8 +117,14 @@ export class InputManager {
     return !!el && el.contains(e.target as Node)
   }
 
+  /** A document's checkbox: ticking it is the click's whole job, no selecting or dragging. */
+  private onDocCheckbox(e: Event) {
+    const t = e.target as HTMLElement | null
+    return !!t?.closest?.('.riff-doc ul[data-type="taskList"] > li > label')
+  }
+
   private down(e: PointerEvent) {
-    if (this.insideEditing(e)) return
+    if (this.insideEditing(e) || this.onDocCheckbox(e)) return
     if (this.state.editing.peek()) this.state.editing.value = null
     this.renderer.root.focus({ preventScroll: true })
     this.measure()

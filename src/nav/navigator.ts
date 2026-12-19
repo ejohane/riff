@@ -343,7 +343,10 @@ export class Navigator {
           e.preventDefault()
           e.stopImmediatePropagation()
         }
-        if (mod && !e.altKey && !e.shiftKey && (e.code === 'KeyK' || e.code === 'KeyF')) {
+        // While writing in a document, Cmd+K links the word (as in every
+        // editor); Cmd+F still searches.
+        const inDoc = e.code === 'KeyK' && !!(document.activeElement as HTMLElement | null)?.closest?.('.riff-doc')
+        if (mod && !e.altKey && !e.shiftKey && (e.code === 'KeyK' || e.code === 'KeyF') && !inDoc) {
           if (this.finder.isOpen && this.finder.mode !== 'link') this.finder.close()
           else this.finder.open('go')
           return handled()
