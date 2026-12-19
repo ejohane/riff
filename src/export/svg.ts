@@ -158,10 +158,10 @@ export const itemSvg = (board: Board, it: Item): string => {
 }
 
 /** The given items (or the whole board) as a standalone SVG document. */
-export const exportSvg = (board: Board, items?: Item[], opts: { padding?: number; background?: boolean } = {}) => {
+export const exportSvg = (board: Board, items?: Item[], opts: { padding?: number; background?: boolean; box?: { x: number; y: number; w: number; h: number } } = {}) => {
   const list = (items ?? board.all()).slice().sort((a, b) => a.z - b.z)
-  const pad = opts.padding ?? 32
-  const b = boxUnion(list.map(itemBox)) ?? { x: 0, y: 0, w: 1, h: 1 }
+  const pad = opts.box ? 0 : (opts.padding ?? 32)
+  const b = opts.box ?? boxUnion(list.map(itemBox)) ?? { x: 0, y: 0, w: 1, h: 1 }
   const x = Math.floor(b.x - pad)
   const y = Math.floor(b.y - pad)
   const w = Math.ceil(b.w + pad * 2)
