@@ -54,3 +54,17 @@ test('a file that is not a board is never overwritten', () => {
   expect(log.mock.calls[0][0]).toContain('could not save')
   expect(() => new BoardFile(p)).toThrow()
 })
+
+test('bookmarks and links are saved in the board file', async () => {
+  const { Bookmarks } = await import('../src/nav/bookmarks')
+  const p = path()
+  const a = boardFile(p)
+  const r = note(a, 'linked')
+  const id = Object.values(r.created)[0] as string
+  a.board.update(id, { link: 'bookmark:x' })
+  new Bookmarks(a.board.doc).add({ id: 'x', name: 'Pricing corner', focus: null, view: { x: 0, y: 0, w: 800, h: 500 } })
+  a.flush()
+  const b = boardFile(p)
+  expect(new Bookmarks(b.board.doc).list().map((m) => m.name)).toEqual(['Pricing corner'])
+  expect(b.board.get(id)?.link).toBe('bookmark:x')
+})
