@@ -16,7 +16,7 @@ import type { AppItem, Board, Item } from '../../core/board'
 import { defineItemView } from '../itemViews'
 import { applyFrame, baseEl, type ItemView } from './types'
 
-const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:"
+const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'"
 
 /** The page the frame loads: the policy, the bridge, then the app's own HTML. */
 export const appDocument = (html: string, state: Record<string, unknown>) => {
@@ -40,14 +40,16 @@ export const appDocument = (html: string, state: Record<string, unknown>) => {
     state = e.data.state
     for (const fn of subs) try { fn(state) } catch (err) { console.error(err) }
   })
+  // Peer-to-peer connections aren't covered by the policy: take them away.
+  for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel']) try { delete window[k]; Object.defineProperty(window, k, { value: undefined }) } catch {}
   // Esc leaves the app, as it leaves a document.
   addEventListener('keydown', (e) => { if (e.key === 'Escape') send({ escape: 1 }) })
   addEventListener('error', (e) => send({ error: String(e.message || e) }))
 })()</script>`
-  // Keep the app's own <!doctype>/<html> working: the bridge goes first in the head.
-  const m = /<head[^>]*>/i.exec(html)
-  if (m) return html.slice(0, m.index + m[0].length) + bridge + html.slice(m.index + m[0].length)
-  return `<!doctype html><html><head><meta charset="utf-8">${bridge}<style>html,body{margin:0;font:14px system-ui,sans-serif}</style></head><body>${html}</body></html>`
+  // Riff's own head comes first, always, so the policy is in the real <head>
+  // before any of the app's markup. The app's own <!doctype>, <html> and <head>
+  // after it still work: the parser folds them into this document.
+  return `<!doctype html><html><head><meta charset="utf-8">${bridge}<style>html,body{margin:0;font:14px system-ui,sans-serif}</style></head>${html}`
 }
 
 const views = new Map<Window, AppView>()
@@ -100,9 +102,10 @@ export class AppView implements ItemView {
       this.card.textContent = a.title || 'Untitled app'
     }
     this.prev = a
+    // New HTML gets a fresh start, even after the old page was stopped.
+    if (p && p.html !== a.html && this.live) return this.load()
     if (!this.frame) return
-    if (p && p.html !== a.html) this.load()
-    else if (!p || p.state !== a.state) {
+    if (!p || p.state !== a.state) {
       const json = JSON.stringify(a.state ?? {})
       if (json !== this.frameState) {
         this.frameState = json
@@ -112,9 +115,12 @@ export class AppView implements ItemView {
   }
 
   private load() {
-    if (!this.frame || !this.prev) return
-    if (this.frame.contentWindow) views.delete(this.frame.contentWindow)
-    this.frame.remove()
+    if (!this.prev) return
+    if (this.frame?.contentWindow) views.delete(this.frame.contentWindow)
+    this.frame?.remove()
+    this.el.classList.add('live')
+    this.card.textContent = this.prev.title || 'Untitled app'
+    delete this.bar.dataset.error
     this.makeFrame()
   }
 
@@ -122,6 +128,14 @@ export class AppView implements ItemView {
     const a = this.prev!
     const f = document.createElement('iframe')
     f.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals')
+    // Where supported (Chromium), the frame may only ever hold a page that accepts this policy:
+    // the app can't navigate itself to another site.
+    f.setAttribute('csp', POLICY)
+    let loads = 0
+    f.addEventListener('load', () => {
+      // The app's own page loads once. A second load means it navigated away: stop it.
+      if (++loads > 1 && this.frame === f) this.leftPage()
+    })
     f.referrerPolicy = 'no-referrer'
     f.title = a.title || 'App'
     this.frameState = JSON.stringify(a.state ?? {})
@@ -129,6 +143,16 @@ export class AppView implements ItemView {
     this.frame = f
     this.body.append(f)
     if (f.contentWindow) views.set(f.contentWindow, this)
+  }
+
+  /** The app tried to leave its page: take the frame down and say so. */
+  private leftPage() {
+    if (this.frame?.contentWindow) views.delete(this.frame.contentWindow)
+    this.frame?.remove()
+    this.frame = null
+    this.el.classList.remove('live')
+    this.onMessage({ error: 'it tried to open another page, so it was stopped' })
+    this.card.textContent = `${this.prev?.title || 'Untitled app'} was stopped: it tried to open another page.`
   }
 
   onMessage(m: { setState?: Record<string, unknown>; escape?: number; error?: string }) {

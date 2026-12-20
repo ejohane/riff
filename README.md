@@ -145,7 +145,7 @@ When something breaks:
 
 An app is a small web page saved inside one board: a kanban, a poll, a timeline. Ask your agent for one (in a comment, or from any harness with `apply_ops`: `{ op: "create", type: "app", title, html, state }`). It changes that board only, travels with the `.riff` file, and needs nothing in `~/.riff`.
 
-- The app runs in a sandboxed frame: scripts only, no network, no cookies or storage, no access to Riff or your other boards.
+- The app runs in a sandboxed frame: scripts only, no fetch, loading, form posts or peer connections, no cookies or storage, no access to Riff or your other boards. One limit browsers leave open: a frame can navigate itself to another site, sending that one request; Riff notices, stops the app and says so.
 - It talks to Riff through `riff.state`, `riff.setState(patch)` and `riff.onState(fn)`. Every `setState` is one undo step, syncs to other tabs, and is what agents read and change (`update` with `state` merges fields; with `html` replaces the page and keeps the state).
 - Search finds an app by the words in its state. Zoomed out, or past the limit of live frames, it shows as a card with its title. Double-click to use it; Esc leaves.
 
