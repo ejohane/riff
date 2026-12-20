@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
-import { Board, DIVEABLE } from '../src/core/board'
+import { Board } from '../src/core/board'
+import { canDive } from '../src/core/itemTypes'
 import { applyOps, findItems, readBoard } from '../src/agent/boardTools'
 
 // A nested board's item type was 'frame' until "board" became the only noun.
@@ -17,7 +18,7 @@ describe('nested boards are type "board", and the old "frame" still works', () =
     const b = new Board()
     b.load(file)
     expect(b.get('f1')?.type).toBe('board')
-    expect(DIVEABLE.has(b.get('f1')!.type)).toBe(true)
+    expect(canDive(b.get('f1'))).toBe(true)
     const r = readBoard(b, {})
     expect(r.items.find((i) => i.id === 'f1')).toMatchObject({ type: 'board', title: 'Old plan' })
   })

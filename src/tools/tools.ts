@@ -1,5 +1,6 @@
 import type { ArrowItem, Board, Item } from '../core/board'
-import { DIVEABLE, itemBox } from '../core/board'
+import { itemBox } from '../core/board'
+import { canDive, canEdit } from '../core/itemTypes'
 import { boxUnion } from '../core/geom'
 import { frameCenter, snapRotation, type Frame } from '../core/rotation'
 import { snapBox, snapPoint } from '../core/snap'
@@ -29,7 +30,6 @@ const unit = (c: ToolContext) => unitFor(c.camera.z)
 
 const DRAG_THRESHOLD_PX = 3
 const DOUBLE_CLICK_MS = 350
-const EDITABLE = new Set(['note', 'doc', 'embed', 'shape', 'arrow', 'text', 'board', 'media'])
 
 type SelectState =
   | 'idle'
@@ -132,7 +132,7 @@ export class SelectTool implements Tool {
     if (hit) {
       const now = performance.now()
       // A second press on the same item: if it is released without moving, it's a double-click.
-      this.pendingEdit = this.lastClick.id === hit.id && now - this.lastClick.t < DOUBLE_CLICK_MS && EDITABLE.has(hit.type)
+      this.pendingEdit = this.lastClick.id === hit.id && now - this.lastClick.t < DOUBLE_CLICK_MS && canEdit(hit)
       this.lastClick = this.pendingEdit ? { id: '', t: 0 } : { id: hit.id, t: now }
       const sel = state.selection.peek()
       const ids = this.withGroup(hit)
@@ -280,7 +280,7 @@ export class SelectTool implements Tool {
         this.c.state.select([this.pressed.id])
         // Double-clicking a document, embed or board dives into it; once
         // inside, a double-click edits it.
-        if (DIVEABLE.has(this.pressed.type) && this.c.dive && this.c.state.focus.peek() !== this.pressed.id) this.c.dive(this.pressed.id)
+        if (canDive(this.pressed) && this.c.dive && this.c.state.focus.peek() !== this.pressed.id) this.c.dive(this.pressed.id)
         else this.c.state.editing.value = this.pressed.id
       } else if (this.pressed.groupId === undefined || this.pressed.groupId === null) {
         // Clicking one item of a multi-selection without dragging selects just it.
