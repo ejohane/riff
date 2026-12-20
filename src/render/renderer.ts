@@ -14,6 +14,7 @@ import { DocView } from './items/doc'
 import { EmbedView } from './items/embed'
 import { InkView } from './items/ink'
 import './items/note'
+import './items/app'
 import { PlaceholderView } from './items/custom'
 import { onItemViewsChange, viewFactory } from './itemViews'
 import { itemTypeOf, typeKey } from '../core/itemTypes'
@@ -251,6 +252,7 @@ export class Renderer {
         return new TextView(item, this.board)
       case 'custom':
       case 'note':
+      case 'app':
         // Its type isn't here (an extension that isn't loaded): keep it, say what it needs.
         return new PlaceholderView(item)
       case 'embed':
@@ -510,7 +512,7 @@ export class Renderer {
     const candidates: { id: string; area: number }[] = []
     for (const id of this.mounted) {
       const item = this.board.get(id)
-      if (!item || item.type !== 'embed') continue
+      if (!item || (item.type !== 'embed' && !itemTypeOf(item)?.live)) continue
       const onScreen = boxIntersects(itemBox(item), vp)
       const bigEnough = item.w * z >= LIVE_MIN_SCREEN_WIDTH && !this.cards.has(id)
       if (id === editing) candidates.push({ id, area: Infinity })
@@ -518,8 +520,8 @@ export class Renderer {
     }
     candidates.sort((a, b) => b.area - a.area)
     const next = new Set(candidates.slice(0, MAX_LIVE_EMBEDS).map((c) => c.id))
-    for (const id of this.liveEmbeds) if (!next.has(id)) (this.views.get(id) as EmbedView)?.setLive(false)
-    for (const id of next) (this.views.get(id) as EmbedView)?.setLive(true)
+    for (const id of this.liveEmbeds) if (!next.has(id)) this.views.get(id)?.setLive?.(false)
+    for (const id of next) this.views.get(id)?.setLive?.(true)
     this.liveEmbeds = next
   }
 

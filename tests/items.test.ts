@@ -51,3 +51,21 @@ describe('item types', () => {
     removeItemType('counter')
   })
 })
+
+describe('apps on the board', () => {
+  it('agents create, update and read an app; its state is searchable; bad input is refused', () => {
+    const b = new Board()
+    const r = applyOps(b, [{ op: 'create', ref: 'a', type: 'app', title: 'Poll', x: 0, y: 0, html: '<p>poll</p>', state: { options: ['Tacos', 'Pizza'] } } as any])
+    const a = b.get(r.created.a)!
+    expect(a).toMatchObject({ type: 'app', title: 'Poll', w: 560, h: 420, state: { options: ['Tacos', 'Pizza'] } })
+    expect(itemTypeOf(a)?.label).toBe('App')
+    expect(canDive(a) && canEdit(a)).toBe(true)
+    expect(itemTitle(b, a)).toBe('Poll')
+    expect(itemText(b, a)).toContain('Pizza')
+    applyOps(b, [{ op: 'update', id: a.id, state: { votes: { Tacos: 2 } } } as any])
+    expect(b.get(a.id)).toMatchObject({ state: { options: ['Tacos', 'Pizza'], votes: { Tacos: 2 } } })
+    expect(readBoard(b, {}).items[0]).toMatchObject({ type: 'app', html: '<p>poll</p>', state: { votes: { Tacos: 2 } } })
+    expect(() => applyOps(b, [{ op: 'create', type: 'app', x: 0, y: 0 } as any])).toThrow(/html/)
+    expect(() => applyOps(b, [{ op: 'create', type: 'app', x: 0, y: 0, html: 'x'.repeat(500_001) } as any])).toThrow(/html/)
+  })
+})
