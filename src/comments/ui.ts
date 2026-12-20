@@ -321,7 +321,8 @@ export class CommentLayer {
       // A part the agent just hid (or that moved off screen): the thread stays where it was, so the answer can be read.
       const now = this.uiRect(ui)
       if (now) this.lastUiRect.set(ui.selector, now)
-      const r = now ?? this.lastUiRect.get(ui.selector) ?? null
+      // Never seen in this tab (hidden before it opened): sit in the middle, so it can still be read, answered or resolved.
+      const r = now ?? this.lastUiRect.get(ui.selector) ?? { x: w / 2 - 170, y: h / 3, w: 0, h: 0 }
       this.areaEl.hidden = true
       this.uiArea.hidden = !now
       this.panel.style.visibility = r ? '' : 'hidden'

@@ -61,6 +61,17 @@ test.describe('the ~/.riff tools', () => {
     r = await dev.tool('write_riff_file', { path: 'style.css', text: '[data-testid="tool-highlight"] { display: none }', note: 'hide the highlighter' })
     await expect(page.getByTestId('tool-highlight')).toBeHidden()
 
+    // style.css has the last word over an extension's addStyle, also after the extension reloads.
+    const color = () => page.getByTestId('tool-draw').evaluate((e) => getComputedStyle(e).getPropertyValue('--probe').trim())
+    await dev.tool('write_riff_file', { path: 'style.css', text: '[data-testid="tool-highlight"] { display: none }\n[data-testid="tool-draw"] { --probe: user }' })
+    await dev.tool('write_riff_file', { path: 'extensions/red.js', text: "export default function (riff) { riff.addStyle('[data-testid=\"tool-draw\"] { --probe: ext1 }') }" })
+    await expect.poll(color).toBe('user')
+    await dev.tool('write_riff_file', { path: 'extensions/red.js', text: "export default function (riff) { riff.addStyle('[data-testid=\"tool-draw\"] { --probe: ext2 }') }" })
+    await expect.poll(() => status(page)).toEqual({ 'hello.js': 'on', 'red.js': 'on' })
+    expect(await color()).toBe('user')
+    await dev.tool('write_riff_file', { path: 'extensions/red.js', remove: true })
+    await dev.tool('write_riff_file', { path: 'style.css', text: '[data-testid="tool-highlight"] { display: none }', note: 'hide the highlighter' })
+
     // Recorded with the agent's notes; going back undoes it.
     await expect.poll(async () => (await dev.tool('riff_folder_history')).history.map((h: any) => h.message).join('\n')).toContain('Agent added style.css: hide the highlighter')
     const h = (await dev.tool('riff_folder_history')).history
@@ -170,6 +181,15 @@ test('comment on Riff itself: the agent changes ~/.riff and Riff changes in plac
       'Agent added style.css: hide [data-testid="tool-highlight"]',
     ])
     expect(await page.evaluate(() => (window as any).__noReload)).toBe(true)
+
+    // After a reload the hidden button's thread can still be opened and read.
+    await page.reload()
+    await page.waitForSelector('body[data-ready=true]')
+    await page.getByTestId('comments-list').click()
+    await page.getByTestId('comment-row').filter({ hasText: 'Highlighter' }).click()
+    await expect(page.getByTestId('comment-panel')).toBeVisible()
+    await expect(page.getByTestId('comment-panel')).toContainText('Hid it')
+    await page.getByTestId('comment-close').click()
 
     // The comments are listed under Riff's own parts.
     await page.getByTestId('comments-list').click()

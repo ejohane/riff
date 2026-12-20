@@ -220,6 +220,8 @@ export class Mold {
         if (!first) this.toast(was === 'on' ? `Reloaded ${f.name}` : `Loaded ${f.name}`)
       }
     }
+    // style.css stays last, whatever the extensions added.
+    if (this.cssEl?.isConnected) document.head.append(this.cssEl)
     this.refreshShortcutSheet()
     this.refreshButtons()
     // Riff's own parts may have moved: comments pinned on them follow.
@@ -416,7 +418,8 @@ export class Mold {
         const st = document.createElement('style')
         st.dataset.riffExtension = l.name
         st.textContent = String(css)
-        document.head.append(st)
+        // Before ~/.riff/style.css, which always has the last word.
+        document.head.insertBefore(st, this.cssEl?.isConnected ? this.cssEl : null)
         l.styles.push(st)
       },
     })
