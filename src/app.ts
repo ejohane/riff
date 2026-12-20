@@ -13,6 +13,7 @@ import { movePatches } from './core/transform'
 import { DIVEABLE, itemBox, type Align, type ArrowHead, type ArrowRoute, type Dash } from './core/board'
 import { exportSvg, svgToPng } from './export/svg'
 import { ContextMenu, ShortcutSheet } from './ui/menu'
+import { Mold } from './mold/mold'
 import { perf } from './perf/monitor'
 import { PerfOverlay } from './perf/overlay'
 import { Renderer } from './render/renderer'
@@ -72,6 +73,8 @@ export class App {
   buddy?: Buddy
   /** Everything the person can do, by name, for the companion's agent. */
   commands?: Commands
+  /** Your settings and extensions, from ~/.riff. */
+  mold!: Mold
   /** ms from navigation start until the board was on screen and taking input. */
   openMs = 0
   library?: LibraryScreen
@@ -191,6 +194,7 @@ export class App {
     })
     this.menu = new ContextMenu(this.container, this)
     this.sheet = new ShortcutSheet(this.container)
+    this.mold = new Mold(this, this.container)
     this.nav = new Navigator(this, this.container)
     this.comments = new CommentLayer(this, this.container)
     if (!this.opts.bench || new URLSearchParams(location.search).has('buddy')) {
@@ -209,6 +213,9 @@ export class App {
     this.input.onLongPress = (x, y) => this.openContextMenu(x, y)
     this.bindKeys()
     this.ingest = new Ingest(this)
+
+    // Your settings and extensions, before the board shows (but never held up for long).
+    await Promise.race([this.mold.start(), new Promise((r) => setTimeout(r, 1500))])
 
     // Fit the board on first open.
     await new Promise((r) => requestAnimationFrame(r))
@@ -1025,6 +1032,8 @@ export class App {
         return
       }
       if (isTyping()) return
+      // Your own keys (~/.riff) come before Riff's.
+      if (this.mold?.handleKey(e)) return
       const mod = e.metaKey || e.ctrlKey
       const k = e.key.toLowerCase()
       const code = e.code

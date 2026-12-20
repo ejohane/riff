@@ -9,6 +9,7 @@
  * - /riff/library          lists, creates, renames and deletes boards (for Riff's own pages)
  * - /riff/unfurl?url=      a link card's title, summary and picture, for the page
  * - /riff/agents           which agent answers comments (for Riff's own pages)
+ * - /riff/home             your ~/.riff settings and extensions, live, and their history
  *
  * Boards are files in one folder (~/boards unless RIFF_BOARDS says otherwise).
  * A small note in ~/.riff/hosts tells agents where each running Riff is.
@@ -29,6 +30,7 @@ import { CommentRunner } from './comments'
 import { agentList, chooseAgent } from './agents'
 import { commentContext } from '../src/comments/prompt'
 import { BuddyRunner } from './buddy'
+import { RiffHome } from './riffHome'
 
 export const boardsDir = () => resolve(process.env.RIFF_BOARDS ?? join(homedir(), 'boards'))
 export const hostsDir = () => join(process.env.RIFF_HOME ?? join(homedir(), '.riff'), 'hosts')
@@ -184,6 +186,8 @@ export class RiffHost {
   private onExit = () => this.close()
   /** Your companion's conversation: one for this Riff, whichever board you are on. */
   readonly buddy: BuddyRunner
+  /** ~/.riff: settings and extensions, watched, with a history. */
+  readonly home: RiffHome
 
   constructor(
     readonly kind: HostKind,
@@ -198,6 +202,8 @@ export class RiffHost {
         for (const r of this.rooms.values()) for (const ws of r.views.keys()) if (ws.readyState === ws.OPEN) ws.send(msg)
       },
     })
+    this.home = new RiffHome(log)
+    void this.home.start().catch((e) => log(`can't use ${this.home.dir}: ${(e as Error).message}`))
   }
 
   /** Start answering on an HTTP server. Requests that aren't ours are left for others. */
@@ -235,6 +241,7 @@ export class RiffHost {
     process.off('exit', this.onExit)
     if (this.note) rmSync(this.note, { force: true })
     this.buddy.stop()
+    this.home.close()
     for (const r of this.rooms.values()) {
       r.comments?.close()
       r.file.close()
@@ -247,6 +254,7 @@ export class RiffHost {
     const path = (req.url ?? '').split('?')[0]
     if (path === '/riff/library' || path === '/riff/library/board') return this.library(req, res, path), true
     if (path === '/riff/agents') return this.agents(req, res), true
+    if (path === '/riff/home' || path.startsWith('/riff/home/')) return this.home.handle(req, res, path, isSafeName, hostname), true
     if (path === '/riff/unfurl') {
       this.unfurlRequest(req, res)
       return true

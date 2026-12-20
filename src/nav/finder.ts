@@ -1,3 +1,4 @@
+import { showKeys } from '../mold/settings'
 import { BOOKMARK_LINK, type Bookmark } from './bookmarks'
 import type { Navigator } from './navigator'
 import { NAV_ICONS } from './navigator'
@@ -380,7 +381,29 @@ export class Finder {
       for (const b of bms) this.bookmarkRow(b, q)
       if (hits.length) this.section(hits.length === 50 ? 'Top 50 matches' : `${hits.length} match${hits.length === 1 ? '' : 'es'}`)
       for (const h of hits) this.itemRow(h)
-      if (!hits.length && !bms.length) {
+      // Commands, yours from ~/.riff included: run them from here too.
+      const cmds = this.mode === 'go' ? (app.mold?.findCommands(q) ?? []) : []
+      if (cmds.length) this.section('Commands')
+      for (const c of cmds)
+        this.addRow(
+          'action',
+          `cmd:${c.id}`,
+          (el) => {
+            el.dataset.testid = 'finder-command'
+            const g = Object.assign(document.createElement('i'), { className: 'riff-finder-glyph', textContent: '›' })
+            g.dataset.type = 'command'
+            const body = document.createElement('div')
+            body.className = 'riff-finder-body'
+            body.append(Object.assign(document.createElement('span'), { className: 'riff-finder-title', textContent: c.label }))
+            el.append(g, body)
+            if (c.keys) el.append(Object.assign(document.createElement('kbd'), { textContent: showKeys(c.keys) }))
+          },
+          () => {
+            this.close()
+            c.run()
+          },
+        )
+      if (!hits.length && !bms.length && !cmds.length) {
         const none = document.createElement('div')
         none.className = 'riff-finder-empty'
         none.dataset.testid = 'finder-empty'
