@@ -377,3 +377,19 @@ test('renaming the open board, and deleting another, answer and keep Undo', asyn
   await expect(page.locator('.riff-lib-toast')).toContainText('Deleted “Spare”')
   await expect(page.locator('.riff-lib-toast button', { hasText: 'Undo' })).toBeVisible()
 })
+
+test('a board that could not be deleted is reported as a failure', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => fetch('/riff/library', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'create', name: 'Stuck' }) }))
+  // Riff's server refuses the delete.
+  await page.route('**/riff/library', (route) =>
+    route.request().method() === 'POST' ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'The disk said no.' }) }) : route.continue(),
+  )
+  const r = await page.evaluate(() =>
+    (window as any).__riff.app.commands.run('delete_board', { name: 'Stuck' }).then(
+      () => 'ok',
+      (e: Error) => e.message,
+    ),
+  )
+  expect(r).toContain("Couldn't delete")
+})

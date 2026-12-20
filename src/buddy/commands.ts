@@ -298,7 +298,7 @@ export class Commands {
         // Through the library screen, so the person sees it go and gets its Undo.
         const remove = async () => {
           if (!app.library!.isOpen) await app.library!.open()
-          await app.library!.remove(name)
+          if (!(await app.library!.remove(name))) throw new CommandError(`Couldn't delete "${name}" (the library says why).`)
         }
         if (name === this.current()) {
           // Deleting the open board disconnects this tab: answer first.
