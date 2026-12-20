@@ -1,0 +1,91 @@
+{
+  "agent": "Claude Code",
+  "started": "2026-12-20T12:42:12.419Z",
+  "steps": [
+    {
+      "at": "0.2 s",
+      "caption": "This is your companion: the glowing cursor"
+    },
+    {
+      "at": "3.9 s",
+      "caption": "It follows you wherever you go"
+    },
+    {
+      "at": "6.3 s",
+      "caption": "Into the library too"
+    },
+    {
+      "at": "8.8 s",
+      "caption": "Point at something, walk up to it and click it"
+    },
+    {
+      "at": "11.6 s",
+      "caption": "\"What is this?\": it sees what you point at"
+    },
+    {
+      "at": "15.8 s",
+      "said": "what is this?",
+      "answered": "That's a sticky note asking **\"Ship the beta before the holidays?\"** It reads like an open question for your launch plan. Nothing is connected to it, but it sits just right of the **Beta invite → Onboarding call** flow and above your **Research** board.",
+      "seconds": "3.2"
+    },
+    {
+      "at": "16.1 s",
+      "caption": "It can use the whole app like you: pen, colour, pointer"
+    },
+    {
+      "at": "27.4 s",
+      "said": "circle this",
+      "answered": "Done, I drew a red circle around the **\"Ship the beta before the holidays?\"** note. `Cmd+Z` takes it off if you don't want it.",
+      "seconds": "8.9"
+    },
+    {
+      "at": "27.8 s",
+      "caption": "Building things on the board"
+    },
+    {
+      "at": "46.0 s",
+      "said": "make a flowchart of the steps",
+      "answered": "I made the flowchart below your **Research** board and moved your view to it:\n\n- **Beta invite → Onboarding call → Collect feedback → Add templates, fix share button → Ready before the holidays?**\n- **Yes** goes to **Ship the beta**, **No** goes to **Ship after the holidays**\n\nThe first two steps are yours. I filled in the rest from your notes, so change anything that's off. I left your original two boxes where they were.",
+      "seconds": "15.2"
+    },
+    {
+      "at": "46.0 s",
+      "caption": "Going places: the library, nested boards"
+    },
+    {
+      "at": "53.0 s",
+      "said": "show me my boards in the library",
+      "answered": "The library's open now, with all your boards in it. Click one to open it, or tell me which and I'll take you there. `Cmd+O` gets you here anytime.",
+      "seconds": "5.3"
+    },
+    {
+      "at": "61.3 s",
+      "said": "take me into Research",
+      "answered": "You're inside **Research** now. There are two notes in here:\n\n- \"5 of 8 testers asked for templates\"\n- \"Nobody found the share button\"\n\nPress `Esc` to go back out to **Launch plan**.",
+      "seconds": "7.3"
+    },
+    {
+      "at": "61.6 s",
+      "caption": "Inside the nested board, it is still with you"
+    },
+    {
+      "at": "63.6 s",
+      "caption": "Cmd+Z takes back anything it did"
+    }
+  ],
+  "serverLog": [
+    "buddy: no picture (Cannot read properties of undefined (reading 'trim'))",
+    "buddy: asking Claude Code",
+    "buddy: Claude Code answered in 1.8 s",
+    "buddy: no picture (Cannot read properties of undefined (reading 'trim'))",
+    "buddy: asking Claude Code (carrying on)",
+    "buddy: Claude Code answered in 7.5 s",
+    "buddy: no picture (Cannot read properties of undefined (reading 'trim'))",
+    "buddy: asking Claude Code (carrying on)",
+    "buddy: Claude Code answered in 13.8 s",
+    "buddy: asking Claude Code (carrying on)",
+    "buddy: Claude Code answered in 3.9 s",
+    "buddy: asking Claude Code (carrying on)",
+    "buddy: Claude Code answered in 5.9 s"
+  ]
+}
