@@ -10,6 +10,7 @@ import { itemTitle } from './search'
 import { Finder } from './finder'
 import { Minimap } from './minimap'
 import { LinkBadges } from './links'
+import { writeClipboardText } from '../core/clipboard'
 
 interface Place {
   focus: string | null
@@ -258,12 +259,8 @@ export class Navigator {
 
   async copyLink(id: string) {
     const url = this.itemUrl(id)
-    try {
-      await navigator.clipboard.writeText(url)
-      this.toast('Link copied')
-    } catch {
-      this.toast(url)
-    }
+    if (await writeClipboardText(url)) this.toast('Link copied')
+    else this.toast(url)
     return url
   }
 
@@ -335,6 +332,7 @@ export class Navigator {
     }
     const search = mk(NAV_ICONS.search, 'Search this board (Cmd+K)', 'nav-search', () => this.finder.toggle('go'))
     const places = mk(NAV_ICONS.bookmark, 'Bookmarks (B to bookmark this view)', 'nav-bookmarks', () => this.finder.toggle('places'))
+    places.classList.add('riff-wide')
     const sep = document.createElement('div')
     sep.className = 'riff-sep'
     top?.prepend(search, places, sep)

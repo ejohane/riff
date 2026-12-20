@@ -35,6 +35,7 @@ export const ICONS: Record<string, string> = {
   perf: svg('<path d="M3 12h4l3-7 4 14 3-7h4"/>'),
   highlight: svg('<path d="M9 15l-4 4h6l1.5-1.5"/><path d="M9 15l7.5-10.5 3 3L9 15z" fill="currentColor" fill-opacity=".25"/>'),
   grid: svg('<circle cx="6" cy="6" r=".6" fill="currentColor"/><circle cx="12" cy="6" r=".6" fill="currentColor"/><circle cx="18" cy="6" r=".6" fill="currentColor"/><circle cx="6" cy="12" r=".6" fill="currentColor"/><circle cx="12" cy="12" r=".6" fill="currentColor"/><circle cx="18" cy="12" r=".6" fill="currentColor"/><circle cx="6" cy="18" r=".6" fill="currentColor"/><circle cx="12" cy="18" r=".6" fill="currentColor"/><circle cx="18" cy="18" r=".6" fill="currentColor"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
   more: svg('<circle cx="6" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="18" cy="12" r="1" fill="currentColor"/>'),
   help: svg('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-1 .6-1.5 1.2-1.5 2.2M12 17h.01"/>'),
   image: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/>'),
@@ -212,6 +213,55 @@ export class Toolbar {
     })
     bar.append(filePicker, button('upload', 'Add pictures, PDFs, video or files (or paste or drop them)', () => filePicker.click(), 'add-files'))
 
+    // Phones: the bar keeps the tools you reach for most; the rest wait behind +.
+    const trayBtn = button('plus', 'More tools and things to add', () => (tray.hidden ? openTray() : (tray.hidden = true)), 'tool-tray')
+    trayBtn.classList.add('riff-tray-btn')
+    const tray = document.createElement('div')
+    tray.className = 'riff-tray'
+    tray.dataset.testid = 'tool-tray-panel'
+    tray.hidden = true
+    tray.addEventListener('pointerdown', (e) => e.stopPropagation())
+    const openTray = () => {
+      tray.hidden = false
+    }
+    window.addEventListener('pointerdown', (e) => {
+      if (!tray.hidden && !trayBtn.contains(e.target as Node)) tray.hidden = true
+    })
+    tray.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('.riff-btn')) tray.hidden = true
+    })
+    const TUCKED: [HTMLElement, string][] = [
+      [toolBtns.get('highlight')!, 'Highlighter'],
+      [toolBtns.get('eraser')!, 'Eraser'],
+      [toolBtns.get('line')!, 'Line'],
+      [toolBtns.get('hand')!, 'Hand'],
+      [bar.querySelector('[data-testid=add-doc]')!, 'Document'],
+      [bar.querySelector('[data-testid=add-board]')!, 'Board'],
+      [bar.querySelector('[data-testid=add-embed]')!, 'Link'],
+      [bar.querySelector('[data-testid=add-files]')!, 'Photo or file'],
+    ]
+    const homes = TUCKED.map(([b, label]) => {
+      const l = document.createElement('span')
+      l.className = 'riff-tray-label'
+      l.textContent = label
+      b.append(l)
+      const mark = document.createComment('tray')
+      b.before(mark)
+      return mark
+    })
+    bar.append(trayBtn)
+    const phone = window.matchMedia('(max-width: 640px)')
+    const place = () => {
+      TUCKED.forEach(([b], i) => (phone.matches ? tray.append(b) : homes[i].after(b)))
+      if (!phone.matches) tray.hidden = true
+    }
+    place()
+    phone.addEventListener('change', place)
+    effect(() => {
+      const t = app.state.tool.value
+      trayBtn.classList.toggle('active', TUCKED.some(([b]) => b === toolBtns.get(t)))
+    })
+
     // Style panel. Shows the controls that apply to the active tool or to
     // what is selected, and edits the selection in place.
     const panel = document.createElement('div')
@@ -330,23 +380,25 @@ export class Toolbar {
       app.menu.open(r.left - 180, r.bottom + 6)
     }, 'more')
     moreBtn.addEventListener('pointerdown', (e) => e.stopPropagation())
+    // Phones keep undo, redo and More up here; the rest are in More.
+    const wide = <E extends HTMLElement>(e: E) => (e.classList.add('riff-wide'), e)
     top.append(
       button('undo', 'Undo (Cmd+Z)', () => app.undo(), 'undo'),
       button('redo', 'Redo (Shift+Cmd+Z)', () => app.redo(), 'redo'),
-      sep(),
-      zoomLabel,
-      button('fit', 'Zoom to fit (Shift+1)', () => app.zoomToFit(), 'zoom-fit'),
-      gridBtn,
-      sep(),
-      button('image', 'Export as PNG (Shift+Cmd+E)', () => void app.exportImage('png'), 'export-png'),
-      button('save', 'Save board to a file (Cmd+S)', () => void app.saveToFile()),
-      button('open', 'Open a board file', () => fileInput.click()),
-      button('help', 'Keyboard shortcuts (?)', () => app.sheet.toggle(), 'help'),
+      wide(sep()),
+      wide(zoomLabel),
+      wide(button('fit', 'Zoom to fit (Shift+1)', () => app.zoomToFit(), 'zoom-fit')),
+      wide(gridBtn),
+      wide(sep()),
+      wide(button('image', 'Export as PNG (Shift+Cmd+E)', () => void app.exportImage('png'), 'export-png')),
+      wide(button('save', 'Save board to a file (Cmd+S)', () => void app.saveToFile())),
+      wide(button('open', 'Open a board file', () => fileInput.click())),
+      wide(button('help', 'Keyboard shortcuts (?)', () => app.sheet.toggle(), 'help')),
       moreBtn,
       fileInput,
     )
 
-    container.append(panel, bar, embedWrap, top)
+    container.append(panel, bar, tray, embedWrap, top)
 
     // Which controls each tool, and each kind of selected item, uses.
     const TOOL_GROUPS: Partial<Record<ToolId, string[]>> = {

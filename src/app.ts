@@ -40,6 +40,7 @@ import { CommentLayer } from './comments/ui'
 import { CommentTool } from './comments/tool'
 import { Buddy } from './buddy/buddy'
 import { Commands } from './buddy/commands'
+import { writeClipboardText } from './core/clipboard'
 
 export interface AppOptions {
   boardName: string
@@ -346,6 +347,20 @@ export class App {
     this.camera.animateTo({ x: w / 2 - c.x, y: h / 2 - c.y, z: 1 })
   }
 
+  /**
+   * The size unit for a new item that is `w` wide at the board's own scale:
+   * unitFor the zoom, and on a phone halved until the item fits the screen,
+   * which would otherwise get a document wider than itself.
+   */
+  unitToFit(w: number, h = 0) {
+    const { w: vw, h: vh } = this.camera.viewport.peek()
+    const z = this.camera.z
+    let u = unitFor(z)
+    if (vw >= 640) return u
+    while (u > 1 / 64 && (w * u * z > vw * 0.92 || h * u * z > vh * 0.8)) u /= 2
+    return u
+  }
+
   viewportCenter() {
     const { w, h } = this.camera.viewport.peek()
     return this.camera.screenToWorld({ x: w / 2, y: h / 2 })
@@ -355,7 +370,7 @@ export class App {
     const info = resolveEmbed(url)
     if (!info) return null
     const c = this.viewportCenter()
-    const u = unitFor(this.camera.z)
+    const u = this.unitToFit(info.w, info.h + 28)
     this.board.stopCapturing()
     const id = this.board.create({ type: 'embed', x: c.x - (info.w / 2) * u, y: c.y - (info.h / 2) * u, w: info.w * u, h: (info.h + 28) * u, s: u, url, title: info.title })
     this.board.stopCapturing()
@@ -378,10 +393,18 @@ export class App {
   addDoc() {
     const c = this.viewportCenter()
     this.board.stopCapturing()
-    const u = unitFor(this.camera.z)
-    const id = this.board.create({ type: 'doc', x: c.x - 220 * u, y: c.y - 160 * u, w: 440 * u, h: 320 * u, s: u })
+    // A phone's page is narrower: a document begun there is as wide as the phone reads it, at full size.
+    const vw = this.camera.viewport.peek().w
+    const dw = vw < 640 ? Math.max(280, Math.round((vw - 20) / PAGE_TEXT_SCALE)) : 440
+    const u = this.unitToFit(dw, 320)
+    const id = this.board.create({ type: 'doc', x: c.x - (dw / 2) * u, y: c.y - 160 * u, w: dw * u, h: 320 * u, s: u })
     this.board.stopCapturing()
     this.state.tool.value = 'select'
+    // On a phone a document sized for the board is wider than the screen: open it as a page to write in.
+    if (this.camera.viewport.peek().w < 640) {
+      this.diveInto(id)
+      return id
+    }
     this.state.select([id])
     this.state.editing.value = id
     return id
@@ -392,7 +415,7 @@ export class App {
     if (!isCustomType(type)) throw new Error(`"${type}" is one of Riff's own item types, not an extension's.`)
     const spec = itemTypeNamed(type)
     const size = spec?.size ?? { w: 240, h: 180 }
-    const u = unitFor(this.camera.z)
+    const u = this.unitToFit(size.w, size.h)
     const c = at ?? this.viewportCenter()
     this.board.stopCapturing()
     const id = this.board.create({ type: 'custom', custom: type, x: c.x - (size.w / 2) * u, y: c.y - (size.h / 2) * u, w: size.w * u, h: size.h * u, s: u, data: { ...structuredClone(spec?.data ?? {}), ...data } })
@@ -405,7 +428,7 @@ export class App {
   /** A new, empty board inside this one, sized to fill most of the screen. */
   addBoard() {
     const c = this.viewportCenter()
-    const u = unitFor(this.camera.z)
+    const u = this.unitToFit(960, 600)
     this.board.stopCapturing()
     const id = this.board.create({ type: 'board', x: c.x - 480 * u, y: c.y - 300 * u, w: 960 * u, h: 600 * u, s: u, text: 'New board', color: '#0b7cff' })
     this.board.stopCapturing()
@@ -1002,10 +1025,29 @@ export class App {
     this.pasteItems(this.snapshotSelection())
   }
 
+  /** What Copy last put on the clipboard, for Paste from the menu where the page can't read the clipboard (phones, plain http). */
+  private lastCopy = ''
+
   copy() {
     const items = this.snapshotSelection().filter((i) => i.type !== 'doc')
     if (!items.length) return
-    void navigator.clipboard?.writeText(this.ingest.clipboardText(items)).catch(() => {})
+    this.lastCopy = this.ingest.clipboardText(items)
+    void writeClipboardText(this.lastCopy)
+  }
+
+  canPaste() {
+    return !!this.lastCopy || !!navigator.clipboard?.readText
+  }
+
+  /** Paste without a keyboard: the system clipboard when the browser lets us read it, else what was copied here. */
+  async pasteFromMenu() {
+    let text = ''
+    try {
+      text = (await navigator.clipboard?.readText?.()) ?? ''
+    } catch {
+      // Not allowed (insecure page, or the person said no).
+    }
+    await this.ingest.pasteText(text || this.lastCopy)
   }
 
   private bindKeys() {

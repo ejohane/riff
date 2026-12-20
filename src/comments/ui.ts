@@ -26,6 +26,8 @@ interface Draft {
   ui?: UiTarget
 }
 
+const touchOnly = () => matchMedia('(hover: none) and (pointer: coarse)').matches
+
 /** The parts of Riff's own interface, by the class of their outer element. */
 const REGIONS: [string, string][] = [
   ['.riff-toolbar', 'toolbar'],
@@ -141,6 +143,11 @@ export class CommentLayer {
     this.listEl.hidden = true
     this.listEl.addEventListener('pointerdown', (e) => e.stopPropagation())
     container.querySelector('.riff-topbar')?.prepend(this.listBtn)
+    // On a phone the list covers the board: a tap anywhere else puts it away.
+    window.addEventListener('pointerdown', (e) => {
+      if (this.listEl.hidden || !matchMedia('(max-width: 640px)').matches) return
+      if (!this.listBtn.contains(e.target as Node)) this.listEl.hidden = true
+    })
     container.append(this.listEl)
 
     // With the comment tool, a click on Riff's own buttons and bars comments on them instead.
@@ -157,6 +164,8 @@ export class CommentLayer {
       const t = e.target as Element | null
       if (!t || !(t instanceof Element) || app.renderer.root.contains(t)) return null
       if (t.closest('.riff-cpanel, .riff-clist, .riff-clist-btn, [data-testid="tool-comment"]')) return null
+      // Fingers only: no V or Esc to leave the comment tool, so the other tools still switch tools.
+      if (touchOnly() && t.closest('[data-testid^="tool-"]')) return null
       return describeUi(t)
     }
     container.addEventListener('pointerdown', (e) => {
