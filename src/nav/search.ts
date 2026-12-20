@@ -34,7 +34,7 @@ export const docPlainText = (fragment: Y.XmlFragment | undefined): string => {
 export const itemTitle = (board: Board, it: Item): string => {
   switch (it.type) {
     case 'note':
-      return it.text.split('\n').find((l) => l.trim())?.trim().slice(0, 60) || 'Note'
+      return (it.text ?? '').split('\n').find((l) => l.trim())?.trim().slice(0, 60) || 'Note'
     case 'board':
       return it.text || 'Untitled board'
     case 'embed':
@@ -50,7 +50,7 @@ export const itemTitle = (board: Board, it: Item): string => {
     case 'shape':
     case 'text':
     case 'arrow':
-      return it.text.split('\n').find((l) => l.trim())?.trim().slice(0, 60) || TYPE_LABEL[it.type]
+      return (it.text ?? '').split('\n').find((l) => l.trim())?.trim().slice(0, 60) || TYPE_LABEL[it.type]
     default:
       return TYPE_LABEL[it.type]
   }

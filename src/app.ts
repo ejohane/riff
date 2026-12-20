@@ -36,6 +36,8 @@ import { Ingest } from './ingest/ingest'
 import { Navigator } from './nav/navigator'
 import { CommentLayer } from './comments/ui'
 import { CommentTool } from './comments/tool'
+import { Buddy } from './buddy/buddy'
+import { Commands } from './buddy/commands'
 
 export interface AppOptions {
   boardName: string
@@ -66,6 +68,10 @@ export class App {
   nav!: Navigator
   /** Comments you and the agent talk in, pinned on the board. */
   comments!: CommentLayer
+  /** Your companion: the glowing cursor you talk to, which can use the whole app. */
+  buddy?: Buddy
+  /** Everything the person can do, by name, for the companion's agent. */
+  commands?: Commands
   /** ms from navigation start until the board was on screen and taking input. */
   openMs = 0
   library?: LibraryScreen
@@ -187,6 +193,14 @@ export class App {
     this.sheet = new ShortcutSheet(this.container)
     this.nav = new Navigator(this, this.container)
     this.comments = new CommentLayer(this, this.container)
+    if (!this.opts.bench || new URLSearchParams(location.search).has('buddy')) {
+      this.buddy = new Buddy(this, this.container)
+      this.commands = new Commands(this, this.buddy)
+      const live = this.live
+      if (live) this.buddy.send = (m) => live.sendJson(m)
+      if (live?.buddyState) this.buddy.update(live.buddyState)
+      this.buddy.setConnected(!!live && live.status.dataset.state === 'live')
+    }
     this.renderer.root.addEventListener('contextmenu', (e) => {
       e.preventDefault()
       this.openContextMenu(e.clientX, e.clientY)

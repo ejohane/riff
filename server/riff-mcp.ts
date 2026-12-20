@@ -18,6 +18,7 @@ import { z } from 'zod'
 import { basename, dirname, resolve } from 'node:path'
 import { findRunning, type RiffHost } from './host'
 import { OPS_HELP } from './opsHelp'
+import { COMMANDS_HELP } from '../src/buddy/commandList'
 import { serveRiff } from './serve'
 
 const args = process.argv.slice(2)
@@ -83,7 +84,10 @@ const mcp = new McpServer(
       'Use get_view to see what they are looking at and what they selected, read_board to read items, apply_ops to change the board ' +
       '(batch related changes into one call), show to move their view, and snapshot to look at the board as an image. ' +
       'Only change the board when the person asks. ' +
-      'The person can also leave comments on the board: list_comments shows them, reply_comment answers one.',
+      'The person can also leave comments on the board: list_comments shows them, reply_comment answers one. ' +
+      'Beyond the board, use_app runs anything the person can do in the app (navigation, diving, tools, the pointer, keys, search, bookmarks, the library), ' +
+      'get_screen says what the app is showing, and point_at moves your companion cursor to show the person something. ' +
+      'The person can also talk to you through that cursor: buddy_messages reads the conversation, buddy_reply answers it.',
   },
 )
 
@@ -235,6 +239,67 @@ mcp.registerTool(
     },
   },
   (input) => forward('reply_comment', input),
+)
+
+mcp.registerTool(
+  'get_screen',
+  {
+    title: 'See what the app shows',
+    description:
+      'What Riff is showing the person right now, beyond the board items: the board, which nested board or document they are inside, page or full screen, ' +
+      'the tool, the selection, items in view, open panels (library, search, menu, comment), bookmarks, and where their pointer is and what it is over.',
+    inputSchema: { board: boardArg },
+  },
+  (input) => forward('get_screen', input),
+)
+
+mcp.registerTool(
+  'use_app',
+  {
+    title: 'Use the app',
+    description: COMMANDS_HELP,
+    inputSchema: {
+      board: boardArg,
+      command: z.string().describe('One of the commands above.'),
+      args: z.record(z.string(), z.any()).optional().describe('The command\'s arguments.'),
+    },
+  },
+  (input) => forward('use_app', input),
+)
+
+mcp.registerTool(
+  'point_at',
+  {
+    title: 'Point at something',
+    description: 'Move your companion cursor to items (or a spot, top-level board coordinates) and show a word or two next to it, so the person sees what you mean. Does not change anything.',
+    inputSchema: {
+      board: boardArg,
+      ids: z.array(z.string()).optional(),
+      at: z.object({ x: z.number(), y: z.number() }).optional(),
+      say: z.string().max(200).optional().describe('A short label, e.g. "this one" or "the gap is here".'),
+    },
+  },
+  (input) => forward('point_at', input),
+)
+
+mcp.registerTool(
+  'buddy_messages',
+  {
+    title: 'Read the companion conversation',
+    description: 'What the person said to their companion cursor and what was answered. Status waiting means they asked and nobody has answered: answer with buddy_reply.',
+    inputSchema: { last: z.number().int().positive().optional().describe('How many recent messages (default 20).') },
+  },
+  (input) => forward('buddy_messages', input),
+)
+
+mcp.registerTool(
+  'buddy_reply',
+  {
+    title: 'Answer through the companion',
+    description: 'Answer the person in their companion conversation (the chat next to the glowing cursor). Keep it short.',
+    inputSchema: { text: z.string().min(1), by: z.string().optional().describe('Your name, e.g. "Claude Code".') },
+  },
+  (input) => forward('buddy_reply', input),
 )
 
 // When the agent goes away, so does this process.
