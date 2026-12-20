@@ -1,0 +1,51 @@
+{
+ "boards": 40,
+ "itemsPerBoard": 1001,
+ "totalItems": 40040,
+ "found": {
+  "board": "Board 37",
+  "id": true,
+  "cite": "[Pricing: what we charge per seat](riff://Board%2037/8cvwzkn590)",
+  "boardsSearched": 40
+ },
+ "results": [
+  {
+   "label": "search_boards, first time (reads every file)",
+   "runs": 1,
+   "medianMs": 1105,
+   "maxMs": 1105
+  },
+  {
+   "label": "search_boards, again (4 phrasings)",
+   "runs": 9,
+   "medianMs": 31,
+   "maxMs": 49
+  },
+  {
+   "label": "search_boards, a common word (hundreds of hits)",
+   "runs": 5,
+   "medianMs": 72,
+   "maxMs": 82
+  },
+  {
+   "label": "list_boards with outline",
+   "runs": 5,
+   "medianMs": 26,
+   "maxMs": 32
+  },
+  {
+   "label": "read_board on a board nobody has open (top level)",
+   "runs": 5,
+   "medianMs": 1,
+   "maxMs": 3
+  },
+  {
+   "label": "copy_items: a nested board with ~330 items inside, onto \"Today\"",
+   "runs": 1,
+   "medianMs": 13,
+   "maxMs": 13,
+   "copied": 335
+  }
+ ],
+ "node": "v22.23.5"
+}

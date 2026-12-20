@@ -14,7 +14,7 @@
  * Boards are files in one folder (~/boards unless RIFF_BOARDS says otherwise).
  * A small note in ~/.riff/hosts tells agents where each running Riff is.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -29,8 +29,14 @@ import { allowsFraming, bareUnfurl, parseUnfurl, type Unfurl } from '../src/core
 import { CommentRunner } from './comments'
 import { agentList, chooseAgent } from './agents'
 import { commentContext } from '../src/comments/prompt'
+import { CommentStore } from '../src/comments/model'
 import { BuddyRunner } from './buddy'
 import { RiffHome } from './riffHome'
+import { Board, itemBox } from '../src/core/board'
+import { boxUnion } from '../src/core/geom'
+import { copyItems } from '../src/agent/copyItems'
+import { itemLink, outlineBoard, searchLibrary, type LibraryBoard } from '../src/agent/libraryTools'
+import type { SearchCache } from '../src/nav/search'
 
 export const boardsDir = () => resolve(process.env.RIFF_BOARDS ?? join(homedir(), 'boards'))
 export const hostsDir = () => join(process.env.RIFF_HOME ?? join(homedir(), '.riff'), 'hosts')
@@ -49,6 +55,8 @@ export interface HostInfo {
 /** What a connected view last reported: where its camera is and what is selected. */
 interface ViewState {
   visible: { x: number; y: number; w: number; h: number }
+  /** The part of the view not covered by the agent's chat, when it is open. */
+  open?: { x: number; y: number; w: number; h: number }
   zoom: number
   focus: string | null
   selection: string[]
@@ -115,7 +123,7 @@ class Room {
         return
       }
       if (msg.t === 'view') {
-        this.lastView = { visible: msg.visible, zoom: msg.zoom, focus: msg.focus ?? null, selection: msg.selection ?? [], at: Date.now() }
+        this.lastView = { visible: msg.visible, ...(msg.open ? { open: msg.open } : {}), zoom: msg.zoom, focus: msg.focus ?? null, selection: msg.selection ?? [], at: Date.now() }
         this.views.set(ws, this.lastView)
       } else if (typeof msg.t === 'string' && msg.t.startsWith('buddy-')) {
         // Speaking counts as using this tab: it is the one the agent works in.
@@ -483,6 +491,143 @@ export class RiffHost {
   }
 
 
+  // ---------------------------------------------------------------- the whole library, read only
+
+  private readers = new Map<string, { stamp: string; board: Board; cache: SearchCache }>()
+
+  /** A board read from its file, for reading only. Kept until the file changes. */
+  private fromFile(name: string) {
+    const path = boardPath(this.dir, name)
+    const st = statSync(path)
+    const stamp = `${st.ino}:${st.mtimeMs}:${st.size}`
+    let r = this.readers.get(name)
+    if (!r || r.stamp !== stamp) {
+      const board = new Board()
+      const bytes = readFileSync(path)
+      if (bytes.length) board.load(new Uint8Array(bytes))
+      this.readers.set(name, (r = { stamp, board, cache: new Map() }))
+    }
+    return r
+  }
+
+  /** Every board in the library, open ones as they are right now. */
+  libraryBoards(): LibraryBoard[] {
+    const out: LibraryBoard[] = []
+    const seen = new Set<string>()
+    for (const s of this.saved()) {
+      seen.add(s.name)
+      const room = this.rooms.get(s.name)
+      try {
+        if (room) out.push({ name: s.name, board: room.board, modified: s.modified, openViews: room.views.size })
+        else {
+          const r = this.fromFile(s.name)
+          out.push({ name: s.name, board: r.board, modified: s.modified, openViews: 0, cache: r.cache })
+        }
+      } catch (e) {
+        this.log(`can't read board "${s.name}": ${(e as Error).message}`)
+      }
+    }
+    for (const [n, room] of this.rooms) if (!seen.has(n) && room.board.size) out.push({ name: n, board: room.board, modified: 0, openViews: room.views.size })
+    return out
+  }
+
+  /** A board's name as the library has it, forgiving case ("q3 plan" finds "Q3 plan"). */
+  private boardName(name: string): string {
+    if (this.rooms.has(name) || existsSync(boardPath(this.dir, name))) return name
+    const lower = name.toLowerCase()
+    const all = [...this.rooms.keys(), ...this.saved().map((b) => b.name)]
+    return all.find((n) => n.toLowerCase() === lower) ?? name
+  }
+
+  /** Boards showing in a browser right now. */
+  private looking(): string[] {
+    return [...this.rooms.values()].filter((r) => r.views.size).map((r) => r.name)
+  }
+
+  /**
+   * Read only across boards: an agent may change a board the person is
+   * looking at, or one whose comment it is answering. When no board is open
+   * anywhere the agent is working on its own, and may change the board it was given.
+   */
+  canChange(name: string): boolean {
+    const room = this.rooms.get(name)
+    if (room?.views.size) return true
+    if (room?.comments?.store.all().some((t) => t.status === 'thinking' || t.status === 'waiting')) return true
+    return this.looking().length === 0
+  }
+
+  private mustBeAbleToChange(name: string) {
+    if (this.canChange(name)) return
+    const on = this.looking()
+    throw new Error(
+      `The board "${name}" is read only for you: the person isn't looking at it${on.length ? ` (they are on "${this.currentBoard()}")` : ''}. ` +
+        'You can read every board, but only change the one they are on. To bring things from here onto their board, use copy_items.',
+    )
+  }
+
+  private readOnlyTool(name: string, tool: string, input: Record<string, any>): ToolResult {
+    const { board } = this.fromFile(name)
+    const out = (v: object) => json({ board: name, youCanChange: this.canChange(name), ...v, ...LINK_HELP })
+    if (tool === 'read_board') return out(readBoard(board, input))
+    if (tool === 'find_items') return out(findItems(board, input))
+    // list_comments
+    const store = new CommentStore(board)
+    const all = store.all().filter((t) => (input.include === 'all' ? true : input.include === 'waiting' ? t.status === 'waiting' : !t.resolved))
+    return out({ count: all.length, comments: all.map((t) => ({ id: t.id, status: t.status, resolved: !!t.resolved, messages: t.messages.map((m) => ({ who: m.who, text: m.text, at: new Date(m.at).toISOString() })), ...commentContext(store, t, name) })) })
+  }
+
+  /** Copy items from any board onto the board the person is on (read from the source, never changed). */
+  private async copy(args: Record<string, any>): Promise<ToolResult> {
+    const fromName = this.boardName(String(args.from ?? ''))
+    if (!args.from) throw new Error('copy_items needs from: the board to copy from.')
+    const ids: string[] = Array.isArray(args.ids) ? args.ids.map(String) : []
+    if (!ids.length) throw new Error('copy_items needs ids: the items to copy (read_board, find_items or search_boards give them).')
+    const toName = args.board ? this.boardName(String(args.board)) : this.currentBoard()
+    this.mustBeAbleToChange(toName)
+    const src = this.rooms.get(fromName)?.board ?? (existsSync(boardPath(this.dir, fromName)) ? this.fromFile(fromName).board : null)
+    if (!src) throw new Error(`There is no board called "${fromName}". list_boards shows them.`)
+    const room = this.room(toName)
+    const dst = room.board
+    const v = (() => {
+      const ws = room.activeView()
+      return (ws && room.views.get(ws)) ?? room.lastView
+    })()
+    // Into what they are inside, when that is a nested board; else the top level.
+    let parent: string | null = null
+    if (typeof args.inside === 'string') {
+      if (!dst.has(args.inside)) throw new Error(`No item "${args.inside}" on "${toName}" to copy into.`)
+      parent = args.inside
+    } else if (v?.focus && dst.get(v.focus)?.type === 'board') parent = v.focus
+    const k = parent ? (dst.get(parent)!.s ?? 1) : 1
+    const ox = parent ? dst.get(parent)!.x : 0
+    const oy = parent ? dst.get(parent)!.y : 0
+    let center: { x: number; y: number } | undefined
+    let fit: { w: number; h: number } | undefined
+    if (args.at && typeof args.at.x === 'number' && typeof args.at.y === 'number') center = { x: ox + args.at.x * k, y: oy + args.at.y * k }
+    else if (v && v.at > 0 && (args.board == null || this.rooms.get(toName)?.views.size)) {
+      // Where they can see it: the view, less the chat panel when it is open.
+      const area = v.open ?? v.visible
+      center = { x: area.x + area.w / 2, y: area.y + area.h / 2 }
+      fit = { w: area.w, h: area.h }
+    } else {
+      // Nobody is looking: beside what is already there.
+      const level = dst.all().filter((i) => (i.parentId ?? null) === parent)
+      const b = boxUnion(level.map(itemBox))
+      if (b) center = { x: b.x + b.w + 400 * k, y: b.y + b.h / 2 }
+    }
+    // Never under the open chat, wherever the agent asked for it; and where Riff picks, not on top of their work either.
+    const covered = v?.open ? coveredByChat(v.visible, v.open) : null
+    const avoid = [
+      ...(covered ? [covered] : []),
+      ...(args.at ? [] : dst.all().filter((i) => (i.parentId ?? null) === parent && i.type !== 'ink').map(itemBox)),
+    ]
+    const r = copyItems(src, dst, ids, { parent, center, fit, avoid })
+    const n = Object.keys(r.created).length
+    this.buddy.action(`Copied ${n} item${n === 1 ? '' : 's'} from “${fromName}”`)
+    if (args.show !== false && room.views.size) await room.ask({ t: 'app', name: 'select', args: { ids: r.top } }, this.boardUrl(toName), 20_000).catch(() => {})
+    return json({ board: toName, from: fromName, copied: n, created: r.created, top: r.top, scale: r.scale, ...(r.missing.length ? { missing: r.missing } : {}), ...(parent ? { inside: parent } : {}) })
+  }
+
   /** The board an agent means when it doesn't say: the one the person used last. */
   private currentBoard(): string {
     const open = [...this.rooms.values()].filter((r) => r.views.size).sort((a, b) => b.lastActive - a.lastActive)
@@ -494,7 +639,21 @@ export class RiffHost {
       if (name === 'list_boards') {
         const names = new Map(this.saved().map((b) => [b.name, new Date(b.modified).toISOString()] as [string, string | null]))
         for (const n of this.rooms.keys()) if (!names.has(n)) names.set(n, null)
-        return json({ folder: this.dir, boards: [...names].map(([n, savedAt]) => ({ name: n, savedAt, openViews: this.rooms.get(n)?.views.size ?? 0, url: this.boardUrl(n) })) })
+        const outlines = args.outline ? new Map(this.libraryBoards().map((b) => [b.name, outlineBoard(b.board)])) : null
+        const current = this.currentBoard()
+        return json({
+          folder: this.dir,
+          personIsOn: this.looking().length ? current : null,
+          boards: [...names].map(([n, savedAt]) => ({
+            name: n,
+            savedAt,
+            openViews: this.rooms.get(n)?.views.size ?? 0,
+            url: this.boardUrl(n),
+            youCanChange: this.canChange(n),
+            ...(outlines?.has(n) ? { link: itemLink(n), outline: outlines.get(n) } : {}),
+          })),
+          ...(outlines ? LINK_HELP : {}),
+        })
       }
       // Riff's own folder (~/.riff): settings, style and extensions.
       if (name === 'read_riff_folder') return json(args.path ? { path: args.path, text: this.home.readFile(String(args.path)) } : await this.home.overview())
@@ -510,8 +669,18 @@ export class RiffHost {
         }
         return json({ history: (await this.home.history(Math.min(50, Number(args.limit) || 20))).map((h) => ({ id: h.id.slice(0, 10), when: new Date(h.at).toISOString(), message: h.message })) })
       }
+      if (name === 'search_boards') {
+        const queries = Array.isArray(args.queries) ? args.queries.map(String) : typeof args.query === 'string' ? [args.query] : []
+        return json({ ...searchLibrary(this.libraryBoards(), { queries, boards: Array.isArray(args.boards) ? args.boards.map((b: unknown) => this.boardName(String(b))) : undefined, type: args.type, limit: args.limit }), ...LINK_HELP })
+      }
+      if (name === 'copy_items') return await this.copy(args)
       const { board: wanted, ...input } = args
-      const room = this.room(wanted || this.currentBoard())
+      const target = wanted ? this.boardName(String(wanted)) : this.currentBoard()
+      // Reading a board nobody has open doesn't open it: it is read from its file, as it is.
+      if (READ_TOOLS.has(name) && !this.rooms.has(target) && existsSync(boardPath(this.dir, target))) return this.readOnlyTool(target, name, input)
+      if (READ_TOOLS.has(name) && wanted && !this.rooms.has(target)) throw new Error(`There is no board called "${target}". list_boards shows them.`)
+      if (WRITE_TOOLS.has(name)) this.mustBeAbleToChange(target)
+      const room = this.room(target)
       return await this.boardTool(room, name, input)
     } catch (e) {
       return { isError: true, content: [{ type: 'text', text: (e as Error).message }] }
@@ -635,6 +804,17 @@ const describeOps = (ops: BoardOp[]) => {
   const s = parts.join(', ') || `${ops.length} change${ops.length === 1 ? '' : 's'}`
   return s.charAt(0).toUpperCase() + s.slice(1) + ' on the board'
 }
+
+/** The part of the view the chat covers: the view less its open area (a strip on the right or at the bottom). */
+const coveredByChat = (view: { x: number; y: number; w: number; h: number }, open: { x: number; y: number; w: number; h: number }) => {
+  if (open.w < view.w - 1) return { x: open.x + open.w, y: view.y, w: view.x + view.w - (open.x + open.w), h: view.h }
+  if (open.h < view.h - 1) return { x: view.x, y: open.y + open.h, w: view.w, h: view.y + view.h - (open.y + open.h) }
+  return null
+}
+
+const READ_TOOLS = new Set(['read_board', 'find_items', 'list_comments'])
+const WRITE_TOOLS = new Set(['apply_ops'])
+const LINK_HELP = { linkAs: 'In your answer, link anything you used from a board as [short label](riff://<board name>/<item id>), e.g. the cite of a search hit. The person clicks it to fly there.' }
 
 const json = (v: unknown): ToolResult => ({ content: [{ type: 'text', text: JSON.stringify(v, null, 1) }] })
 

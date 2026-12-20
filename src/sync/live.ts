@@ -173,6 +173,23 @@ export class LiveSync {
     this.viewTimer = window.setTimeout(() => this.reportView(), 150)
   }
 
+  /** The part of the view the agent's chat doesn't cover, when it is open: where copies should land. */
+  private openArea(r: (n: number) => number) {
+    const chat = document.querySelector<HTMLElement>('.riff-buddy-chat')
+    if (!chat || chat.hidden) return {}
+    const c = chat.getBoundingClientRect()
+    const box = this.app.renderer.root.getBoundingClientRect()
+    if (!c.width || !c.height) return {}
+    // The bigger of the strips left of and above the chat.
+    const left = { x: 0, y: 0, w: c.left - box.left, h: box.height }
+    const above = { x: 0, y: 0, w: box.width, h: c.top - box.top }
+    const s = left.w * left.h >= above.w * above.h ? left : above
+    if (s.w < 120 || s.h < 120) return {}
+    const a = this.app.camera.screenToWorld({ x: s.x, y: s.y })
+    const z = this.app.camera.z
+    return { open: { x: r(a.x), y: r(a.y), w: r(s.w / z), h: r(s.h / z) } }
+  }
+
   private reportView() {
     if (!this.app.renderer) return
     const v = this.app.camera.viewportWorld()
@@ -180,6 +197,7 @@ export class LiveSync {
     this.sendJson({
       t: 'view',
       visible: { x: r(v.x), y: r(v.y), w: r(v.w), h: r(v.h) },
+      ...this.openArea(r),
       zoom: Math.round(this.app.camera.z * 1000) / 1000,
       focus: this.app.state.focus.peek(),
       selection: [...this.app.state.selection.peek()],

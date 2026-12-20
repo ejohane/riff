@@ -42,6 +42,8 @@ import { Buddy } from './buddy/buddy'
 import { Commands } from './buddy/commands'
 import { writeClipboardText } from './core/clipboard'
 
+const REOPEN_CHAT = 'riff:reopen-chat'
+
 export interface AppOptions {
   boardName: string
   /** Sync with the Riff server that served this page, so agents can work on the board too. */
@@ -207,6 +209,7 @@ export class App {
       if (live?.buddyState) this.buddy.update(live.buddyState)
       this.buddy.setConnected(!!live && live.status.dataset.state === 'live')
     }
+    this.followAgentLinks()
     this.renderer.root.addEventListener('contextmenu', (e) => {
       e.preventDefault()
       this.openContextMenu(e.clientX, e.clientY)
@@ -230,6 +233,32 @@ export class App {
     // A link to an item or bookmark in the address: go straight there.
     if (this.nav.openFromHash()) await new Promise((r) => setTimeout(r, this.nav.lastFlightMs + 50))
     document.body.dataset.ready = 'true'
+  }
+
+  /**
+   * Links in the agent's answers (chat and comments) to items, as
+   * riff://<board>/<item>: on this board the view flies to the item; on
+   * another board that board opens at the item, with the chat still open.
+   */
+  private followAgentLinks() {
+    document.addEventListener('click', (e) => {
+      const a = (e.target as Element | null)?.closest?.('a.riff-ref') as HTMLAnchorElement | null
+      if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      const board = a.dataset.board ?? ''
+      const item = a.dataset.item
+      if (board === this.opts.boardName) {
+        e.preventDefault()
+        if (this.library?.isOpen) this.library.close()
+        if (item) this.nav.goToItem(item)
+        return
+      }
+      // Another board: let the link load it. The conversation lives on the server; reopen the chat there.
+      if (this.buddy?.chatOpen) sessionStorage.setItem(REOPEN_CHAT, '1')
+    }, true)
+    if (sessionStorage.getItem(REOPEN_CHAT)) {
+      sessionStorage.removeItem(REOPEN_CHAT)
+      requestAnimationFrame(() => this.buddy?.openChat())
+    }
   }
 
   /** The board button (top left): the logo opens the library, the name renames the board in place. */

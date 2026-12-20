@@ -115,16 +115,21 @@ test('two agents on one board both keep their changes, with and without Riff run
   }
 })
 
-test('the agent follows the board the person is using, and can name another', async ({ page }) => {
+test('the agent follows the board the person is using, and can read another but not change it', async ({ page }) => {
   const env = newHome()
   const dev = await startDev(env)
   const agent = await startAgent(env)
   try {
+    // Nobody is looking at any board yet: the agent may work on the one it names.
+    await agent.call('apply_ops', { board: 'other', ops: [{ op: 'create', type: 'note', x: 0, y: 0, text: 'x' }] })
     await page.goto(`${dev.url}/?board=plans/2027&live=1`)
     await ready(page)
     await live(page)
     await expect.poll(async () => (await agent.call('read_board')).board).toBe('plans/2027')
-    await agent.call('apply_ops', { board: 'other', ops: [{ op: 'create', type: 'note', x: 0, y: 0, text: 'x' }] })
+    // Now the person is on plans/2027: the other board can be read, not changed.
+    expect((await agent.call('read_board', { board: 'other' })).items.map((i: any) => i.text)).toEqual(['x'])
+    await expect(agent.call('apply_ops', { board: 'other', ops: [{ op: 'create', type: 'note', x: 0, y: 0, text: 'y' }] })).rejects.toThrow(/read only for you/)
+    await expect(agent.call('read_board', { board: 'nowhere' })).rejects.toThrow(/no board called "nowhere"/)
     expect(await texts(page)).toEqual([])
     expect((await agent.call('list_boards')).boards.map((b: any) => b.name).sort()).toEqual(['other', 'plans/2027'])
   } finally {

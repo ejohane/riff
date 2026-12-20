@@ -557,3 +557,22 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 @media (max-width: 1023px) {
   .riff-topbar .riff-wide { display: none; }
 }
+
+/* Links in the agent's answers to items on boards (riff://board/item). */
+a.riff-ref {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: #ff6a3d;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+a.riff-ref::before {
+  content: '↗ ';
+  color: #ff6a3d;
+  font-weight: 600;
+}
+a.riff-ref:hover {
+  background: rgba(255, 106, 61, 0.12);
+}
