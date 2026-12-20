@@ -255,8 +255,8 @@ export class Buddy {
       if (m > 0.5 && speed < 0.9) reaching = (mx * (this.pos.x - p.x) + my * (this.pos.y - p.y)) / (m * d) > 0.6
     }
     // Never in the way of a button, a menu or a card: there it just keeps following.
-    const blocking = d < 90 && overControl(this.pos)
-    if (!blocking && (d < NEAR_PX || (this.mode === 'near' && d < 46) || reaching)) {
+    // (Checked only when it would wait, so plain following never asks the page for layout.)
+    if ((d < NEAR_PX || (this.mode === 'near' && d < 46) || reaching) && !overControl(this.pos)) {
       this.setMode('near')
       // Resting on it for a moment makes it clickable; passing over it never catches a click.
       if (d < NEAR_PX && !this.clickTimer && this.el.dataset.clickable !== '1') this.clickTimer = window.setTimeout(() => this.makeClickable(), 110)
