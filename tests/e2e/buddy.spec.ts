@@ -129,6 +129,10 @@ test('on a phone it sits above the toolbar', async ({ page }) => {
   })
   expect(r.home.y + 17).toBeLessThanOrEqual(r.top)
   expect(r.home.x).toBeGreaterThan(330)
+  // The button itself is there, not left at the top left (nothing moved after it was made).
+  const b = (await page.getByTestId('buddy-hit').boundingBox())!
+  expect(Math.abs(b.x + b.width / 2 - r.home.x)).toBeLessThan(1)
+  expect(Math.abs(b.y + b.height / 2 - r.home.y)).toBeLessThan(1)
 })
 
 test('out working it is a coral cursor that takes no clicks, then it goes back to its button', async ({ page }) => {
@@ -171,6 +175,12 @@ test('it stays home over the library, and Cmd+J opens the conversation', async (
   await page.keyboard.press('ControlOrMeta+j')
   await expect(page.getByTestId('buddy-chat')).toBeVisible()
   await page.keyboard.press('Escape')
+  await expect(page.getByTestId('buddy-chat')).toBeHidden()
+  // The button opens the conversation, and clicking it again puts it away.
+  await page.keyboard.press('Escape')
+  await page.getByTestId('buddy-hit').click()
+  await expect(page.getByTestId('buddy-chat')).toBeVisible()
+  await page.getByTestId('buddy-hit').click()
   await expect(page.getByTestId('buddy-chat')).toBeHidden()
 })
 

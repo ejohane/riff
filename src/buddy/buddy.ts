@@ -194,6 +194,7 @@ export class Buddy {
 
     container.append(this.dock, this.el, this.chat, this.callBtn)
     this.place()
+    this.placeCall()
     this.render()
 
     // It remembers where on the board you last paused, so "this" means something.
@@ -202,7 +203,7 @@ export class Buddy {
       if (!e.isTrusted) return
       this.onPointer(e, true)
       // Clicking elsewhere puts the conversation away; it carries on in the background.
-      if (!this.chat.hidden && !this.chat.contains(e.target as Node) && !this.el.contains(e.target as Node)) this.closeChat()
+      if (!this.chat.hidden && !this.chat.contains(e.target as Node) && !this.el.contains(e.target as Node) && !this.dock.contains(e.target as Node)) this.closeChat()
     }, { capture: true, passive: true })
     window.addEventListener('keydown', (e) => {
       // Esc puts the conversation away first, wherever the keyboard is.
