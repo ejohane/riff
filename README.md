@@ -125,6 +125,21 @@ The pill in the top right of the board says **Live** while the tab is connected 
 
 `server/host.ts` is the part of a running Riff that shares boards, and `server/boardFile.ts` the saving and merging. `src/agent/boardTools.ts` holds the tools as plain functions over the board, with no browser needed, so a model built into Riff later can call the same ones. `node scripts/agent-studio.mjs` records an agent session for proof.
 
+## Make Riff yours: the ~/.riff folder
+
+Riff reads your own settings and extensions from `~/.riff` (or `RIFF_HOME`) while it runs. Change a file, by hand or by asking your agent, and every open board updates within a second, without a reload. Riff writes a `README.md` into the folder on first start that tells any agent how it works.
+
+| File | What it does |
+| --- | --- |
+| `settings.json` | `theme` (light, dark), `colors` (background, dots, ink, panel, accent), `toolbar` (bottom, top, left, right), `defaults` for new items (color, stroke, fill, dash, textSize, shape, route), `shortcuts` (a key like `Mod+Shift+K` mapped to any command id, a right-click menu id such as `group`, or `tool:eraser`), and `disabled` extensions. Mistakes are named at the top of the board; the rest still applies |
+| `extensions/*.ts`, `*.js` | `export default function (riff) { riff.addCommand({ id, label, keys, run }) }`. Commands show in the right-click menu, in search (Cmd+K) and in the shortcut sheet, and get their key. Inside `run`: `riff.items()`, `selection()`, `get(id)`, `update(id, patch)`, `apply(ops)` (the agents' operations), `select(ids)`, `zoomToFit()`, `notify(text)`. Everything a command changes is one undo step. Version 0 of this interface: small on purpose |
+
+When something breaks:
+
+- An extension that throws while loading, or later from a timer or promise, is switched off by itself and named at the top of the board. Fixing the file brings it back.
+- `?safe` at the end of the address (or `RIFF_SAFE=1` when starting Riff) opens Riff with the folder's settings and extensions off.
+- Every change to the folder is recorded in a git history inside it, whoever made it. Right-click the board, then **Settings history**, to go back to any version; going back is recorded too. `hosts/` and `comments/` are left out.
+
 ## How it is built
 
 Every item (ink, shapes, arrows, text, notes, documents, embeds) is a real DOM element inside

@@ -1,0 +1,65 @@
+/* Notices at the top of the board: extension failures, settings problems, safe mode, short confirmations. */
+.riff-notices { position: absolute; z-index: 45; top: 60px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; width: min(640px, calc(100vw - 24px)); }
+.riff-notice { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border-radius: 12px; font-size: 13px; line-height: 1.35; background: var(--panel); color: var(--ink); box-shadow: var(--shadow); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); animation: riff-fade 140ms ease-out; max-width: 100%; }
+.riff-notice span { flex: 1; overflow-wrap: anywhere; }
+.riff-notice.error { box-shadow: inset 3px 0 0 #e5484d, var(--shadow); }
+.riff-notice.warn { box-shadow: inset 3px 0 0 #f5a524, var(--shadow); }
+.riff-notice.info { padding: 7px 14px; }
+.riff-notice button { all: unset; cursor: pointer; font-weight: 600; padding: 4px 8px; border-radius: 7px; white-space: nowrap; color: var(--accent); }
+.riff-notice button:hover { background: rgba(127, 127, 127, 0.14); }
+.riff-notice button.x { color: inherit; opacity: 0.5; font-weight: 400; }
+
+/* Settings history. */
+.riff-history { width: min(560px, calc(100vw - 24px)); }
+.riff-history-sub { margin: 0 0 12px; font-size: 13px; opacity: 0.65; }
+.riff-history-list { display: flex; flex-direction: column; font-size: 13px; }
+.riff-history-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 2px; border-top: 1px solid rgba(127, 127, 127, 0.18); }
+.riff-history-row b { display: block; font-weight: 550; overflow-wrap: anywhere; }
+.riff-history-row small { opacity: 0.55; }
+.riff-history-row button { all: unset; cursor: pointer; flex: none; padding: 5px 10px; border-radius: 8px; font-weight: 600; color: var(--accent); background: rgba(127, 127, 127, 0.1); }
+.riff-history-row button:hover { background: rgba(127, 127, 127, 0.2); }
+.riff-history-row button:disabled { opacity: 0.5; cursor: default; }
+.riff-sheet section[hidden] { display: none; }
+
+/* Toolbar on another side (settings.json "toolbar"). */
+:root[data-toolbar='left'] .riff-toolbar, :root[data-toolbar='right'] .riff-toolbar {
+  flex-direction: column; top: 50%; bottom: auto; transform: translateY(-50%); max-width: none; max-height: calc(100vh - 24px); overflow-x: visible; overflow-y: auto;
+}
+:root[data-toolbar='left'] .riff-toolbar { left: 12px; }
+:root[data-toolbar='right'] .riff-toolbar { left: auto; right: 12px; }
+:root[data-toolbar='left'] .riff-toolbar .riff-sep, :root[data-toolbar='right'] .riff-toolbar .riff-sep { width: 22px; height: 1px; margin: 4px 0; }
+:root[data-toolbar='left'] .riff-toolbar .riff-group, :root[data-toolbar='right'] .riff-toolbar .riff-group, :root[data-toolbar='left'] .riff-toolbar .riff-picker, :root[data-toolbar='right'] .riff-toolbar .riff-picker { flex-direction: column; }
+:root[data-toolbar='left'] .riff-toolbar .riff-pop { bottom: auto; top: 50%; left: calc(100% + 10px); transform: translateY(-50%); }
+:root[data-toolbar='right'] .riff-toolbar .riff-pop { bottom: auto; top: 50%; left: auto; right: calc(100% + 10px); transform: translateY(-50%); }
+:root[data-toolbar='left'] .riff-style, :root[data-toolbar='right'] .riff-style, :root[data-toolbar='left'] .riff-docbar, :root[data-toolbar='right'] .riff-docbar,
+:root[data-toolbar='top'] .riff-style, :root[data-toolbar='top'] .riff-docbar { bottom: max(14px, env(safe-area-inset-bottom)); }
+:root[data-toolbar='left'] .riff-embed-popover, :root[data-toolbar='right'] .riff-embed-popover { bottom: 70px; }
+:root[data-toolbar='top'] .riff-toolbar { top: 12px; bottom: auto; }
+:root[data-toolbar='top'] .riff-toolbar .riff-pop { bottom: auto; top: calc(100% + 10px); }
+:root[data-toolbar='top'] .riff-notices { top: 72px; }
+
+/* Dark theme (settings.json "theme": "dark"). Items keep their own colours; the board and Riff's controls go dark. */
+:root[data-theme='dark'] {
+  --bg: #161618; --dot: #2e2e33; --ink: #ececef; --panel: rgba(36, 36, 40, 0.92);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 24px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
+}
+:root[data-theme='dark'] .riff-btn { color: #d4d4d8; }
+:root[data-theme='dark'] .riff-btn:hover { background: rgba(255, 255, 255, 0.08); }
+:root[data-theme='dark'] .riff-btn.active { color: #fff; }
+:root[data-theme='dark'] .riff-sep, :root[data-theme='dark'] .riff-menu-sep { background: rgba(255, 255, 255, 0.12); }
+:root[data-theme='dark'] .riff-menu { background: rgba(38, 38, 42, 0.97); color: #ececef; box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 10px 32px rgba(0, 0, 0, 0.5); }
+:root[data-theme='dark'] .riff-sheet { background: #232326; color: #ececef; }
+:root[data-theme='dark'] .riff-sheet kbd { background: #34343a; color: #ececef; }
+:root[data-theme='dark'] .riff-swatch { box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.4); }
+:root[data-theme='dark'] .riff-crumbs, :root[data-theme='dark'] .riff-boardchip { color: #ececef; }
+:root[data-theme='dark'] .riff-text, :root[data-theme='dark'] .riff-label, :root[data-theme='dark'] .riff-arrow-label { color: var(--ink); }
+/* Paper-like items keep dark text. */
+:root[data-theme='dark'] .riff-note, :root[data-theme='dark'] .riff-doc, :root[data-theme='dark'] .riff-link, :root[data-theme='dark'] .riff-file { --ink: #1d1d1f; color: #1d1d1f; }
+/* The default near-black pen turns light, so what you drew stays visible (exports keep the real colour). */
+:root[data-theme='dark'] .riff-ink path[fill='#1d1d1f'], :root[data-theme='dark'] .riff-arrow [fill='#1d1d1f'] { fill: var(--ink); }
+:root[data-theme='dark'] .riff-arrow svg[stroke='#1d1d1f'] { stroke: var(--ink); }
+:root[data-theme='dark'] .riff-shape[style*='#1d1d1f'] { --c: var(--ink) !important; }
+:root[data-theme='dark'] .riff-text[style*='rgb(29, 29, 31)'], :root[data-theme='dark'] .riff-arrow-label[style*='rgb(29, 29, 31)'] { color: var(--ink) !important; }
+:root[data-theme='dark'] .riff-minimap canvas { background: #1f1f23; }
+:root[data-theme='dark'] .riff-minimap-head { color: #a1a1a6; }
