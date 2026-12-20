@@ -17,7 +17,7 @@ export const LIBRARY_GUIDE =
   'Their other boards: you can read every board in their library, but only change the one they are on. ' +
   'search_boards searches all boards at once by words (not meaning), so pass several phrasings in one call (synonyms, singular and plural, related words); ' +
   'list_boards with outline: true shows what each board holds; read_board and find_items take `board` to read any of them; ' +
-  'copy_items brings items from another board onto theirs. When you use something from a board, link it in your answer as [short label](riff://<board>/<item id>) ' +
+  'copy_items brings items from another board onto theirs (leave out `at` unless they named a place: Riff puts the copies where they can see them, clear of the chat). When you use something from a board, link it in your answer as [short label](riff://<board>/<item id>) ' +
   '(search hits give it as cite), so they can click it to fly there.'
 
 /** The link to an item on a board (or to the board itself), as agents write it. */

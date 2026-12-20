@@ -207,6 +207,24 @@ test('answers link to items: on this board the view flies there, on another boar
     return { underChat: a.x < c.right && b.x > c.left && a.y < c.bottom && b.y > c.top, onScreen: a.x >= 0 && a.y >= 0 && b.x <= innerWidth && b.y <= innerHeight }
   }, copiedNote.id)
   expect(clear).toEqual({ underChat: false, onScreen: true })
+  // Even when the agent names a spot under the chat, the copy moves out to where you can see it.
+  const vis = await page.evaluate(() => {
+    const app = (window as any).__riff.app
+    const c = document.querySelector('.riff-buddy-chat')!.getBoundingClientRect()
+    return app.camera.screenToWorld({ x: c.left + c.width / 2, y: c.top + c.height / 2 })
+  })
+  await page.waitForTimeout(400)
+  const c2 = await tool('copy_items', { from: 'Old notes', ids: [ids.old.c], at: vis })
+  expect(c2.error).toBeNull()
+  const clear2 = await page.evaluate((id) => {
+    const app = (window as any).__riff.app
+    const it = app.board.get(id)
+    const a = app.camera.worldToScreen({ x: it.x, y: it.y })
+    const b = app.camera.worldToScreen({ x: it.x + it.w, y: it.y + it.h })
+    const c = document.querySelector('.riff-buddy-chat')!.getBoundingClientRect()
+    return { underChat: a.x < c.right && b.x > c.left && a.y < c.bottom && b.y > c.top }
+  }, c2.data.top[0])
+  expect(clear2.underChat).toBe(false)
   // ...and the board it came from is untouched.
   const q3 = await tool('find_items', { board: 'Q3 plan', text: 'pricing' })
   expect(q3.data.count).toBe(1)

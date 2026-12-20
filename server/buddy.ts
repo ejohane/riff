@@ -49,7 +49,7 @@ export interface AskContext {
 export interface AskWhere {
   boardName: string
   board: Board
-  view: { visible: { x: number; y: number; w: number; h: number }; zoom: number; focus: string | null; selection: string[] } | null
+  view: { visible: { x: number; y: number; w: number; h: number }; open?: { x: number; y: number; w: number; h: number }; zoom: number; focus: string | null; selection: string[] } | null
   /** A PNG (base64) of what you see, or rejects. */
   picture: () => Promise<string>
 }
@@ -253,7 +253,7 @@ export const buddyPrompt = (
     const path = [...board.ancestors(focus.id)].reverse().concat(focus)
     lines.push(`They are inside: ${path.map((i) => `${i.type} "${title(i)}" (${i.id})`).join(' > ')}${ctx.page ? ', reading it as a page' : ''}${ctx.fullscreen ? ', full screen' : ''}.`)
   }
-  if (view) lines.push(`Their view (top-level board coordinates): ${JSON.stringify({ x: r1(view.visible.x), y: r1(view.visible.y), w: r1(view.visible.w), h: r1(view.visible.h) })}, zoom ${view.zoom}.`)
+  if (view) lines.push(`Their view (top-level board coordinates): ${JSON.stringify({ x: r1(view.visible.x), y: r1(view.visible.y), w: r1(view.visible.w), h: r1(view.visible.h) })}, zoom ${view.zoom}.${view.open ? ` Your chat covers part of it; the part they can see: ${JSON.stringify({ x: r1(view.open.x), y: r1(view.open.y), w: r1(view.open.w), h: r1(view.open.h) })}. Put anything you make there.` : ''}`)
   if (ctx.tool && ctx.tool !== 'select') lines.push(`Their tool: ${ctx.tool}.`)
   const sel = (view?.selection ?? []).map((i) => board.get(i)).filter(Boolean)
   if (sel.length) lines.push(`They have selected: ${JSON.stringify(sel.slice(0, 20).map((i) => summarize(board, i!)))}${sel.length > 20 ? ` and ${sel.length - 20} more` : ''}`)

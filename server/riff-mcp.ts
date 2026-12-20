@@ -190,7 +190,7 @@ mcp.registerTool(
       ids: z.array(z.string()).min(1).describe('Items to copy, from read_board, find_items or search_boards.'),
       board: boardArg,
       inside: z.string().optional().describe('Put the copies inside this nested board on the destination.'),
-      at: z.object({ x: z.number(), y: z.number() }).optional().describe('Where the middle of the copies goes, in the coordinates of where they land.'),
+      at: z.object({ x: z.number(), y: z.number() }).optional().describe('Leave out unless the person named a place: Riff then picks a free spot they can see (beside their work, clear of the chat). Otherwise where the middle of the copies goes, in the coordinates of where they land.'),
       show: z.boolean().optional().describe('Select the copies in the person\'s view (default true).'),
     },
   },

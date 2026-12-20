@@ -615,8 +615,12 @@ export class RiffHost {
       const b = boxUnion(level.map(itemBox))
       if (b) center = { x: b.x + b.w + 400 * k, y: b.y + b.h / 2 }
     }
-    // Land in a free spot near there, not on top of their work.
-    const avoid = dst.all().filter((i) => (i.parentId ?? null) === parent && i.type !== 'ink').map(itemBox)
+    // Never under the open chat, wherever the agent asked for it; and where Riff picks, not on top of their work either.
+    const covered = v?.open ? coveredByChat(v.visible, v.open) : null
+    const avoid = [
+      ...(covered ? [covered] : []),
+      ...(args.at ? [] : dst.all().filter((i) => (i.parentId ?? null) === parent && i.type !== 'ink').map(itemBox)),
+    ]
     const r = copyItems(src, dst, ids, { parent, center, fit, avoid })
     const n = Object.keys(r.created).length
     this.buddy.action(`Copied ${n} item${n === 1 ? '' : 's'} from “${fromName}”`)
@@ -799,6 +803,13 @@ const describeOps = (ops: BoardOp[]) => {
   const parts = [n('create') && `made ${n('create')} item${n('create') === 1 ? '' : 's'}`, n('update') && `changed ${n('update')}`, n('move') && `moved ${n('move')}`, n('delete') && `deleted ${n('delete')}`].filter(Boolean)
   const s = parts.join(', ') || `${ops.length} change${ops.length === 1 ? '' : 's'}`
   return s.charAt(0).toUpperCase() + s.slice(1) + ' on the board'
+}
+
+/** The part of the view the chat covers: the view less its open area (a strip on the right or at the bottom). */
+const coveredByChat = (view: { x: number; y: number; w: number; h: number }, open: { x: number; y: number; w: number; h: number }) => {
+  if (open.w < view.w - 1) return { x: open.x + open.w, y: view.y, w: view.x + view.w - (open.x + open.w), h: view.h }
+  if (open.h < view.h - 1) return { x: view.x, y: open.y + open.h, w: view.w, h: view.y + view.h - (open.y + open.h) }
+  return null
 }
 
 const READ_TOOLS = new Set(['read_board', 'find_items', 'list_comments'])
