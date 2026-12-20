@@ -27,6 +27,10 @@ const serverLog = []
 server.stderr.on('data', (d) => serverLog.push(String(d)))
 const BASE = await new Promise((ok) => server.stdout.on('data', (d) => { serverLog.push(String(d)); const m = /running at (\S+)/.exec(String(d)); if (m) ok(m[1]) }))
 
+process.on('exit', () => server.kill())
+process.on('uncaughtException', (e) => { console.error(e); process.exit(1) })
+process.on('unhandledRejection', (e) => { console.error(e); process.exit(1) })
+
 const tool = async (name, a = {}) => {
   const r = await (await fetch(`${BASE}/riff/tool`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, args: a }) })).json()
   return r.isError ? { error: r.content[0].text } : JSON.parse(r.content[0].text)
@@ -121,7 +125,9 @@ const clickLink = async (...sels) => {
   if (!sel) { transcript.steps.push({ at: stamp(), missingLink: sels }); return null }
   const el = page.locator(sel).last()
   const target = { board: await el.getAttribute('data-board'), item: await el.getAttribute('data-item') }
-  const box = await el.boundingBox()
+  // A link can wrap over two lines: aim at its widest line, not the middle of the box around both.
+  await el.scrollIntoViewIfNeeded()
+  const box = await el.evaluate((e) => { const r = [...e.getClientRects()].sort((a, b) => b.width - a.width)[0]; return { x: r.x, y: r.y, width: r.width, height: r.height } })
   await page.mouse.move(box.x + Math.min(30, box.width / 2), box.y + box.height / 2, { steps: 25 })
   await sleep(500)
   await page.mouse.click(box.x + Math.min(30, box.width / 2), box.y + box.height / 2)

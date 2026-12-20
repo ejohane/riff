@@ -55,6 +55,8 @@ export interface HostInfo {
 /** What a connected view last reported: where its camera is and what is selected. */
 interface ViewState {
   visible: { x: number; y: number; w: number; h: number }
+  /** The part of the view not covered by the agent's chat, when it is open. */
+  open?: { x: number; y: number; w: number; h: number }
   zoom: number
   focus: string | null
   selection: string[]
@@ -121,7 +123,7 @@ class Room {
         return
       }
       if (msg.t === 'view') {
-        this.lastView = { visible: msg.visible, zoom: msg.zoom, focus: msg.focus ?? null, selection: msg.selection ?? [], at: Date.now() }
+        this.lastView = { visible: msg.visible, ...(msg.open ? { open: msg.open } : {}), zoom: msg.zoom, focus: msg.focus ?? null, selection: msg.selection ?? [], at: Date.now() }
         this.views.set(ws, this.lastView)
       } else if (typeof msg.t === 'string' && msg.t.startsWith('buddy-')) {
         // Speaking counts as using this tab: it is the one the agent works in.
@@ -603,8 +605,10 @@ export class RiffHost {
     let fit: { w: number; h: number } | undefined
     if (args.at && typeof args.at.x === 'number' && typeof args.at.y === 'number') center = { x: ox + args.at.x * k, y: oy + args.at.y * k }
     else if (v && v.at > 0 && (args.board == null || this.rooms.get(toName)?.views.size)) {
-      center = { x: v.visible.x + v.visible.w / 2, y: v.visible.y + v.visible.h / 2 }
-      fit = { w: v.visible.w, h: v.visible.h }
+      // Where they can see it: the view, less the chat panel when it is open.
+      const area = v.open ?? v.visible
+      center = { x: area.x + area.w / 2, y: area.y + area.h / 2 }
+      fit = { w: area.w, h: area.h }
     } else {
       // Nobody is looking: beside what is already there.
       const level = dst.all().filter((i) => (i.parentId ?? null) === parent)

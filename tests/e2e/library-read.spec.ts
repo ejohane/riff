@@ -197,6 +197,16 @@ test('answers link to items: on this board the view flies there, on another boar
   expect(m2.text).toMatch(/Copied \[Pricing: \$12 per seat, annual only\]\(riff:\/\/Q3%20plan\//)
   const copiedNote = await page.evaluate(() => (window as any).__riff.app.board.all().find((i: any) => i.text === 'Pricing: $12 per seat, annual only'))
   expect(copiedNote).toBeTruthy()
+  // It lands where you can see it: in the view, not under the open chat.
+  const clear = await page.evaluate((id) => {
+    const app = (window as any).__riff.app
+    const it = app.board.get(id)
+    const a = app.camera.worldToScreen({ x: it.x, y: it.y })
+    const b = app.camera.worldToScreen({ x: it.x + it.w, y: it.y + it.h })
+    const c = document.querySelector('.riff-buddy-chat')!.getBoundingClientRect()
+    return { underChat: a.x < c.right && b.x > c.left && a.y < c.bottom && b.y > c.top, onScreen: a.x >= 0 && a.y >= 0 && b.x <= innerWidth && b.y <= innerHeight }
+  }, copiedNote.id)
+  expect(clear).toEqual({ underChat: false, onScreen: true })
   // ...and the board it came from is untouched.
   const q3 = await tool('find_items', { board: 'Q3 plan', text: 'pricing' })
   expect(q3.data.count).toBe(1)
