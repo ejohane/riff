@@ -1,6 +1,7 @@
 import type { Board, Item, NoteItem } from '../../core/board'
 import { applyFrame, baseEl, type ItemView } from './types'
 import { fitNoteScale, NOTE_PAD } from './fitText'
+import { defineItemView } from '../itemViews'
 
 // Notes measure in one batch after the DOM writes of a frame, so mounting a
 // board full of notes lays the page out once, not once per note.
@@ -88,3 +89,6 @@ export class NoteView implements ItemView {
     this.el.remove()
   }
 }
+
+// The sticky note's view, added like any extension's.
+defineItemView('note', (item, ctx) => new NoteView(item as NoteItem, ctx.board))

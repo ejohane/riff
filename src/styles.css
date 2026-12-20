@@ -485,3 +485,10 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
   .riff-pagebar { top: max(8px, env(safe-area-inset-top)); transform: none; flex-direction: row; right: 8px; padding: 3px; }
   .riff-pagebar .riff-btn { width: 36px; height: 36px; }
 }
+
+/* Items from extensions, and the placeholder when the extension is missing. */
+.riff-ext { overflow: hidden; }
+.riff-ext-body { position: absolute; inset: 0; }
+.riff-ext-error { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center; font-size: 13px; color: #b42318; background: #fff5f5; border: 1px dashed #e5484d; border-radius: 8px; }
+.riff-placeholder { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; padding: 10px; text-align: center; border: 1.5px dashed #a1a1a6; border-radius: 10px; background: rgba(127, 127, 127, 0.06); color: #6e6e73; font-size: 13px; overflow: hidden; }
+.riff-placeholder b { font-size: 15px; color: var(--ink); }

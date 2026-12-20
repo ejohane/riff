@@ -363,6 +363,7 @@ export class Toolbar {
       arrow: ['color', 'stroke', 'dash', 'route', 'heads', 'text'],
       text: ['color', 'text', 'align'],
       note: [],
+      custom: [],
       embed: [],
       doc: [],
       board: ['color'],

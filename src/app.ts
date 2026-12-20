@@ -1,5 +1,6 @@
 import { effect, signal } from '@preact/signals-core'
 import { IndexeddbPersistence } from 'y-indexeddb'
+import { canDive, itemTypeNamed, itemTypeOf } from './core/itemTypes'
 import { Board } from './core/board'
 import { Camera, MAX_ZOOM, unitFor, type CameraState } from './core/camera'
 
@@ -10,7 +11,7 @@ import { ARROW_LABEL_SIZES, AppState, LABEL_SIZES, TEXT_SIZES, type TextSize, ty
 import { alignPatches, distributePatches, type AlignKind } from './core/arrange'
 import { boxUnion } from './core/geom'
 import { movePatches } from './core/transform'
-import { DIVEABLE, itemBox, type Align, type ArrowHead, type ArrowRoute, type Dash } from './core/board'
+import { itemBox, type Align, type ArrowHead, type ArrowRoute, type Dash } from './core/board'
 import { exportSvg, svgToPng } from './export/svg'
 import { ContextMenu, ShortcutSheet } from './ui/menu'
 import { Mold } from './mold/mold'
@@ -372,6 +373,20 @@ export class App {
     return id
   }
 
+  /** A new item of an extension's type, in the middle of the view (or at a point). */
+  addCustom(type: string, data: Record<string, unknown> = {}, at?: { x: number; y: number }) {
+    const spec = itemTypeNamed(type)
+    const size = spec?.size ?? { w: 240, h: 180 }
+    const u = unitFor(this.camera.z)
+    const c = at ?? this.viewportCenter()
+    this.board.stopCapturing()
+    const id = this.board.create({ type: 'custom', custom: type, x: c.x - (size.w / 2) * u, y: c.y - (size.h / 2) * u, w: size.w * u, h: size.h * u, s: u, data: { ...structuredClone(spec?.data ?? {}), ...data } })
+    this.board.stopCapturing()
+    this.state.tool.value = 'select'
+    this.state.select([id])
+    return id
+  }
+
   /** A new, empty board inside this one, sized to fill most of the screen. */
   addBoard() {
     const c = this.viewportCenter()
@@ -393,7 +408,7 @@ export class App {
    */
   diveInto(id: string) {
     const it = this.board.get(id)
-    if (!it || !DIVEABLE.has(it.type)) return
+    if (!it || !canDive(it)) return
     const cur = this.state.focus.peek()
     if (cur !== id) this.diveStack.push({ id, cam: { ...this.camera.state.peek() } })
     this.camera.animateTo(this.diveView(it), 420)
@@ -481,7 +496,7 @@ export class App {
    */
   private fullscreenView(it: Item) {
     if (it.type === 'doc') return this.pageView(it)
-    const cap = it.type === 'note' ? 2.5 / (it.s ?? 1) : MAX_ZOOM
+    const cap = itemTypeOf(it)?.maxZoom?.(it) ?? MAX_ZOOM
     return this.camera.fitState(itemBox(it), 0, cap)
   }
 
@@ -505,7 +520,7 @@ export class App {
     const sel = [...this.state.selection.peek()]
     if (sel.length === 1) {
       const it = this.board.get(sel[0])
-      if (it && DIVEABLE.has(it.type)) return it.id
+      if (it && canDive(it)) return it.id
     }
     return sel.length ? null : this.state.focus.peek()
   }
@@ -513,7 +528,7 @@ export class App {
   /** Make an item take the whole window, with nothing of the board around it. */
   enterFullscreen(id = this.expandTarget()) {
     const it = id ? this.board.get(id) : undefined
-    if (!it || !DIVEABLE.has(it.type)) return
+    if (!it || !canDive(it)) return
     this.fsDived = this.state.focus.peek() !== it.id
     if (this.fsDived) this.diveInto(it.id)
     this.state.select([])
@@ -566,7 +581,7 @@ export class App {
     if (!id) return
     this.state.editing.value = null
     const top = this.diveStack.length && this.diveStack[this.diveStack.length - 1].id === id ? this.diveStack.pop() : undefined
-    const parent = this.board.ancestors(id).find((a) => DIVEABLE.has(a.type))
+    const parent = this.board.ancestors(id).find((a) => canDive(a))
     this.state.focus.value = parent?.id ?? null
     this.state.select([id])
     if (!animate) return
@@ -610,7 +625,7 @@ export class App {
       if (fi && away) {
         this.diveStack = this.diveStack.filter((d) => d.id !== f)
         this.state.editing.value = null
-        const parent = this.board.ancestors(f!).find((a) => DIVEABLE.has(a.type))
+        const parent = this.board.ancestors(f!).find((a) => canDive(a))
         this.state.focus.value = parent?.id ?? null
       }
       clearTimeout(timer)
@@ -626,7 +641,7 @@ export class App {
         const inside = new Set(f2 ? this.board.ancestors(f2).map((a) => a.id) : [])
         for (const id of hits) {
           const it = this.board.get(id)
-          if (!it || !DIVEABLE.has(it.type) || it.id === this.state.focus.peek()) continue
+          if (!it || !canDive(it) || it.id === this.state.focus.peek()) continue
           // Already inside it: the board around the open item is not somewhere to dive.
           if (inside.has(it.id)) continue
           if (this.renderer.hiddenByCard(it.id)) continue
@@ -659,7 +674,7 @@ export class App {
       if (!f) return
       const it = this.board.get(f)
       if (!it) return
-      const chain = [...this.board.ancestors(f).filter((a) => DIVEABLE.has(a.type)).reverse(), it]
+      const chain = [...this.board.ancestors(f).filter((a) => canDive(a)).reverse(), it]
       el.innerHTML = ''
       const crumb = (label: string, id: string | null) => {
         const b = document.createElement('button')
@@ -1112,7 +1127,7 @@ export class App {
         // board, or edit the selected shape's label.
         const id = [...this.state.selection.peek()][0]
         const it = this.board.get(id)
-        if (it && DIVEABLE.has(it.type) && !it.locked) {
+        if (it && canDive(it) && !it.locked) {
           e.preventDefault()
           this.diveInto(id)
         } else if (it && it.type !== 'ink') {

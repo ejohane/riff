@@ -3,55 +3,10 @@
  * with safe mode, automatic switch-off and a history. Each test runs its own
  * dev server with its own ~/.riff (RIFF_HOME) and boards folder.
  */
-import { expect, test, type Page } from '@playwright/test'
-import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync, existsSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { expect, test } from '@playwright/test'
+import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-
-const startDev = async () => {
-  const root = mkdtempSync(join(tmpdir(), 'riff-mold-'))
-  const home = join(root, 'riff-home')
-  const env = { ...(process.env as Record<string, string>), RIFF_HOME: home, RIFF_BOARDS: join(root, 'boards'), RIFF_VITE_CACHE: join(root, 'vite') }
-  const port = 20000 + Math.floor(Math.random() * 20000)
-  const proc = spawn('node', ['node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort', '--bypass-lock'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
-  let output = ''
-  for (const s of [proc.stdout, proc.stderr]) s.on('data', (d) => (output += d))
-  const url = `http://localhost:${port}`
-  const up = () => fetch(`${url}/riff/info`).then((r) => r.ok, () => false)
-  for (let i = 0; !(await up()); i++) {
-    if (i < 100 && proc.exitCode === null) await new Promise((r) => setTimeout(r, 100))
-    else throw (proc.kill(), new Error(`The dev server did not start (exit code ${proc.exitCode}):\n${output}`))
-  }
-  const write = (file: string, text: string) => {
-    mkdirSync(join(home, file, '..'), { recursive: true })
-    writeFileSync(join(home, file), text)
-  }
-  return { url, home, write, stop: () => new Promise<void>((r) => (proc.exitCode !== null || proc.signalCode ? r() : (proc.once('exit', () => r()), proc.kill()))) }
-}
-type Dev = Awaited<ReturnType<typeof startDev>>
-
-const open = async (page: Page, dev: Dev, query = '') => {
-  await page.goto(`${dev.url}/?board=mold${query}`)
-  await page.waitForFunction(() => document.body.dataset.ready === 'true')
-  // Marks this page: if Riff reloaded it, the mark would be gone.
-  await page.evaluate(() => ((window as any).__noReload = true))
-}
-const status = (page: Page) => page.evaluate(() => Object.fromEntries([...(window as any).__riff.app.mold.status.values()].map((s: any) => [s.name, s.state])))
-const notReloaded = (page: Page) => page.evaluate(() => (window as any).__noReload === true)
-const addNotes = (page: Page, n: number) =>
-  page.evaluate((n) => {
-    const app = (window as any).__riff.app
-    for (let i = 0; i < n; i++) app.board.create({ type: 'note', x: 40 * i, y: 30 * i, w: 200, h: 200, text: `note ${i}`, color: '#fff3a3' })
-  }, n)
-const notePositions = (page: Page) =>
-  page.evaluate(() =>
-    (window as any).__riff.app.board
-      .all()
-      .filter((i: any) => i.type === 'note' && i.text.startsWith('note '))
-      .sort((a: any, b: any) => a.text.localeCompare(b.text))
-      .map((i: any) => [i.x, i.y]),
-  )
+import { addNotes, notePositions, notReloaded, open, startDev, status, type Dev } from './riffHome'
 
 const GRID = (label = 'Lay out notes in a grid') => `export default function (riff: any) {
   riff.addCommand({

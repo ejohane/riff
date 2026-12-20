@@ -1,7 +1,8 @@
 import './nav.css'
 import type { App } from '../app'
+import { canDive, itemTypeOf } from '../core/itemTypes'
 import { MAX_ZOOM, MIN_ZOOM, type CameraState } from '../core/camera'
-import { DIVEABLE, itemBox, type Item } from '../core/board'
+import { itemBox, type Item } from '../core/board'
 import { clamp, type Box } from '../core/geom'
 import { BOOKMARK_LINK, Bookmarks, type Bookmark } from './bookmarks'
 import { easeInOut, flight, flightMs, type View } from './flight'
@@ -181,7 +182,7 @@ export class Navigator {
       this.app.state.select([])
       this.flyTo(this.app.diveView(it))
     } else {
-      const ctx = this.app.board.ancestors(id).find((a) => DIVEABLE.has(a.type)) ?? null
+      const ctx = this.app.board.ancestors(id).find((a) => canDive(a)) ?? null
       this.app.setFocus(ctx?.id ?? null)
       this.app.state.select(it.locked ? [] : [id])
       this.flyTo(this.landing(it, ctx))
@@ -288,7 +289,7 @@ export class Navigator {
     let bestArea = 0
     for (const id of this.app.renderer.index.query(vp)) {
       const it = this.app.board.get(id)
-      if (!it || it.parentId || !(it.type === 'board' || it.type === 'doc' || it.type === 'note' || (it.type === 'shape' && it.text))) continue
+      if (!it || it.parentId || !(it.type === 'board' || it.type === 'doc' || !!itemTypeOf(it)?.title || (it.type === 'shape' && it.text))) continue
       const b = itemBox(it)
       const ix = Math.max(0, Math.min(b.x + b.w, vp.x + vp.w) - Math.max(b.x, vp.x))
       const iy = Math.max(0, Math.min(b.y + b.h, vp.y + vp.h) - Math.max(b.y, vp.y))

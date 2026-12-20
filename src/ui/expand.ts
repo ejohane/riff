@@ -1,6 +1,6 @@
 import { effect } from '@preact/signals-core'
 import type { App } from '../app'
-import { DIVEABLE } from '../core/board'
+import { canDive } from '../core/itemTypes'
 import { frameAABB } from '../core/rotation'
 
 export const ICON_OPEN = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg>`
@@ -76,7 +76,7 @@ export class ExpandButton {
     const id = this.id
     const it = id ? board.get(id) : undefined
     const show =
-      !!it && DIVEABLE.has(it.type) && !it.locked && !this.pressing &&
+      !!it && canDive(it) && !it.locked && !this.pressing &&
       state.tool.peek() === 'select' && state.focus.peek() !== it.id &&
       state.editing.peek() !== it.id && !state.fullscreen.peek()
     this.el.hidden = !show

@@ -1,4 +1,5 @@
 import { effect } from '@preact/signals-core'
+import { itemTypeOf } from '../core/itemTypes'
 import { itemBox, type Item } from '../core/board'
 import type { Box } from '../core/geom'
 import type { Navigator } from './navigator'
@@ -146,6 +147,13 @@ export class Minimap {
       const b = itemBox(it)
       const [x, y, w, h] = r(b)
       if (x > W || y > H || x + w < 0 || y + h < 0) continue
+      // Item types that give their own colour: the note, extensions' types.
+      const spec = itemTypeOf(it)
+      if (spec) {
+        g.fillStyle = spec.color?.(it) ?? '#d8d8dc'
+        g.fillRect(x, y, w, h)
+        continue
+      }
       switch (it.type) {
         case 'board':
           g.fillStyle = mix(it.color, 0.12)
@@ -153,10 +161,6 @@ export class Minimap {
           g.strokeStyle = mix(it.color, 0.6)
           g.lineWidth = 1
           g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1)
-          break
-        case 'note':
-          g.fillStyle = it.color
-          g.fillRect(x, y, w, h)
           break
         case 'doc':
         case 'pdf':
