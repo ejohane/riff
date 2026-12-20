@@ -84,6 +84,10 @@ const mcp = new McpServer(
       'Use get_view to see what they are looking at and what they selected, read_board to read items, apply_ops to change the board ' +
       '(batch related changes into one call), show to move their view, and snapshot to look at the board as an image. ' +
       'Only change the board when the person asks. ' +
+      'The library holds all of the person\'s boards and you can read every one of them, but only change the board they are on (it is read only across boards). ' +
+      'list_boards with outline: true gives each board\'s outline; search_boards searches every board at once by words, so send several phrasings (synonyms, singular and plural, related terms); ' +
+      'read_board and find_items read any board by name; copy_items brings items from another board onto the one they are on. ' +
+      'When you answer with something from a board, link it as [short label](riff://<board>/<item id>) (search hits carry it as cite) so the person can click to fly there. ' +
       'The person can also leave comments on the board: list_comments shows them, reply_comment answers one. ' +
       'Beyond the board, use_app runs anything the person can do in the app (navigation, diving, tools, the pointer, keys, search, bookmarks, the library), ' +
       'get_screen says what the app is showing, and point_at moves your companion cursor to show the person something. ' +
@@ -110,8 +114,10 @@ mcp.registerTool(
   'list_boards',
   {
     title: 'List boards',
-    description: 'The boards in this Riff: name, when last saved, how many browser tabs show it, and its link.',
-    inputSchema: {},
+    description:
+      'Every board in the library: name, when last saved, how many browser tabs show it, whether you may change it, and the board the person is on. ' +
+      'With outline: true, also what each board holds (item counts, the titled things at its top level, its nested boards), so you know where to look before reading.',
+    inputSchema: { outline: z.boolean().optional().describe('Include an outline of every board.') },
   },
   (input) => forward('list_boards', input),
 )
@@ -122,6 +128,7 @@ mcp.registerTool(
     title: 'Read the board',
     description:
       'Read items as structured data: id, type, position and size, text, colours, arrow ends, document text as markdown. ' +
+      'Works on any board in the library (pass `board`); boards the person is not on are read only. ' +
       'By default reads the top level. Pass `inside` with a board/document/embed id to read what is inside it, in its own coordinates. ' +
       'Items with `children` contain more items.',
     inputSchema: {
@@ -140,7 +147,7 @@ mcp.registerTool(
   'find_items',
   {
     title: 'Find items',
-    description: 'Search the whole board (every depth) by text and/or type. Matches shape labels, notes, text, arrow labels, board titles, embed titles and URLs, and document text.',
+    description: 'Search one whole board (every depth) by text and/or type. Matches shape labels, notes, text, arrow labels, board titles, embed titles and URLs, and document text. To search every board, use search_boards.',
     inputSchema: {
       board: boardArg,
       text: z.string().optional(),
@@ -149,6 +156,45 @@ mcp.registerTool(
     },
   },
   (input) => forward('find_items', input),
+)
+
+mcp.registerTool(
+  'search_boards',
+  {
+    title: 'Search every board',
+    description:
+      'Search all the boards in the library at once (every depth: notes, shapes, text, documents, nested board titles, links, file names). ' +
+      'It matches words, not meaning: every word of a query must appear. So send several phrasings of what you are after in one call ' +
+      '(e.g. ["pricing", "price", "what we charge", "cost per seat"]). Hits found by more phrasings come first. ' +
+      'Each hit names its board, item id, where it sits, and a cite link to paste into your answer. Read more with read_board (board, inside).',
+    inputSchema: {
+      queries: z.array(z.string().min(1)).min(1).max(12).describe('Several phrasings. Quotes keep a phrase together.'),
+      boards: z.array(z.string()).optional().describe('Only these boards.'),
+      type: z.enum(['shape', 'arrow', 'text', 'note', 'board', 'doc', 'embed', 'link', 'image', 'pdf', 'media', 'file', 'custom', 'app']).optional(),
+      limit: z.number().int().positive().max(100).optional().describe('Default 30.'),
+    },
+  },
+  (input) => forward('search_boards', input),
+)
+
+mcp.registerTool(
+  'copy_items',
+  {
+    title: 'Copy items from another board',
+    description:
+      'Copy items (and everything inside them) from any board onto the board the person is on. The other board is not changed. ' +
+      'Documents keep their text, pictures and files their bytes, arrows the shapes they join. By default the copies land in the middle of what the person ' +
+      'is looking at (inside the nested board they are in), sized to read well, and get selected so they see them. Answers with the new ids.',
+    inputSchema: {
+      from: z.string().describe('The board to copy from.'),
+      ids: z.array(z.string()).min(1).describe('Items to copy, from read_board, find_items or search_boards.'),
+      board: boardArg,
+      inside: z.string().optional().describe('Put the copies inside this nested board on the destination.'),
+      at: z.object({ x: z.number(), y: z.number() }).optional().describe('Where the middle of the copies goes, in the coordinates of where they land.'),
+      show: z.boolean().optional().describe('Select the copies in the person\'s view (default true).'),
+    },
+  },
+  (input) => forward('copy_items', input),
 )
 
 mcp.registerTool(

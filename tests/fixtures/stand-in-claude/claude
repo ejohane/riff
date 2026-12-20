@@ -43,6 +43,9 @@ const call = async (name, args = {}) => {
 }
 const app = (command, args = {}) => call('use_app', { command, args })
 const titleOf = (i) => i?.title || i?.text || i?.type
+// A real agent thinks of phrasings itself; the stand-in has a tiny list.
+const RELATED = { pricing: ['price', 'charge', 'cost'], price: ['pricing', 'charge', 'cost'], launch: ['release', 'ship'], interviews: ['interview', 'user research'], risks: ['risk', 'concern'] }
+const phrasings = (t) => [t, ...(RELATED[t] ?? [t.endsWith('s') ? t.slice(0, -1) : t + 's'])]
 
 let reply
 try {
@@ -91,6 +94,30 @@ try {
     await call('point_at', { ids: [r.created.c], say: 'Decide here' })
     await pause(1200)
     reply = 'I drew a three-step flow next to your work: **Idea → Sketch → Good?** Want me to add the "no" path?'
+  } else if (/\b(bring|copy|pull)\b/.test(s) && /(here|over|onto)/.test(s)) {
+    // Copy from another board onto this one: find it everywhere, then copy the best hit.
+    const topic = /(?:bring|copy|pull) (?:over )?(?:the |my |our )?([\w-]+)/.exec(s)?.[1] ?? ''
+    const found = await call('search_boards', { queries: phrasings(topic) })
+    const hit = found.hits.find((h) => h.board !== board)
+    if (!hit) reply = `I couldn't find "${topic}" on your other boards.`
+    else {
+      const r = await call('copy_items', { from: hit.board, ids: [hit.id] })
+      await pause(900)
+      reply = `Copied ${hit.cite} from **${hit.board}** into the middle of your view. The original stays where it was.`
+      log({ copied: r })
+    }
+  } else if (/(other boards|all (of )?my boards|every board|across|anywhere)/.test(s)) {
+    // Look across the library with several phrasings, then answer with links.
+    const topic = (/\babout (?:the |our |my )?([\w-]+)/.exec(s) ?? /\b(?:find|for) (?:the |our |my )?([\w-]+)/.exec(s))?.[1] ?? s.split(/\s+/).pop()
+    const found = await call('search_boards', { queries: phrasings(topic) })
+    if (!found.count) reply = `Nothing about "${topic}" on any of your ${found.boardsSearched} boards.`
+    else {
+      const boards = Object.keys(found.perBoard)
+      reply = [
+        `"${topic}" comes up on ${boards.length} board${boards.length === 1 ? '' : 's'} (I searched ${found.boardsSearched}, with ${found.queries.length} phrasings):`,
+        ...found.hits.slice(0, 6).map((h) => `- ${h.cite} on **${h.board}**${h.path ? ` (in ${h.path.join(' › ')})` : ''}`),
+      ].join('\n')
+    }
   } else if (/library|my boards|which boards/.test(s)) {
     const list = await call('list_boards')
     await app('open_library')

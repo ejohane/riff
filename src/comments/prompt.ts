@@ -1,6 +1,7 @@
 import type { Board } from '../core/board'
 import type { Box } from '../core/geom'
 import { summarize } from '../agent/boardTools'
+import { LIBRARY_GUIDE } from '../agent/libraryTools'
 import { itemBox } from '../core/board'
 import type { CommentStore, CommentThread } from './model'
 
@@ -200,7 +201,7 @@ export const commentPrompt = (store: CommentStore, t: CommentThread, boardName: 
   lines.push(`What the comment is about, in full${more(ctx.more.target)}: ${JSON.stringify(ctx.target)}`)
   lines.push(`Nearby and connected items${more(ctx.more.nearby)}: ${JSON.stringify(ctx.nearby)}`)
   lines.push(`The rest of ${ctx.inside ? 'this nested board' : 'the board'}, titles only${more(ctx.more.outline)}: ${JSON.stringify(ctx.outline)}`)
-  if (opts.tools) lines.push('Read anything else you need with the riff tools (read_board, find_items, snapshot) rather than guessing.')
+  if (opts.tools) lines.push('Read anything else you need with the riff tools (read_board, find_items, snapshot) rather than guessing. ' + LIBRARY_GUIDE)
   lines.push('')
   if (history.length) {
     lines.push('The conversation in this comment so far:')

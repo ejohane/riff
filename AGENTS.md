@@ -58,6 +58,7 @@ the folder can't do it, or when the person asks for a change to Riff itself.
 **Companion** (`src/buddy/`): the glowing cursor the agent drives. `commandList.ts` lists everything it can do in the app (`use_app`, including `run_command` for extensions' commands); `commands.ts` runs them through the cursor.
 
 **Agents** (`src/agent/boardTools.ts`): pure board tools (`readBoard`, `findItems`, `applyOps`, `summarize`) shared by the server, extensions (`riff.apply`) and tests. `server/opsHelp.ts` is the `apply_ops` help text.
+- The whole library (`src/agent/libraryTools.ts`, `copyItems.ts`): `search_boards` runs the board search over every board with several phrasings, `list_boards` `outline`, `read_board`/`find_items` on any board (boards nobody has open are read from their files, never opened or written), `copy_items` copies items (with document text, file bytes, arrows, groups) onto the person's board. Read only across boards: `RiffHost.canChange` lets an agent change only a board open in a browser (or one whose comment it is answering, or any board when no browser is open at all). Answers link items as `riff://<board>/<item id>`; `src/comments/format.ts` turns them into links and `App.followAgentLinks` flies there or opens that board at the item.
 
 **Server** (`server/`)
 - `host.ts`: `RiffHost`, the HTTP and WebSocket side: `/riff/tool` (local programs only), `/riff/sync`, library, unfurl, agents, `/riff/home`.
@@ -69,7 +70,7 @@ the folder can't do it, or when the person asks for a change to Riff itself.
 ## House rules
 
 - Words: follow `docs/glossary.md`. Code word "frame" only means an item's box.
-- Anything an agent can do on a board goes through `applyOps`, so people, extensions and agents share one path. New item fields need: the type in `board.ts`, `boardTools.ts` create/update/summarize, `opsHelp.ts`, and the `find_items` enum in `riff-mcp.ts`.
+- Anything an agent can do on a board goes through `applyOps`, so people, extensions and agents share one path (the one exception is `copy_items`, which has to carry document text and file bytes `applyOps` can't express). New item fields need: the type in `board.ts`, `boardTools.ts` create/update/summarize, `opsHelp.ts`, and the `find_items` enum in `riff-mcp.ts`.
 - Every user-visible change is one undo step (`board.stopCapturing()` around it).
 - Board-carried code (apps) is always sandboxed: no same-origin, CSP `default-src 'none'`. Local extensions in `~/.riff` are trusted code.
 - Known flaky e2e: "double-click an arrow to label it"; library "make boards, switch between them" times out under full-suite load.

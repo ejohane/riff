@@ -14,6 +14,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Board } from '../src/core/board'
 import { summarize } from '../src/agent/boardTools'
+import { LIBRARY_GUIDE } from '../src/agent/libraryTools'
 import { itemBox } from '../src/core/board'
 import { agentList, chosenAgent, riffMcpCommand, runAgent, type Agent, type AgentChoice, type Running } from './agents'
 
@@ -77,6 +78,7 @@ const TOOLS_GUIDE = [
   '- use_app: run any command the person can (zoom, go to, dive in and out, select, style, align, group, undo, pick a tool, draw or drag with the pointer, press keys, type, search, bookmarks, the library: open, make, rename boards). Your cursor flies to where each one happens, so they watch you do it.',
   '- apply_ops: change many items at once (fastest for building things). Your cursor goes to show what changed.',
   '- point_at: move your cursor to items or a spot with a word or two, to show them what you mean ("this one").',
+  '- ' + LIBRARY_GUIDE,
   'Only do what they ask. When they ask about "this", "here" or "these", it is what they selected, what their pointer is over, or what is in view.',
 ].join('\n')
 
