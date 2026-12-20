@@ -544,14 +544,15 @@ export class LibraryScreen {
     }
   }
 
-  async remove(name: string) {
+  /** Delete a board, with Undo. Resolves false (and says why on screen) when it couldn't be deleted. */
+  async remove(name: string): Promise<boolean> {
     this.hideMenu()
     let removed: Removed
     try {
       removed = await this.opts.library.remove(name)
     } catch (e) {
       this.setStatus((e as Error).message)
-      return
+      return false
     }
     const wasCurrent = name === this.opts.current
     if (wasCurrent) {
@@ -565,6 +566,7 @@ export class LibraryScreen {
       this.active = name
       await this.refresh()
     })
+    return true
   }
 
   private showMenu(name: string, x: number, y: number, alignRight = false) {
