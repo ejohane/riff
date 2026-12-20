@@ -25,7 +25,7 @@ test('the board button and the library header show the Riff logo', async ({ page
   await page.waitForSelector('body[data-ready=true]')
   const chip = page.getByTestId('board-chip')
   await expect(chip.locator(`svg rect[fill="${BLUE}"]`)).toHaveCount(1)
-  await chip.click()
+  await page.getByTestId('board-library').click()
   const logo = page.locator('.riff-lib-logo')
   await expect(logo).toBeVisible()
   await expect(logo).toHaveAttribute('aria-label', 'Riff')
