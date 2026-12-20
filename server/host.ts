@@ -455,7 +455,8 @@ export class RiffHost {
     req.on('end', () => {
       try {
         const a = chooseAgent(JSON.parse(Buffer.concat(chunks).toString('utf8')).agent)
-        this.log(`comments are answered by ${a.name}`)
+        this.log(`comments and your companion are answered by ${a.name}`)
+        this.buddy.agentChanged()
         send(200, agentList())
       } catch (e) {
         send(400, { error: (e as Error).message })

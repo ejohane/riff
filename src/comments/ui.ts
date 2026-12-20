@@ -258,6 +258,7 @@ export class CommentLayer {
     this.draft = d
     this.openId = 'draft'
     this.renderPanel()
+    if (this.app.live) void this.loadAgents()
     this.schedule()
     requestAnimationFrame(() => this.panel.querySelector('textarea')?.focus())
   }
@@ -268,6 +269,7 @@ export class CommentLayer {
     const prev = this.openId
     this.draft = null
     this.openId = id
+    if (!prev && this.app.live) void this.loadAgents()
     if (prev && prev !== 'draft') this.renderPin(prev)
     this.renderPin(id)
     if (opts.fly) this.app.nav.goToArea(this.store.area(t), t.parentId)
