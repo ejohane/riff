@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import type { Board } from '../src/core/board'
 import { summarize } from '../src/agent/boardTools'
 import { itemBox } from '../src/core/board'
-import { chosenAgent, riffMcpCommand, runAgent, type Agent, type Running } from './agents'
+import { agentList, chosenAgent, riffMcpCommand, runAgent, type Agent, type AgentChoice, type Running } from './agents'
 
 export type BuddyWho = 'person' | 'agent' | 'action' | 'error'
 export interface BuddyMessage {
@@ -30,6 +30,8 @@ export interface BuddyState {
   status: 'idle' | 'thinking' | 'waiting'
   agent?: string
   tools?: boolean
+  /** Who can answer, for the picker: the current pick and every agent Riff knows. */
+  agents?: AgentChoice
 }
 
 /** What the tab said about the moment you spoke. */
@@ -87,6 +89,7 @@ export class BuddyRunner {
   constructor(
     private host: BuddyHost,
     private pick: () => Agent = chosenAgent,
+    private list: () => AgentChoice = agentList,
   ) {
     try {
       const saved = JSON.parse(readFileSync(join(home(), 'state.json'), 'utf8'))
@@ -105,7 +108,19 @@ export class BuddyRunner {
     } catch {
       /* none */
     }
-    return { ...this.state, agent: this.state.agent ?? agent?.name, tools: agent ? agent.tools || agent.id === 'none' : undefined }
+    let agents: AgentChoice | undefined
+    try {
+      agents = this.list()
+    } catch {
+      /* none */
+    }
+    // The label follows the current pick, not the last agent that answered.
+    return { ...this.state, agent: agent?.name ?? this.state.agent, tools: agent ? agent.tools || agent.id === 'none' : undefined, agents }
+  }
+
+  /** Someone picked another agent: show it in every tab, and don't carry the old agent's conversation on. */
+  agentChanged() {
+    this.host.broadcast(this.snapshot())
   }
 
   private changed() {

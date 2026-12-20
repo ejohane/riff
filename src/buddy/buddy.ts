@@ -34,6 +34,8 @@ export interface BuddyState {
   agent?: string
   /** Whether that agent can use the app (has the Riff tools). */
   tools?: boolean
+  /** Who can answer, for the picker (from a Riff server that has one). */
+  agents?: { current: string; agents: { id: string; name: string; available: boolean }[] }
 }
 
 /** Where it rests relative to your pointer: just below and to the right, like a friend at your shoulder. */
@@ -69,6 +71,7 @@ export class Buddy {
   private input: HTMLTextAreaElement
   private sendBtn: HTMLButtonElement
   private whoEl: HTMLSpanElement
+  private pickEl: HTMLSelectElement
   private callBtn: HTMLButtonElement
   private offEl: HTMLDivElement
 
@@ -131,6 +134,13 @@ export class Buddy {
     const dot = el('span', 'riff-buddy-dot')
     const title = el('b', '', 'Buddy')
     this.whoEl = el('span', 'who')
+    // Which agent answers: the same choice as comments, kept in ~/.riff/agent.json.
+    this.pickEl = el('select', 'riff-buddy-agent')
+    this.pickEl.dataset.testid = 'buddy-agent'
+    this.pickEl.title = 'Which agent answers'
+    this.pickEl.hidden = true
+    this.pickEl.addEventListener('change', () => void this.chooseAgent(this.pickEl.value))
+    this.whoEl.append(this.pickEl)
     const fresh = el('button', '', 'New chat')
     fresh.title = 'Start a new conversation'
     fresh.addEventListener('click', () => this.send?.({ t: 'buddy-new' }))
@@ -548,9 +558,50 @@ export class Buddy {
     this.sendBtn.disabled = !on
   }
 
+  private async chooseAgent(id: string) {
+    const was = this.state.agents?.current
+    try {
+      const r = await fetch('/riff/agents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: id }) })
+      const body = await r.json()
+      if (!r.ok) throw new Error(body.error ?? 'Could not switch agents')
+      // The server tells every tab (this one too) who answers now.
+    } catch (e) {
+      if (was) this.pickEl.value = was
+      this.say((e as Error).message, 'hint', 5000)
+    }
+  }
+
+  private renderWho() {
+    const s = this.state
+    const note = s.tools === false ? ' (can talk, not use the app)' : ''
+    const c = s.agents
+    if (c && c.agents.length) {
+      // Rebuild the options only when the list changes, so an open menu isn't pulled away.
+      const key = JSON.stringify(c.agents)
+      if (this.pickEl.dataset.key !== key) {
+        this.pickEl.dataset.key = key
+        this.pickEl.replaceChildren(
+          ...c.agents.map((a) => {
+            const o = el('option', '', a.available ? a.name : `${a.name} (not installed)`)
+            o.value = a.id
+            o.disabled = !a.available
+            return o
+          }),
+        )
+      }
+      this.pickEl.value = c.current
+      this.pickEl.hidden = false
+      this.whoEl.replaceChildren('· ', this.pickEl, note)
+      this.whoEl.title = s.agent ? `Answered by ${s.agent}${note}` : ''
+    } else {
+      this.pickEl.hidden = true
+      this.whoEl.replaceChildren(s.agent ? `· ${s.agent}${note}` : '')
+    }
+  }
+
   private render() {
     const s = this.state
-    this.whoEl.textContent = s.agent ? `· ${s.agent}${s.tools === false ? ' (can talk, not use the app)' : ''}` : ''
+    this.renderWho()
     if (this.chat.hidden) return
     const atBottom = this.logEl.scrollHeight - this.logEl.scrollTop - this.logEl.clientHeight < 40
     const parts: HTMLElement[] = []

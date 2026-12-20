@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { Board } from '../src/core/board'
 import { applyOps } from '../src/agent/boardTools'
 import { CommentStore } from '../src/comments/model'
@@ -140,6 +140,29 @@ describe('agents', () => {
     expect(pi.args).toContain('@area.png')
     expect(pi.args[pi.args.indexOf('--session-id') + 1]).toBe('riff-t1')
     expect(AGENTS.map((a) => a.id)).toEqual(['claude', 'copilot', 'pi', 'command', 'none'])
+  })
+
+  it('asks an older Copilot again without --attachment, pointing it at the picture', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'riff-old-copilot-'))
+    // Like Copilot CLI versions without --attachment: commander's error, exit 1.
+    writeFileSync(
+      join(dir, 'copilot'),
+      `#!${process.execPath}\nconst a = process.argv.slice(2)\nif (a.includes('--attachment')) { console.error("error: unknown option '--attachment'"); process.exit(1) }\nconsole.log('saw: ' + a[a.indexOf('-p') + 1])\n`,
+    )
+    chmodSync(join(dir, 'copilot'), 0o755)
+    const was = process.env.PATH
+    process.env.PATH = `${dir}${delimiter}${was}`
+    try {
+      const cwd = mkdtempSync(join(tmpdir(), 'riff-cp-cwd-'))
+      const reply = await runAgent(agentById('copilot')!, { prompt: 'what is this?', cwd, image: 'view.png', mcp: null }).done
+      expect(reply.text).toContain('saw: what is this?')
+      expect(reply.text).toContain(join(cwd, 'view.png'))
+      // A failure that isn't about --attachment is not retried, and says what to do.
+      writeFileSync(join(dir, 'copilot'), `#!${process.execPath}\nconsole.error("error: unknown option '-s'"); process.exit(1)\n`)
+      await expect(runAgent(agentById('copilot')!, { prompt: 'x', cwd, image: null, mcp: null }).done).rejects.toThrow(/copilot update/)
+    } finally {
+      process.env.PATH = was
+    }
   })
 
   it('reports an agent that is not installed in words', async () => {

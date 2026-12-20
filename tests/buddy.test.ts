@@ -88,4 +88,25 @@ describe('companion', () => {
     again.reset()
     expect(new BuddyRunner(host, () => slow).state.messages).toEqual([])
   })
+
+  it('names the agent you picked, not the last one that answered, and lists who can answer', async () => {
+    process.env.RIFF_HOME = mkdtempSync(join(tmpdir(), 'riff-buddy-pick-'))
+    const mk = (id: Agent['id'], name: string): Agent => ({ id, name, tools: false, resumes: false, call: () => ({ cmd: process.execPath, args: ['-e', 'console.log("hi from ' + name + '")'] }), read: (o) => ({ text: o.trim() }) })
+    let picked = mk('copilot', 'GitHub Copilot')
+    const choice = () => ({ current: picked.id, agents: [{ id: 'claude' as const, name: 'Claude Code', available: true }, { id: 'copilot' as const, name: 'GitHub Copilot', available: true }] })
+    const states: BuddyState[] = []
+    const host = { url: () => 'http://x', log: () => {}, broadcast: (s: BuddyState) => states.push(s) }
+    const r = new BuddyRunner(host, () => picked, choice)
+    const { b } = board()
+    await r.ask('hello', {}, { boardName: 'Plan', board: b, view: null, picture: () => Promise.reject(new Error('no tab')) })
+    expect(r.snapshot().agent).toBe('GitHub Copilot')
+    // You switch to Claude Code: every tab hears it straight away, before anything is asked.
+    picked = mk('claude', 'Claude Code')
+    r.agentChanged()
+    expect(states.at(-1)!.agent).toBe('Claude Code')
+    expect(states.at(-1)!.agents!.current).toBe('claude')
+    expect(r.snapshot().agent).toBe('Claude Code')
+    await r.ask('again', {}, { boardName: 'Plan', board: b, view: null, picture: () => Promise.reject(new Error('no tab')) })
+    expect(r.state.messages.filter((m) => m.who === 'agent').map((m) => m.by)).toEqual(['GitHub Copilot', 'Claude Code'])
+  })
 })

@@ -1,0 +1,13 @@
+#!/usr/bin/env node
+// A stand-in for an older `copilot` command line, one without --attachment
+// (like the Homebrew one that failed on Erik's Mac with "unknown option
+// '--attachment'"). It answers in print mode with what it was told.
+const argv = process.argv.slice(2)
+if (argv.includes('--attachment')) {
+  console.error("error: unknown option '--attachment'")
+  process.exit(1)
+}
+const prompt = argv[argv.indexOf('-p') + 1] ?? ''
+const said = (prompt.split('\nThey said:\n')[1] ?? '').split('\n')[0].trim()
+const picture = /The picture mentioned above is the file (\S+?)\.\s/.exec(prompt)?.[1]
+console.log(`Copilot here. You said "${said}".${picture ? ' I was pointed at the picture instead of getting it attached.' : ''}`)

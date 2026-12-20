@@ -51,6 +51,8 @@ export interface Agent {
   call(req: AgentRequest): { cmd: string; args: string[]; stdin?: string; shell?: boolean; env?: Record<string, string> }
   /** The reply text from what it printed. Throws with a readable message when it failed. */
   read(stdout: string, stderr: string, code: number | null, req: AgentRequest): AgentReply
+  /** After a failure: another way to ask once more (e.g. for an older version), or null to give up. */
+  retry?(err: Error, req: AgentRequest): AgentRequest | null
 }
 
 const mcpJson = (req: AgentRequest) => JSON.stringify({ mcpServers: { riff: { type: 'stdio', command: req.mcp!.command, args: req.mcp!.args } } })
@@ -115,7 +117,20 @@ export const AGENTS: Agent[] = [
         ...(req.mcp ? ['--additional-mcp-config', mcpJson(req), '--allow-tool', 'riff'] : []),
       ],
     }),
-    read: plain('GitHub Copilot'),
+    read: (o, e, c) => {
+      try {
+        return plain('GitHub Copilot')(o, e, c)
+      } catch (err) {
+        if (/unknown option/i.test((err as Error).message)) (err as Error).message += '\nYour Copilot command line may be older than Riff expects: run `copilot update` (or `brew upgrade copilot-cli`).'
+        throw err
+      }
+    },
+    // Older Copilot command lines have no --attachment: ask again without the picture
+    // attached, and tell it where the picture is so it can open it itself.
+    retry: (err, req) =>
+      req.image && /--attachment/.test(err.message)
+        ? { ...req, image: null, prompt: `${req.prompt}\n\n(The picture mentioned above is the file ${join(req.cwd, req.image)}. Open it if you can read images.)` }
+        : null,
   },
   {
     id: 'pi',
@@ -196,7 +211,12 @@ export const chooseAgent = (id: string) => {
   return a
 }
 
-export const agentList = () => {
+export interface AgentChoice {
+  current: AgentId
+  agents: { id: AgentId; name: string; available: boolean }[]
+}
+
+export const agentList = (): AgentChoice => {
   const cur = chosenAgent()
   return { current: cur.id, agents: AGENTS.filter((a) => a.id !== 'command' || available(a)).map((a) => ({ id: a.id, name: a.name, available: available(a) })) }
 }
@@ -227,8 +247,29 @@ export interface Running {
   stop: () => void
 }
 
-/** Start an agent. `done` resolves with its reply, or rejects with a readable error. */
+/**
+ * Start an agent. `done` resolves with its reply, or rejects with a readable error.
+ * When it fails and the agent knows another way to ask (`retry`), it asks once more that way.
+ */
 export const runAgent = (agent: Agent, req: AgentRequest, timeoutMs = 5 * 60_000): Running => {
+  let stopped = false
+  let cur = runOnce(agent, req, timeoutMs)
+  const done = cur.done.catch((e: Error) => {
+    const again = !stopped && agent.retry?.(e, req)
+    if (!again) throw e
+    cur = runOnce(agent, again, timeoutMs)
+    return cur.done
+  })
+  return {
+    done,
+    stop: () => {
+      stopped = true
+      cur.stop()
+    },
+  }
+}
+
+const runOnce = (agent: Agent, req: AgentRequest, timeoutMs: number): Running => {
   const c = agent.call(req)
   const child = spawn(c.cmd, c.args, { cwd: req.cwd, shell: c.shell ?? false, env: { ...process.env, ...c.env }, stdio: ['pipe', 'pipe', 'pipe'] })
   let out = ''
