@@ -81,7 +81,7 @@ const say = async (page: Page, text: string) => {
   return page.evaluate(() => (window as any).__riff.app.buddy.state.messages.at(-1))
 }
 
-test('it lives bottom right, just above the map, and stays put while you work', async ({ page }) => {
+test('it rests as a button bottom right, just above the map, and stays put while you work', async ({ page }) => {
   await open(page)
   await page.waitForTimeout(300)
   const geo = await page.evaluate(() => {
@@ -101,7 +101,12 @@ test('it lives bottom right, just above the map, and stays put while you work', 
   await page.waitForTimeout(300)
   expect(await buddyPos(page)).toEqual(geo.home)
   expect(await page.evaluate(() => (window as any).__riff.app.buddy.frames)).toBe(f0)
-  expect(await page.evaluate(() => document.querySelector<HTMLElement>('.riff-buddy-eyes')!.style.translate)).toMatch(/^-\d/)
+  // At rest it is a plain button with Riff's coral line: no cursor showing, nothing that reads as a face.
+  const dock = page.getByTestId('buddy-hit')
+  await expect(dock).toBeVisible()
+  expect(await dock.evaluate((d) => getComputedStyle(d).borderRadius)).toBe('12px')
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.riff-buddy-cursor')!).opacity)).toBe('0')
+  expect(await page.locator('.riff-buddy-eyes, .riff-buddy-blob').count()).toBe(0)
   // Map put away: it moves down into the corner.
   await page.evaluate(() => (window as any).__riff.app.nav.minimap.toggle(false))
   await page.waitForTimeout(100)
@@ -126,7 +131,7 @@ test('on a phone it sits above the toolbar', async ({ page }) => {
   expect(r.home.x).toBeGreaterThan(330)
 })
 
-test('out working it is a cursor that takes no clicks, then it goes home', async ({ page }) => {
+test('out working it is a coral cursor that takes no clicks, then it goes back to its button', async ({ page }) => {
   await open(page)
   const { id, at } = await page.evaluate(() => {
     const app = (window as any).__riff.app
@@ -142,6 +147,7 @@ test('out working it is a cursor that takes no clicks, then it goes home', async
     return Math.hypot(p.x - x, p.y - y) < 1
   }, at)
   expect(await page.evaluate(() => (window as any).__riff.app.buddy.mode)).toBe('away')
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.riff-buddy-cursor')!).opacity)).toBe('1')
   await expect(page.getByTestId('buddy-say')).toHaveText('This one')
   // Your click goes to the shape under it, not to the companion.
   await page.mouse.click(at.x, at.y)
@@ -173,9 +179,9 @@ test('ask from the Cmd+K palette: the question carries over to the companion in 
   await page.keyboard.press('ControlOrMeta+k')
   await expect(page.getByTestId('finder')).toBeVisible()
   // Empty, the palette offers it.
-  await expect(page.getByTestId('finder-ask')).toContainText('Talk to Buddy')
+  await expect(page.getByTestId('finder-ask')).toContainText('Ask the agent')
   await page.getByTestId('finder-input').fill('make a flowchart of the steps')
-  await expect(page.getByTestId('finder-ask')).toContainText('Ask Buddy: “make a flowchart of the steps”')
+  await expect(page.getByTestId('finder-ask')).toContainText('Ask the agent: “make a flowchart of the steps”')
   // Nothing on the board matches, so Enter asks.
   await expect(page.getByTestId('finder-ask')).toHaveClass(/active/)
   await page.keyboard.press('Enter')

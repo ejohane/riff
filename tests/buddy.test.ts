@@ -37,7 +37,7 @@ describe('companion', () => {
       { boardName: 'Plan', board: b, view: { visible: { x: -100, y: -100, w: 1200, h: 800 }, zoom: 1, focus: null, selection: [ids.r] }, picture: async () => '' },
       { image: 'view.png', tools: true, history: [], followUp: false },
     )
-    expect(p).toContain('small coral blob in the bottom-right corner')
+    expect(p).toContain('small button in the bottom-right corner')
     expect(p).toContain('use_app')
     expect(p).toContain('on the board "Plan"')
     expect(p).toContain(`over shape "Sign up" (${ids.a})`)

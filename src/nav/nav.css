@@ -17,10 +17,7 @@
 .riff-finder-glyph[data-type='note'] { background: #fff4c2; color: #9a6b00; }
 .riff-finder-glyph[data-type='bookmark'] { background: #fff1dc; color: #d9820b; }
 .riff-finder-glyph[data-type='add'] { background: #eaf7ee; color: #2fa84f; }
-/* Your companion, small: a coral blob with two eyes. */
-.riff-finder-glyph[data-type='buddy'] { position: relative; background: #fff1ea; }
-.riff-finder-glyph[data-type='buddy']::before { content: ''; position: absolute; inset: 5px; border-radius: 50% 46% 52% 48% / 48% 52% 46% 54%; background: radial-gradient(circle at 34% 28%, #ffb08a 0%, #ff7a4a 40%, #e8502a 100%); }
-.riff-finder-glyph[data-type='buddy']::after { content: ''; position: absolute; left: 50%; top: 50%; width: 2.5px; height: 4px; margin: -3px 0 0 -4px; border-radius: 2px; background: #2a1206; box-shadow: 5px 0 0 #2a1206; }
+.riff-finder-glyph[data-type='buddy'] { background: #fff1ea; }
 .riff-finder-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .riff-finder-title { font-size: 14px; font-weight: 600; color: var(--ink, #1d1d1f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .riff-finder-snippet { font-size: 13px; color: #3a3a3c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
