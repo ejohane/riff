@@ -114,11 +114,18 @@ const ask = async (text, name) => {
   if (name) await shot(name)
   return reply
 }
-const clickLink = async (sel) => {
-  const box = await page.locator(sel).first().boundingBox()
+// A real agent picks its own links: fall back to any link to the same board, then any link at all.
+const clickLink = async (...sels) => {
+  let sel = null
+  for (const s of sels) if ((await page.locator(s).count()) > 0) { sel = s; break }
+  if (!sel) { transcript.steps.push({ at: stamp(), missingLink: sels }); return null }
+  const el = page.locator(sel).last()
+  const target = { board: await el.getAttribute('data-board'), item: await el.getAttribute('data-item') }
+  const box = await el.boundingBox()
   await page.mouse.move(box.x + Math.min(30, box.width / 2), box.y + box.height / 2, { steps: 25 })
   await sleep(500)
   await page.mouse.click(box.x + Math.min(30, box.width / 2), box.y + box.height / 2)
+  return target
 }
 const fileStamp = (name) => { const s = statSync(join(BOARDS, `${encodeURIComponent(name)}.riff`)); return `${s.size} bytes, saved ${new Date(s.mtimeMs).toISOString().slice(11, 19)}` }
 
@@ -151,19 +158,22 @@ await panel(null)
 
 // ---- Follow a link to another board.
 await caption('Click a link: that board opens, right at the item', null, 300)
-await clickLink(`a.riff-ref[data-item="${seeded.Research.created.n1}"]`)
-await page.waitForURL(/board=Research/)
+const t1 = await clickLink(`a.riff-ref[data-item="${seeded.Research.created.n1}"]`, 'a.riff-ref[data-board="Research"][data-item]', 'a.riff-ref[data-item]:not([data-board="Today"])')
+await page.waitForURL(new RegExp(`board=${encodeURIComponent(t1.board).replace(/[%]/g, '%')}`))
 await ready()
-await page.waitForFunction((id) => window.__riff.app.state.selection.peek().has(id), seeded.Research.created.n1)
+await page.waitForFunction((id) => window.__riff.app.state.selection.peek().has(id) || window.__riff.app.state.focus.peek() === id, t1.item)
 await sleep(1500)
 await shot('opened-other-board')
 transcript.steps.push({ at: stamp(), landed: await page.evaluate(() => ({ url: location.search + location.hash, selected: [...window.__riff.app.state.selection.peek()], inside: window.__riff.app.state.focus.peek() })) })
 await caption('The conversation came along', null, 1400)
 await caption('A link on this board: the view just flies there', null, 300)
-await clickLink(`a.riff-ref[data-item="${seeded.Research.created.d}"]`)
-await page.waitForFunction((id) => window.__riff.app.state.selection.peek().has(id), seeded.Research.created.d)
-await sleep(1300)
-await shot('flew-on-same-board')
+const here = await page.evaluate(() => new URLSearchParams(location.search).get('board'))
+const t2 = await clickLink(`a.riff-ref[data-item="${seeded.Research.created.d}"]`, `a.riff-ref[data-board="${here}"][data-item]:not([data-item="${t1.item}"])`)
+if (t2) {
+  await page.waitForFunction((id) => window.__riff.app.state.selection.peek().has(id) || window.__riff.app.state.focus.peek() === id, t2.item)
+  await sleep(1300)
+  await shot('flew-on-same-board')
+}
 
 // ---- Back on Today: bring something over.
 await caption('Back on "Today": bring something over from another board', null, 300)
