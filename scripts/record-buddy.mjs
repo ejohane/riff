@@ -51,7 +51,7 @@ const ids = await page.evaluate(() => {
   const app = window.__riff.app
   app.board.delete(app.board.ids())
   const S = (x, y, text, kind = 'rect', w = 190, h = 90) => app.board.create({ type: 'shape', kind, x, y, w, h, color: '#1d1d1f', fill: 'none', text, fontSize: 18 })
-  const A = (a, b) => app.board.create({ type: 'arrow', start: { x: 0, y: 0 }, end: { x: 0, y: 0 }, startBind: a, endBind: b, a: { x: 0, y: 0 }, b: { x: 0, y: 0 }, startHead: 'none', endHead: 'arrow', color: '#1d1d1f', size: 2.5, x: 0, y: 0, w: 1, h: 1 })
+  const A = (a, b) => app.board.create({ type: 'arrow', start: { x: 0, y: 0 }, end: { x: 0, y: 0 }, startBind: a, endBind: b, a: { x: 0, y: 0 }, b: { x: 0, y: 0 }, startHead: 'none', endHead: 'arrow', color: '#1d1d1f', size: 2.5, text: '', x: 0, y: 0, w: 1, h: 1 })
   const s1 = S(0, 0, 'Beta invite')
   const s2 = S(280, 0, 'Onboarding call')
   A(s1, s2)

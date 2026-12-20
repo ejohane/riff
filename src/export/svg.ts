@@ -125,7 +125,8 @@ export const itemSvg = (board: Board, it: Item): string => {
     case 'arrow': {
       const { body, heads, mid } = arrowSvg(it)
       let label = ''
-      if (it.text.trim()) {
+      // Arrows from older files or other tools may have no label at all.
+      if (it.text?.trim()) {
         const size = it.fontSize ?? 16
         const lines = it.text.split('\n')
         const w = Math.max(...lines.map((l) => measure(l, size))) + 12

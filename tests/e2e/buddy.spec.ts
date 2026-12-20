@@ -127,6 +127,8 @@ test('ask about what you point at: the agent gets your view and picture, and poi
   const note = await page.evaluate(() => {
     const app = (window as any).__riff.app
     const it = app.board.all().find((i: any) => i.type === 'note')
+    // An arrow with no label at all (older files, other tools) must not stop the picture.
+    app.board.create({ type: 'arrow', start: { x: it.x - 200, y: it.y }, end: { x: it.x - 20, y: it.y }, a: { x: 0, y: 0 }, b: { x: 0, y: 0 }, startHead: 'none', endHead: 'arrow', color: '#1d1d1f', size: 2.5, x: 0, y: 0, w: 1, h: 1 })
     return { id: it.id, at: app.buddy.toClient({ x: it.x + it.w / 2, y: it.y + it.h / 2 }) }
   })
   await page.mouse.move(note.at.x, note.at.y, { steps: 8 })
