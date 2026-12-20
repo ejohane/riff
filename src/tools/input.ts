@@ -58,7 +58,9 @@ export class InputManager {
     })
     on('wheel', (e) => this.wheel(e), { passive: false })
     on('contextmenu', (e) => e.preventDefault())
-    // Safari trackpad pinch.
+    // Safari trackpad pinch. On an iPhone or iPad a two-finger touch fires
+    // these too, but the touch pointers already pinch: zooming here as well
+    // would zoom twice and fight the fingers.
     let gStart = 1
     on('gesturestart' as any, (e: any) => {
       e.preventDefault()
@@ -66,8 +68,14 @@ export class InputManager {
     })
     on('gesturechange' as any, (e: any) => {
       e.preventDefault()
+      if (this.touches.size) return
       this.camera.zoomAt(this.toScreen(e), gStart * e.scale)
     })
+    // Safari on iPhone ignores user-scalable=no: a pinch on Riff's own bars
+    // would zoom the whole page and strand it there.
+    const noPageZoom = (e: Event) => e.preventDefault()
+    document.addEventListener('gesturestart', noPageZoom)
+    this.disposers.push(() => document.removeEventListener('gesturestart', noPageZoom))
     const ro = new ResizeObserver(() => this.measure())
     ro.observe(root)
     this.disposers.push(() => ro.disconnect())

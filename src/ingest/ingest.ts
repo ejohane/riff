@@ -1,6 +1,5 @@
 import type { App } from '../app'
 import type { EmbedItem, Item, LinkItem, NewItem } from '../core/board'
-import { unitFor } from '../core/camera'
 import { linkKind, onlyUrls, resolveEmbed } from '../core/embeds'
 import { assetData, assetsOf, assetInfo, fromBase64, putAsset, toBase64, MAX_ASSET_BYTES, formatBytes } from '../core/assets'
 import { bareUnfurl, type Unfurl } from '../core/unfurl'
@@ -160,7 +159,7 @@ export class Ingest {
   private async run(drafts: Draft[], screen: { x: number; y: number } | null): Promise<string[]> {
     if (!drafts.length) return []
     const at = this.worldAt(screen)
-    const u = unitFor(this.app.camera.z)
+    const u = this.app.unitToFit(960, 720)
     const slow = drafts.some((d) => d.kind === 'file' && d.file.size > 2_000_000)
     if (slow) this.toast(`Adding ${drafts.length === 1 ? (drafts[0] as { file: File }).file.name : drafts.length + ' files'}…`, 0)
     const ready: Ready[] = []
@@ -354,6 +353,16 @@ export class Ingest {
       assets[id] = { info: assetInfo(this.app.board, id), data: toBase64(data) }
     }
     return CLIP_PREFIX + JSON.stringify(Object.keys(assets).length ? { items, assets } : items)
+  }
+
+  /** Paste text that didn't come with a paste event (the menu's Paste, on a phone). */
+  async pasteText(text: string) {
+    if (!text) return
+    if (text.startsWith(CLIP_PREFIX)) return this.pasteRiff(text.slice(CLIP_PREFIX.length))
+    const dt = new DataTransfer()
+    dt.setData('text/plain', text)
+    const drafts = draftsOf(dt, [])
+    if (drafts.length) await this.add(drafts, null)
   }
 
   private async pasteRiff(json: string) {

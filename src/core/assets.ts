@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
 import type { Board, Item } from './board'
+import { sha256 } from './sha256'
 
 /**
  * The bytes of pasted and dropped files. They live in the board's own Yjs
@@ -28,7 +29,8 @@ export const assetMap = (board: Board) => board.doc.getMap<Y.Map<unknown>>('asse
 
 const hex = (buf: ArrayBuffer) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('')
 
-export const assetId = async (data: Uint8Array) => hex(await crypto.subtle.digest('SHA-256', data as BufferSource)).slice(0, 32)
+export const assetId = async (data: Uint8Array) =>
+  hex(globalThis.crypto?.subtle ? await crypto.subtle.digest('SHA-256', data as BufferSource) : (sha256(data).buffer as ArrayBuffer)).slice(0, 32)
 
 /** Store bytes on the board, once. Returns the asset id. */
 export const putAsset = async (board: Board, data: Uint8Array, info: Omit<AssetInfo, 'bytes'>): Promise<string> => {

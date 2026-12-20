@@ -14,6 +14,12 @@ export interface Entry {
   id: string
 }
 
+const media = (q: string) => typeof matchMedia !== 'undefined' && matchMedia(q).matches
+/** A phone-sized screen, where the map is hidden. */
+const phone = () => media('(max-width: 640px), (max-height: 500px)')
+/** Fingers only: no keyboard to make shortcuts worth listing. */
+const touchOnly = () => media('(hover: none) and (pointer: coarse)')
+
 /** Every built-in menu command. Shortcuts in ~/.riff/settings.json can name any of these ids. */
 export const menuSections = (a: App): Entry[][] => {
   const sel = a.selectedItems()
@@ -51,6 +57,7 @@ export const menuSections = (a: App): Entry[][] => {
     [
       { id: 'cut', label: 'Cut', keys: `${MOD}X`, show: any, run: () => (a.copy(), a.deleteSelection()) },
       { id: 'copy', label: 'Copy', keys: `${MOD}C`, show: any, run: () => a.copy() },
+      { id: 'paste', label: 'Paste', keys: `${MOD}V`, show: () => !n && touchOnly() && a.canPaste(), run: () => void a.pasteFromMenu() },
       { id: 'duplicate', label: 'Duplicate', keys: `${MOD}D`, show: any, run: () => a.duplicate() },
       { id: 'delete', label: 'Delete', keys: '⌫', show: any, run: () => a.deleteSelection() },
     ],
@@ -78,7 +85,7 @@ export const menuSections = (a: App): Entry[][] => {
       { id: 'zoom-fit', label: 'Zoom to fit', keys: `${SHIFT}1`, run: () => a.zoomToFit() },
       { id: 'search', label: 'Search', keys: `${MOD}K`, show: () => !n, run: () => a.nav.finder.open('go') },
       { id: 'bookmark', label: 'Bookmark this view', keys: 'B', show: () => !n, run: () => a.nav.finder.open('places', { rename: a.nav.addBookmark().id }) },
-      { id: 'minimap', label: a.nav.minimap.visible ? 'Hide map' : 'Show map', keys: 'M', run: () => a.nav.minimap.toggle() },
+      { id: 'minimap', label: a.nav.minimap.visible ? 'Hide map' : 'Show map', keys: 'M', show: () => !phone(), run: () => a.nav.minimap.toggle() },
       { id: 'grid', label: a.state.grid.peek() ? 'Hide grid' : 'Show grid', keys: `${MOD}'`, run: () => a.toggleGrid() },
       { id: 'unlock-all', label: 'Unlock all', show: () => a.board.all().some((i) => i.locked), run: () => a.unlockAll() },
       { id: 'select-all', label: 'Select all', keys: `${MOD}A`, run: () => a.state.select(a.board.ids()) },
@@ -86,10 +93,10 @@ export const menuSections = (a: App): Entry[][] => {
     [
       { id: 'export-png', label: n ? 'Export selection as PNG' : 'Export board as PNG', keys: `${SHIFT}${MOD}E`, run: () => void a.exportImage('png') },
       { id: 'export-svg', label: n ? 'Export selection as SVG' : 'Export board as SVG', run: () => void a.exportImage('svg') },
-      { id: 'copy-png', label: 'Copy as PNG', keys: `${SHIFT}${MOD}C`, run: () => void a.copyAsPng() },
+      { id: 'copy-png', label: 'Copy as PNG', keys: `${SHIFT}${MOD}C`, show: () => typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write, run: () => void a.copyAsPng() },
     ],
     [
-      { id: 'shortcuts', label: 'Keyboard shortcuts', keys: '?', run: () => a.sheet.open() },
+      { id: 'shortcuts', label: 'Keyboard shortcuts', keys: '?', show: () => !touchOnly(), run: () => a.sheet.open() },
       { id: 'settings-history', label: 'Settings history…', show: () => !!a.mold?.connected, run: () => a.mold.openHistory() },
     ],
   ]
@@ -99,6 +106,12 @@ export const menuSections = (a: App): Entry[][] => {
 export class ContextMenu {
   readonly el: HTMLDivElement
   isOpen = false
+  /**
+   * Set once a press starts inside the menu. A finger held down to open the
+   * menu lifts where the menu now is (on a phone it's a sheet under the
+   * thumb): that lift's click must not choose an entry.
+   */
+  private armed = false
 
   constructor(
     container: HTMLElement,
@@ -108,7 +121,10 @@ export class ContextMenu {
     this.el.className = 'riff-menu'
     this.el.hidden = true
     this.el.setAttribute('role', 'menu')
-    this.el.addEventListener('pointerdown', (e) => e.stopPropagation())
+    this.el.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      this.armed = true
+    })
     this.el.addEventListener('contextmenu', (e) => e.preventDefault())
     container.append(this.el)
     window.addEventListener('pointerdown', () => this.close())
@@ -125,6 +141,7 @@ export class ContextMenu {
 
   open(clientX: number, clientY: number) {
     this.el.innerHTML = ''
+    this.armed = false
     let first = true
     for (const sec of this.sections()) {
       const entries = sec.filter((e) => !e.show || e.show())
@@ -138,7 +155,8 @@ export class ContextMenu {
         b.setAttribute('role', 'menuitem')
         b.append(Object.assign(document.createElement('span'), { textContent: e.label }))
         if (e.keys) b.append(Object.assign(document.createElement('kbd'), { textContent: e.keys }))
-        b.addEventListener('click', () => {
+        b.addEventListener('click', (ev) => {
+          if (!this.armed && ev.detail > 0) return
           this.close()
           e.run()
         })

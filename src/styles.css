@@ -504,3 +504,56 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-app.editing { box-shadow: 0 0 0 2px var(--accent), 0 8px 28px rgba(0,0,0,0.12); }
 .riff-app-card { position: absolute; inset: 0; display: grid; place-items: center; color: #8a8a8e; font-size: 15px; font-weight: 600; background: repeating-linear-gradient(45deg, #fafafa 0 10px, #f4f4f6 10px 20px); }
 .riff-app.live .riff-app-card { display: none; }
+
+/* ---------------------------------------------------------------- phones and tablets */
+
+/* The app is the size of what you can see, not of the page behind Safari's bars. */
+#app { height: 100dvh; }
+/* Holding a finger on Riff's own buttons shouldn't pop the system's text callout or a grey flash. */
+.riff-toolbar, .riff-topbar, .riff-style, .riff-tray, .riff-menu, .riff-boardchip, .riff-crumbs, .riff-docbar, .riff-buddy-dock {
+  -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+}
+.riff-btn, .riff-menu-item { touch-action: manipulation; }
+
+/* Items tucked behind + on phones; only the tray shows their names. */
+.riff-tray-label { display: none; }
+.riff-tray-btn { display: none; }
+.riff-tray[hidden] { display: none; }
+.riff-tray {
+  position: absolute; z-index: 12; left: 8px; right: 8px; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 62px);
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 8px;
+  background: var(--panel); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  border-radius: 16px; box-shadow: var(--shadow); animation: riff-pop-in 110ms ease-out; transform-origin: 90% 100%;
+}
+.riff-tray .riff-btn { width: auto; height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-radius: 12px; }
+.riff-tray .riff-btn svg { flex: none; }
+.riff-tray .riff-tray-label { display: block; font-size: 11.5px; line-height: 1.1; text-align: center; color: inherit; }
+
+/* Fingers, no keyboard: shortcut hints are noise. */
+@media (hover: none) and (pointer: coarse) {
+  .riff-menu-item kbd, .riff-finder kbd, .riff-finder .riff-finder-footer { display: none; }
+  /* Below 16px Safari zooms the whole page in when a field gets focus, and leaves it there. */
+  input, textarea, select { font-size: 16px !important; }
+  .riff-menu-item { padding: 11px 12px; font-size: 15px; }
+  .riff-handle { width: 14px; height: 14px; left: -7px; top: -7px; }
+  .riff-handle-n, .riff-handle-s, .riff-handle-e, .riff-handle-w { width: 12px; height: 12px; left: -6px; top: -6px; }
+}
+
+@media (max-width: 640px) {
+  .riff-topbar .riff-wide { display: none; }
+  .riff-topbar { left: auto; gap: 0; }
+  .riff-toolbar { gap: 0; padding: 4px; left: 8px; right: 8px; transform: none; justify-content: space-between; }
+  .riff-toolbar > .riff-sep { display: none; }
+  .riff-toolbar .riff-btn { width: 40px; height: 44px; flex: 0 1 44px; }
+  .riff-tray-btn { display: grid; }
+  .riff-boardchip { top: max(8px, env(safe-area-inset-top)); left: 8px; }
+  /* The right-click menu becomes a sheet at the bottom: thumbs reach it, nothing hangs off the edge. */
+  .riff-menu { left: 8px !important; right: 8px; top: auto !important; bottom: max(8px, env(safe-area-inset-bottom)); max-height: 72dvh; border-radius: 16px; animation: riff-sheet-up 160ms ease-out; }
+  .riff-sheet { max-height: calc(100dvh - 24px); }
+}
+@keyframes riff-sheet-up { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+
+/* Tablets and phones on their side: the full top bar would run into the board's name. */
+@media (max-width: 1023px) {
+  .riff-topbar .riff-wide { display: none; }
+}
