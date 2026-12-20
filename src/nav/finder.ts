@@ -1,4 +1,5 @@
 import { showKeys } from '../mold/settings'
+import { MARK_SVG } from '../buddy/buddy'
 import { BOOKMARK_LINK, type Bookmark } from './bookmarks'
 import type { Navigator } from './navigator'
 import { NAV_ICONS } from './navigator'
@@ -318,19 +319,19 @@ export class Finder {
     )
   }
 
-  /** "Ask your companion": the question leaves the palette and lands with the companion in its corner. */
+  /** "Ask the agent": the question leaves the palette and lands in the agent's corner. */
   private buddyRow(q: string) {
     this.addRow(
       'action',
       'ask-buddy',
       (el) => {
         el.dataset.testid = 'finder-ask'
-        const g = Object.assign(document.createElement('i'), { className: 'riff-finder-glyph' })
+        const g = Object.assign(document.createElement('i'), { className: 'riff-finder-glyph', innerHTML: MARK_SVG })
         g.dataset.type = 'buddy'
         const body = document.createElement('div')
         body.className = 'riff-finder-body'
-        body.append(Object.assign(document.createElement('span'), { className: 'riff-finder-title', textContent: q ? `Ask Buddy: “${q}”` : 'Talk to Buddy' }))
-        body.append(Object.assign(document.createElement('div'), { className: 'riff-finder-path', textContent: q ? 'Your companion answers in its corner, and can do it for you' : 'Type a question or something to do, then Cmd+Enter' }))
+        body.append(Object.assign(document.createElement('span'), { className: 'riff-finder-title', textContent: q ? `Ask the agent: “${q}”` : 'Ask the agent' }))
+        body.append(Object.assign(document.createElement('div'), { className: 'riff-finder-path', textContent: q ? 'It answers in the corner, and can do it for you' : 'Type a question or something to do, then Cmd+Enter' }))
         el.append(g, body)
         el.append(Object.assign(document.createElement('kbd'), { textContent: q ? showKeys('Mod+Enter') : showKeys('Mod+J') }))
       },

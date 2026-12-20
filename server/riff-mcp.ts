@@ -298,7 +298,7 @@ mcp.registerTool(
   'buddy_reply',
   {
     title: 'Answer through the companion',
-    description: 'Answer the person in their companion conversation (the chat next to the glowing cursor). Keep it short.',
+    description: 'Answer the person in their companion conversation (the chat in the bottom-right corner). Keep it short.',
     inputSchema: { text: z.string().min(1), by: z.string().optional().describe('Your name, e.g. "Claude Code".') },
   },
   (input) => forward('buddy_reply', input),

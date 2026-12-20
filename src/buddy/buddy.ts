@@ -5,18 +5,18 @@ import { boxUnion, type Box, type Vec } from '../core/geom'
 import { formatReply } from '../comments/format'
 
 /**
- * Your companion: a small coral blob that lives in the bottom-right corner,
- * just above the map. It breathes, blinks and looks your way. Click it (or
- * press Cmd+J) and talk to it. Your words go to your agent (Claude Code,
- * Copilot, pi or any other, whichever answers comments) through Riff's local
- * server, together with what you are looking at.
+ * Your agent in the app. Between jobs it rests as a small button in the
+ * bottom-right corner, just above the map, marked with the coral line from
+ * Riff's logo. Click it (or press Cmd+J, or ask from the Cmd+K palette) and
+ * talk to it. Your words go to your agent (Claude Code, Copilot, pi or any
+ * other) through Riff's local server, together with what you are looking at.
  *
  * The agent can use the whole app the way you do. Whatever it does, you see:
- * the blob turns into a cursor, flies out to the spot, says what it is doing,
- * does it, and goes back home. It never acts unless you asked.
+ * its coral cursor comes out of the button, goes to the spot, says what it is
+ * doing, does it, and goes back. It never acts unless you asked.
  *
- * It costs nothing while it sits: its life is CSS animation on the compositor,
- * and it only runs frames while it travels.
+ * It costs nothing while it rests, and only runs frames while its cursor moves.
+ * (Code names say "buddy"; the app says "agent".)
  */
 
 export type BuddyWho = 'person' | 'agent' | 'action' | 'error'
@@ -38,8 +38,8 @@ export interface BuddyState {
   agents?: { current: string; agents: { id: string; name: string; available: boolean }[] }
 }
 
-/** Its size at home, in px (the blob's width). */
-const BLOB = 34
+/** The button's size, in px. */
+const DOCK = 40
 /** Pause this long over the board and that is "what you are pointing at". */
 const DWELL_MS = 220
 const HIDDEN_KEY = 'riff:buddy-hidden'
@@ -53,6 +53,10 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return e
 }
 
+/** The agent's pointer: a plain cursor in the agent's coral. */
+const CURSOR_SVG = `<svg class="riff-buddy-cursor" width="22" height="24" viewBox="0 0 22 24"><path d="M2 2 L2 19.5 L7 15 L10.4 22 L13.6 20.5 L10.3 13.7 L17 13.4 Z" fill="#ff6a3d" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>`
+/** The dock's mark: the coral scribble from Riff's logo, the agent's line on the board. */
+export const MARK_SVG = `<svg width="22" height="22" viewBox="20 26 60 34"><path d="M26 52C32 36 40 34 44 46C48 58 56 58 62 40C64 34 70 30 74 34" fill="none" stroke="#ff6a3d" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" pathLength="100"/></svg>`
 const SEND_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>`
 
 /** home: sitting in its corner. away: out on the board, doing something, as a cursor. */
@@ -60,8 +64,8 @@ type Mode = 'home' | 'away'
 
 export class Buddy {
   readonly el: HTMLDivElement
-  private squish: HTMLDivElement
-  private eyes: HTMLDivElement
+  /** Where it rests between jobs: a small button in the corner. */
+  readonly dock: HTMLButtonElement
   private sayEl: HTMLDivElement
   readonly chat: HTMLDivElement
   private logEl: HTMLDivElement
@@ -72,7 +76,7 @@ export class Buddy {
   private callBtn: HTMLButtonElement
   private offEl: HTMLDivElement
 
-  /** Where it is, in window pixels: the middle of the blob at home, the tip of its cursor when away. */
+  /** Where it is, in window pixels: the middle of the button at rest, the tip of its cursor when away. */
   pos: Vec
   /** Where it lives: above the map, bottom right. */
   home: Vec
@@ -82,12 +86,10 @@ export class Buddy {
   boardPointer: Vec | null = null
   mode: Mode = 'home'
   private raf = 0
-  private lastT = 0
   private flight: { from: Vec; to: Vec; t0: number; ms: number; done: () => void } | null = null
   private workTimer = 0
   private sayTimer = 0
   private dwellTimer = 0
-  private look = ''
   state: BuddyState = { messages: [], status: 'idle' }
   /** How to reach Riff's server; null when this page isn't connected to one. */
   send: ((msg: Record<string, unknown>) => void) | null = null
@@ -105,20 +107,14 @@ export class Buddy {
     this.el = el('div', 'riff-buddy')
     this.el.dataset.testid = 'buddy'
     this.el.dataset.mode = 'home'
-    const glow = el('div', 'riff-buddy-glow')
-    // squish: stretches along its path while it travels. blob: the soft body.
-    this.squish = el('div', 'riff-buddy-squish')
-    const blob = el('div', 'riff-buddy-blob')
-    this.eyes = el('div', 'riff-buddy-eyes')
-    this.eyes.append(el('i'), el('i'))
-    blob.append(this.eyes)
-    this.squish.append(blob)
-    const hit = el('button', 'riff-buddy-hit')
-    hit.dataset.testid = 'buddy-hit'
-    hit.title = 'Talk to your companion (Cmd+J)'
-    hit.setAttribute('aria-label', 'Talk to your companion')
-    hit.addEventListener('pointerdown', (e) => e.stopPropagation())
-    hit.addEventListener('click', (e) => {
+    this.el.innerHTML = CURSOR_SVG
+    this.dock = el('button', 'riff-buddy-dock')
+    this.dock.dataset.testid = 'buddy-hit'
+    this.dock.innerHTML = MARK_SVG
+    this.dock.title = 'Ask your agent (Cmd+J)'
+    this.dock.setAttribute('aria-label', 'Ask your agent')
+    this.dock.addEventListener('pointerdown', (e) => e.stopPropagation())
+    this.dock.addEventListener('click', (e) => {
       e.stopPropagation()
       this.toggleChat()
     })
@@ -127,7 +123,7 @@ export class Buddy {
     this.sayEl.dataset.testid = 'buddy-say'
     this.sayEl.addEventListener('pointerdown', (e) => e.stopPropagation())
     this.sayEl.addEventListener('click', () => this.sayEl.dataset.kind === 'reply' && this.openChat())
-    this.el.append(glow, this.squish, hit, this.sayEl)
+    this.el.append(this.sayEl)
 
     // The conversation.
     this.chat = el('div', 'riff-buddy-chat')
@@ -135,7 +131,7 @@ export class Buddy {
     this.chat.dataset.testid = 'buddy-chat'
     const head = el('div', 'riff-buddy-head')
     const dot = el('span', 'riff-buddy-dot')
-    const title = el('b', '', 'Buddy')
+    const title = el('b', '', 'Agent')
     this.whoEl = el('span', 'who')
     // Which agent answers: the same choice as comments, kept in ~/.riff/agent.json.
     this.pickEl = el('select', 'riff-buddy-agent')
@@ -148,7 +144,7 @@ export class Buddy {
     fresh.title = 'Start a new conversation'
     fresh.addEventListener('click', () => this.send?.({ t: 'buddy-new' }))
     const hide = el('button', '', 'Hide')
-    hide.title = 'Send your companion away (Cmd+J brings it back)'
+    hide.title = 'Hide the agent button (Cmd+J brings it back)'
     hide.addEventListener('click', () => this.setHidden(true))
     head.append(dot, title, this.whoEl, fresh, hide)
     this.logEl = el('div', 'riff-buddy-log')
@@ -190,18 +186,17 @@ export class Buddy {
     for (const ev of ['pointerdown', 'wheel', 'dblclick', 'contextmenu', 'keydown'] as const) this.chat.addEventListener(ev, (e) => e.stopPropagation(), { passive: ev !== 'contextmenu' } as any)
 
     this.callBtn = el('button', 'riff-buddy-call')
-    this.callBtn.title = 'Bring your companion back (Cmd+J)'
+    this.callBtn.title = 'Show the agent button (Cmd+J)'
     this.callBtn.dataset.testid = 'buddy-call'
     this.callBtn.hidden = true
     this.callBtn.addEventListener('pointerdown', (e) => e.stopPropagation())
     this.callBtn.addEventListener('click', () => this.setHidden(false))
 
-    container.append(this.el, this.chat, this.callBtn)
+    container.append(this.dock, this.el, this.chat, this.callBtn)
     this.place()
     this.render()
 
-    // It stays home, but it notices you: its eyes follow your pointer, and it
-    // remembers where on the board you last paused, so "this" means something.
+    // It remembers where on the board you last paused, so "this" means something.
     window.addEventListener('pointermove', (e) => e.isTrusted && this.onPointer(e, false), { capture: true, passive: true })
     window.addEventListener('pointerdown', (e) => {
       if (!e.isTrusted) return
@@ -250,6 +245,7 @@ export class Buddy {
 
   setHidden(on: boolean) {
     this.el.hidden = on
+    this.dock.hidden = on
     this.callBtn.hidden = !on
     if (on) this.closeChat()
     this.placeCall()
@@ -264,7 +260,7 @@ export class Buddy {
   private findHome(): Vec {
     const W = window.innerWidth
     const H = window.innerHeight
-    const r = BLOB / 2 + 6
+    const r = DOCK / 2 + 6
     const visible = (e: Element | null) => {
       if (!e) return null
       const b = e.getBoundingClientRect()
@@ -301,6 +297,7 @@ export class Buddy {
   }
 
   private placeCall() {
+    this.dock.style.transform = `translate(${this.home.x - DOCK / 2}px, ${this.home.y - DOCK / 2}px)`
     this.callBtn.style.left = this.home.x - 9 + 'px'
     this.callBtn.style.top = this.home.y - 9 + 'px'
   }
@@ -315,19 +312,11 @@ export class Buddy {
       if (down) this.boardPointer = p
       else this.dwellTimer = window.setTimeout(() => (this.boardPointer = p), DWELL_MS)
     }
-    if (this.mode === 'home') this.glance(p)
   }
 
-  /** Its eyes turn a little towards your pointer. One style write, and only when the look changes. */
-  private glance(p: Vec) {
-    const dx = p.x - this.pos.x
-    const dy = p.y - this.pos.y
-    const d = Math.hypot(dx, dy) || 1
-    const k = Math.min(1, d / 160) * 2.2
-    const look = `${Math.round((dx / d) * k * 2) / 2}px ${Math.round((dy / d) * k * 2) / 2}px`
-    if (look === this.look) return
-    this.look = look
-    this.eyes.style.translate = look
+  private setState(st: string) {
+    this.el.dataset.state = st
+    this.dock.dataset.state = st
   }
 
   private setMode(m: Mode) {
@@ -336,26 +325,18 @@ export class Buddy {
     this.el.dataset.mode = m
     // While it works somewhere else, the conversation fades so you can see the board.
     this.chat.dataset.dim = m === 'away' ? '1' : '0'
-    if (m === 'away') {
-      this.look = ''
-      this.eyes.style.translate = ''
-    }
   }
 
   // ------------------------------------------------------------ moving
 
   private kick() {
     if (!this.raf) {
-      this.lastT = performance.now()
       this.raf = requestAnimationFrame((t) => this.step(t))
     }
   }
 
   private step(t: number) {
     this.raf = 0
-    const dt = Math.max(1, Math.min(64, t - this.lastT))
-    this.lastT = t
-    const before = this.pos
     let moving = false
     if (this.flight) {
       const f = this.flight
@@ -369,23 +350,10 @@ export class Buddy {
       }
     }
     this.place()
-    this.stretch((this.pos.x - before.x) / dt, (this.pos.y - before.y) / dt)
     if (moving) {
       this.frames++
       this.raf = requestAnimationFrame((t2) => this.step(t2))
     }
-  }
-
-  /** Stretch a little along the way it is going (px per ms), like something soft moving fast. */
-  private stretch(vx: number, vy: number) {
-    const v = Math.hypot(vx, vy)
-    if (v < 0.05) {
-      if (this.squish.style.transform) this.squish.style.transform = ''
-      return
-    }
-    const a = (Math.atan2(vy, vx) * 180) / Math.PI
-    const s = Math.min(0.22, v * 0.09)
-    this.squish.style.transform = `rotate(${a.toFixed(1)}deg) scale(${(1 + s).toFixed(3)}, ${(1 - s * 0.6).toFixed(3)}) rotate(${(-a).toFixed(1)}deg)`
   }
 
   private place() {
@@ -408,10 +376,8 @@ export class Buddy {
   /** Jump straight to a spot (used while it drags along a path, one point per frame). */
   moveTo(p: Vec) {
     this.flight = null
-    const before = this.pos
     this.pos = { ...p }
     this.place()
-    this.stretch((p.x - before.x) / 16, (p.y - before.y) / 16)
     this.frames++
   }
 
@@ -450,7 +416,7 @@ export class Buddy {
   async act<T>(where: Vec | null, caption: string, fn: () => T | Promise<T>): Promise<T> {
     clearTimeout(this.workTimer)
     this.setMode('away')
-    this.el.dataset.state = 'working'
+    this.setState('working')
     if (caption) this.say(caption, 'action', 2600)
     if (where) await this.flyTo(where)
     try {
@@ -474,7 +440,7 @@ export class Buddy {
 
   private async goHome() {
     if (this.mode !== 'away') return
-    this.el.dataset.state = this.state.status === 'thinking' ? 'thinking' : 'idle'
+    this.setState(this.state.status === 'thinking' ? 'thinking' : 'idle')
     this.home = this.findHome()
     this.placeCall()
     // Using the board took the keyboard; give it back so you can keep talking
@@ -487,7 +453,6 @@ export class Buddy {
     // Called away again on the way back: stay a cursor.
     if (this.flight || this.el.dataset.state === 'working') return
     this.setMode('home')
-    if (this.pointer) this.glance(this.pointer)
   }
 
   say(text: string, kind: 'action' | 'reply' | 'hint' = 'action', ms = 2600) {
@@ -497,12 +462,14 @@ export class Buddy {
     else this.sayEl.textContent = text
     this.sayEl.hidden = false
     // Keep the bubble on screen: to the left near the right edge, above near the bottom.
-    const flipX = this.pos.x > window.innerWidth - 300
-    const flipY = this.pos.y > window.innerHeight - 140
+    // At rest it speaks from above the button.
+    const home = this.mode === 'home'
+    const flipX = home || this.pos.x > window.innerWidth - 300
+    const flipY = home || this.pos.y > window.innerHeight - 140
     this.sayEl.style.left = flipX ? 'auto' : ''
-    this.sayEl.style.right = flipX ? '18px' : ''
+    this.sayEl.style.right = flipX ? (home ? `${-DOCK / 2}px` : '18px') : ''
     this.sayEl.style.top = flipY ? 'auto' : ''
-    this.sayEl.style.bottom = flipY ? '22px' : ''
+    this.sayEl.style.bottom = flipY ? (home ? `${DOCK / 2 + 8}px` : '22px') : ''
     if (ms > 0) this.sayTimer = window.setTimeout(() => (this.sayEl.hidden = true), ms)
   }
 
@@ -519,6 +486,7 @@ export class Buddy {
 
   openChat() {
     if (this.hidden) this.setHidden(false)
+    this.dock.dataset.open = '1'
     this.sayEl.hidden = true
     this.chat.hidden = false
     this.el.dataset.open = '1'
@@ -532,6 +500,7 @@ export class Buddy {
     if (this.chat.hidden) return
     this.chat.hidden = true
     this.el.dataset.open = '0'
+    this.dock.dataset.open = '0'
     if (document.activeElement === this.input) this.app.renderer.root.focus({ preventScroll: true })
   }
 
@@ -543,8 +512,8 @@ export class Buddy {
     const cw = Math.min(360, W - 20)
     const ch = Math.min(this.chat.offsetHeight || 260, H - 40)
     const h = this.home
-    const x = Math.max(10, Math.min(W - cw - 10, h.x + BLOB / 2 - cw))
-    const y = Math.max(10, h.y - BLOB / 2 - 12 - ch)
+    const x = Math.max(10, Math.min(W - cw - 10, h.x + DOCK / 2 - cw))
+    const y = Math.max(10, h.y - DOCK / 2 - 12 - ch)
     this.chat.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
   }
 
@@ -596,13 +565,13 @@ export class Buddy {
     this.send({ t: 'buddy-ask', text, ctx: this.context() })
     // Show it at once; the server's copy replaces it.
     this.state = { ...this.state, status: 'thinking', messages: [...this.state.messages, { id: 'local', who: 'person', text, at: Date.now() }] }
-    this.el.dataset.state = this.mode === 'away' ? 'working' : 'thinking'
+    this.setState(this.mode === 'away' ? 'working' : 'thinking')
     if (from && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.handOff(text, from)
     else this.openChat()
     this.render()
   }
 
-  /** The words travel from where you typed them into the companion, which gulps them up, then the chat opens. */
+  /** The words travel from where you typed them into the button in the corner, then the chat opens there. */
   private handOff(text: string, from: DOMRect) {
     const pill = el('div', 'riff-buddy-handoff', text.length > 60 ? text.slice(0, 57).trimEnd() + '…' : text)
     pill.dataset.testid = 'buddy-handoff'
@@ -622,9 +591,8 @@ export class Buddy {
     )
     const done = () => {
       pill.remove()
-      // A little gulp, then the conversation.
-      this.el.dataset.gulp = '1'
-      setTimeout(() => (this.el.dataset.gulp = '0'), 320)
+      this.dock.dataset.took = '1'
+      setTimeout(() => (this.dock.dataset.took = '0'), 260)
       this.openChat()
     }
     anim.onfinish = done
@@ -641,7 +609,7 @@ export class Buddy {
     this.state = s
     const lastAgent = [...s.messages].reverse().find((m) => m.who === 'agent' || m.who === 'error')
     const isNew = lastAgent && !before.messages.some((m) => m.id === lastAgent.id)
-    if (this.mode !== 'away') this.el.dataset.state = s.status === 'thinking' ? 'thinking' : 'idle'
+    if (this.mode !== 'away') this.setState(s.status === 'thinking' ? 'thinking' : 'idle')
     // An answer while the conversation is put away: show it next to the cursor.
     if (isNew && before.messages.length && this.chat.hidden && lastAgent.who === 'agent') this.say(lastAgent.text, 'reply', 9000)
     if (s.status !== 'thinking' && this.mode === 'away') {
@@ -653,7 +621,7 @@ export class Buddy {
 
   setConnected(on: boolean) {
     this.offEl.hidden = on
-    this.offEl.textContent = on ? '' : "Riff's server isn't connected, so your companion can't hear you. Start Riff with npm run dev (or npm start) and reload."
+    this.offEl.textContent = on ? '' : "Riff's server isn't connected, so your agent can't hear you. Start Riff with npm run dev (or npm start) and reload."
     this.sendBtn.disabled = !on
   }
 
@@ -705,7 +673,7 @@ export class Buddy {
     const atBottom = this.logEl.scrollHeight - this.logEl.scrollTop - this.logEl.clientHeight < 40
     const parts: HTMLElement[] = []
     if (!s.messages.length)
-      parts.push(el('div', 'riff-buddy-empty', "Hi! Ask me about what you're looking at (point at it first), or tell me what to do: I can use everything in Riff that you can, and you'll see me do it."))
+      parts.push(el('div', 'riff-buddy-empty', "Ask about what you're looking at (point at it first), or say what to do. The agent can use everything in Riff that you can, and you'll see its cursor do it."))
     for (const m of s.messages.slice(-80)) {
       const d = el('div', 'riff-buddy-msg')
       d.dataset.who = m.who
