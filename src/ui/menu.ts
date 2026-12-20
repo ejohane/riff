@@ -6,12 +6,93 @@ const MOD = isMac ? '⌘' : 'Ctrl+'
 const SHIFT = isMac ? '⇧' : 'Shift+'
 const ALT = isMac ? '⌥' : 'Alt+'
 
-interface Entry {
+export interface Entry {
   label: string
   keys?: string
   run: () => void
   show?: () => boolean
   id: string
+}
+
+/** Every built-in menu command. Shortcuts in ~/.riff/settings.json can name any of these ids. */
+export const menuSections = (a: App): Entry[][] => {
+  const sel = a.selectedItems()
+  const n = sel.length
+  const any = () => n > 0
+  const grouped = sel.some((i) => i.groupId)
+  const allLocked = n > 0 && sel.every((i) => i.locked)
+  const open = n === 1 && a.expandTarget() === sel[0].id && !sel[0].locked
+  const one = n === 1 ? sel[0] : null
+  const url = one && (one.type === 'link' || one.type === 'embed') ? one.url : null
+  const asset = one && 'asset' in one && one.asset ? { id: one.asset, name: one.name } : null
+  return [
+    [
+      { id: 'open-link', label: 'Open link in new tab', show: () => !!url, run: () => openLink(url!) },
+      {
+        id: 'as-embed',
+        label: one?.type === 'link' && one.embeddable === false ? 'Show as live page (site may refuse)' : 'Show as live page',
+        show: () => one?.type === 'link',
+        run: () => a.ingest.toggleLinkEmbed(one!.id),
+      },
+      { id: 'as-card', label: 'Show as link card', show: () => one?.type === 'embed', run: () => a.ingest.toggleLinkEmbed(one!.id) },
+      { id: 'download', label: 'Download', show: () => !!asset, run: () => download(a.board, asset!.id, asset!.name) },
+    ],
+    [
+      { id: 'open', label: 'Open', keys: 'Enter', show: () => open, run: () => a.diveInto(sel[0].id) },
+      { id: 'fullscreen', label: a.state.fullscreen.peek() ? 'Exit full screen' : 'Full screen', keys: 'F', show: () => open || (!n && !!a.state.focus.peek()), run: () => a.toggleFullscreen() },
+    ],
+    [
+      { id: 'link', label: sel.some((i) => i.link) ? 'Change link…' : 'Link to…', show: any, run: () => a.nav.pickLink() },
+      { id: 'follow-link', label: 'Follow link', show: () => n === 1 && !!sel[0].link, run: () => void a.nav.follow(sel[0].link!) },
+      { id: 'unlink', label: 'Remove link', show: () => sel.some((i) => i.link), run: () => a.nav.unlinkSelection() },
+      { id: 'copy-link', label: 'Copy link to this item', show: () => n === 1, run: () => void a.nav.copyLink(sel[0].id) },
+      { id: 'comment', label: 'Comment', keys: `${SHIFT}C`, show: any, run: () => a.comments.commentOnSelection() },
+    ],
+    [
+      { id: 'cut', label: 'Cut', keys: `${MOD}X`, show: any, run: () => (a.copy(), a.deleteSelection()) },
+      { id: 'copy', label: 'Copy', keys: `${MOD}C`, show: any, run: () => a.copy() },
+      { id: 'duplicate', label: 'Duplicate', keys: `${MOD}D`, show: any, run: () => a.duplicate() },
+      { id: 'delete', label: 'Delete', keys: '⌫', show: any, run: () => a.deleteSelection() },
+    ],
+    [
+      { id: 'front', label: 'Bring to front', keys: ']', show: any, run: () => a.bringToFront() },
+      { id: 'back', label: 'Send to back', keys: '[', show: any, run: () => a.sendToBack() },
+    ],
+    [
+      { id: 'group', label: 'Group', keys: `${MOD}G`, show: () => n > 1, run: () => a.group() },
+      { id: 'ungroup', label: 'Ungroup', keys: `${SHIFT}${MOD}G`, show: () => grouped, run: () => a.ungroup() },
+      { id: 'lock', label: allLocked ? 'Unlock' : 'Lock', keys: `${SHIFT}${MOD}L`, show: any, run: () => a.toggleLock() },
+    ],
+    [
+      { id: 'align-left', label: 'Align left', keys: `${ALT}A`, show: () => n > 1, run: () => a.alignSelection('left') },
+      { id: 'align-hcenter', label: 'Align centre', keys: `${ALT}H`, show: () => n > 1, run: () => a.alignSelection('hcenter') },
+      { id: 'align-right', label: 'Align right', keys: `${ALT}D`, show: () => n > 1, run: () => a.alignSelection('right') },
+      { id: 'align-top', label: 'Align top', keys: `${ALT}W`, show: () => n > 1, run: () => a.alignSelection('top') },
+      { id: 'align-vcenter', label: 'Align middle', keys: `${ALT}V`, show: () => n > 1, run: () => a.alignSelection('vcenter') },
+      { id: 'align-bottom', label: 'Align bottom', keys: `${ALT}S`, show: () => n > 1, run: () => a.alignSelection('bottom') },
+      { id: 'dist-x', label: 'Distribute horizontally', keys: `${SHIFT}${ALT}H`, show: () => n > 2, run: () => a.distributeSelection('x') },
+      { id: 'dist-y', label: 'Distribute vertically', keys: `${SHIFT}${ALT}V`, show: () => n > 2, run: () => a.distributeSelection('y') },
+    ],
+    [
+      { id: 'zoom-sel', label: 'Zoom to selection', keys: `${SHIFT}2`, show: any, run: () => a.zoomToSelection() },
+      { id: 'zoom-fit', label: 'Zoom to fit', keys: `${SHIFT}1`, run: () => a.zoomToFit() },
+      { id: 'search', label: 'Search', keys: `${MOD}K`, show: () => !n, run: () => a.nav.finder.open('go') },
+      { id: 'bookmark', label: 'Bookmark this view', keys: 'B', show: () => !n, run: () => a.nav.finder.open('places', { rename: a.nav.addBookmark().id }) },
+      { id: 'minimap', label: a.nav.minimap.visible ? 'Hide map' : 'Show map', keys: 'M', run: () => a.nav.minimap.toggle() },
+      { id: 'grid', label: a.state.grid.peek() ? 'Hide grid' : 'Show grid', keys: `${MOD}'`, run: () => a.toggleGrid() },
+      { id: 'unlock-all', label: 'Unlock all', show: () => a.board.all().some((i) => i.locked), run: () => a.unlockAll() },
+      { id: 'select-all', label: 'Select all', keys: `${MOD}A`, run: () => a.state.select(a.board.ids()) },
+    ],
+    [
+      { id: 'export-png', label: n ? 'Export selection as PNG' : 'Export board as PNG', keys: `${SHIFT}${MOD}E`, run: () => void a.exportImage('png') },
+      { id: 'export-svg', label: n ? 'Export selection as SVG' : 'Export board as SVG', run: () => void a.exportImage('svg') },
+      { id: 'copy-png', label: 'Copy as PNG', keys: `${SHIFT}${MOD}C`, run: () => void a.copyAsPng() },
+    ],
+    [
+      { id: 'shortcuts', label: 'Keyboard shortcuts', keys: '?', run: () => a.sheet.open() },
+      { id: 'settings-history', label: 'Settings history…', show: () => !!a.mold?.connected, run: () => a.mold.openHistory() },
+    ],
+  ]
 }
 
 /** Right-click menu. Entries depend on what is selected. */
@@ -35,81 +116,11 @@ export class ContextMenu {
   }
 
   private sections(): Entry[][] {
-    const a = this.app
-    const sel = a.selectedItems()
-    const n = sel.length
-    const any = () => n > 0
-    const grouped = sel.some((i) => i.groupId)
-    const allLocked = n > 0 && sel.every((i) => i.locked)
-    const open = n === 1 && a.expandTarget() === sel[0].id && !sel[0].locked
-    const one = n === 1 ? sel[0] : null
-    const url = one && (one.type === 'link' || one.type === 'embed') ? one.url : null
-    const asset = one && 'asset' in one && one.asset ? { id: one.asset, name: one.name } : null
-    return [
-      [
-        { id: 'open-link', label: 'Open link in new tab', show: () => !!url, run: () => openLink(url!) },
-        {
-          id: 'as-embed',
-          label: one?.type === 'link' && one.embeddable === false ? 'Show as live page (site may refuse)' : 'Show as live page',
-          show: () => one?.type === 'link',
-          run: () => a.ingest.toggleLinkEmbed(one!.id),
-        },
-        { id: 'as-card', label: 'Show as link card', show: () => one?.type === 'embed', run: () => a.ingest.toggleLinkEmbed(one!.id) },
-        { id: 'download', label: 'Download', show: () => !!asset, run: () => download(a.board, asset!.id, asset!.name) },
-      ],
-      [
-        { id: 'open', label: 'Open', keys: 'Enter', show: () => open, run: () => a.diveInto(sel[0].id) },
-        { id: 'fullscreen', label: a.state.fullscreen.peek() ? 'Exit full screen' : 'Full screen', keys: 'F', show: () => open || (!n && !!a.state.focus.peek()), run: () => a.toggleFullscreen() },
-      ],
-      [
-        { id: 'link', label: sel.some((i) => i.link) ? 'Change link…' : 'Link to…', show: any, run: () => a.nav.pickLink() },
-        { id: 'follow-link', label: 'Follow link', show: () => n === 1 && !!sel[0].link, run: () => void a.nav.follow(sel[0].link!) },
-        { id: 'unlink', label: 'Remove link', show: () => sel.some((i) => i.link), run: () => a.nav.unlinkSelection() },
-        { id: 'copy-link', label: 'Copy link to this item', show: () => n === 1, run: () => void a.nav.copyLink(sel[0].id) },
-        { id: 'comment', label: 'Comment', keys: `${SHIFT}C`, show: any, run: () => a.comments.commentOnSelection() },
-      ],
-      [
-        { id: 'cut', label: 'Cut', keys: `${MOD}X`, show: any, run: () => (a.copy(), a.deleteSelection()) },
-        { id: 'copy', label: 'Copy', keys: `${MOD}C`, show: any, run: () => a.copy() },
-        { id: 'duplicate', label: 'Duplicate', keys: `${MOD}D`, show: any, run: () => a.duplicate() },
-        { id: 'delete', label: 'Delete', keys: '⌫', show: any, run: () => a.deleteSelection() },
-      ],
-      [
-        { id: 'front', label: 'Bring to front', keys: ']', show: any, run: () => a.bringToFront() },
-        { id: 'back', label: 'Send to back', keys: '[', show: any, run: () => a.sendToBack() },
-      ],
-      [
-        { id: 'group', label: 'Group', keys: `${MOD}G`, show: () => n > 1, run: () => a.group() },
-        { id: 'ungroup', label: 'Ungroup', keys: `${SHIFT}${MOD}G`, show: () => grouped, run: () => a.ungroup() },
-        { id: 'lock', label: allLocked ? 'Unlock' : 'Lock', keys: `${SHIFT}${MOD}L`, show: any, run: () => a.toggleLock() },
-      ],
-      [
-        { id: 'align-left', label: 'Align left', keys: `${ALT}A`, show: () => n > 1, run: () => a.alignSelection('left') },
-        { id: 'align-hcenter', label: 'Align centre', keys: `${ALT}H`, show: () => n > 1, run: () => a.alignSelection('hcenter') },
-        { id: 'align-right', label: 'Align right', keys: `${ALT}D`, show: () => n > 1, run: () => a.alignSelection('right') },
-        { id: 'align-top', label: 'Align top', keys: `${ALT}W`, show: () => n > 1, run: () => a.alignSelection('top') },
-        { id: 'align-vcenter', label: 'Align middle', keys: `${ALT}V`, show: () => n > 1, run: () => a.alignSelection('vcenter') },
-        { id: 'align-bottom', label: 'Align bottom', keys: `${ALT}S`, show: () => n > 1, run: () => a.alignSelection('bottom') },
-        { id: 'dist-x', label: 'Distribute horizontally', keys: `${SHIFT}${ALT}H`, show: () => n > 2, run: () => a.distributeSelection('x') },
-        { id: 'dist-y', label: 'Distribute vertically', keys: `${SHIFT}${ALT}V`, show: () => n > 2, run: () => a.distributeSelection('y') },
-      ],
-      [
-        { id: 'zoom-sel', label: 'Zoom to selection', keys: `${SHIFT}2`, show: any, run: () => a.zoomToSelection() },
-        { id: 'zoom-fit', label: 'Zoom to fit', keys: `${SHIFT}1`, run: () => a.zoomToFit() },
-        { id: 'search', label: 'Search', keys: `${MOD}K`, show: () => !n, run: () => a.nav.finder.open('go') },
-        { id: 'bookmark', label: 'Bookmark this view', keys: 'B', show: () => !n, run: () => a.nav.finder.open('places', { rename: a.nav.addBookmark().id }) },
-        { id: 'minimap', label: a.nav.minimap.visible ? 'Hide map' : 'Show map', keys: 'M', run: () => a.nav.minimap.toggle() },
-        { id: 'grid', label: a.state.grid.peek() ? 'Hide grid' : 'Show grid', keys: `${MOD}'`, run: () => a.toggleGrid() },
-        { id: 'unlock-all', label: 'Unlock all', show: () => a.board.all().some((i) => i.locked), run: () => a.unlockAll() },
-        { id: 'select-all', label: 'Select all', keys: `${MOD}A`, run: () => a.state.select(a.board.ids()) },
-      ],
-      [
-        { id: 'export-png', label: n ? 'Export selection as PNG' : 'Export board as PNG', keys: `${SHIFT}${MOD}E`, run: () => void a.exportImage('png') },
-        { id: 'export-svg', label: n ? 'Export selection as SVG' : 'Export board as SVG', run: () => void a.exportImage('svg') },
-        { id: 'copy-png', label: 'Copy as PNG', keys: `${SHIFT}${MOD}C`, run: () => void a.copyAsPng() },
-      ],
-      [{ id: 'shortcuts', label: 'Keyboard shortcuts', keys: '?', run: () => a.sheet.open() }],
-    ]
+    const secs = menuSections(this.app)
+    // Commands from your extensions (~/.riff/extensions) sit just above the last section.
+    const mine = this.app.mold?.menuEntries() ?? []
+    if (mine.length) secs.splice(secs.length - 1, 0, mine)
+    return secs
   }
 
   open(clientX: number, clientY: number) {
@@ -125,7 +136,8 @@ export class ContextMenu {
         b.className = 'riff-menu-item'
         b.dataset.testid = `menu-${e.id}`
         b.setAttribute('role', 'menuitem')
-        b.innerHTML = `<span>${e.label}</span>${e.keys ? `<kbd>${e.keys}</kbd>` : ''}`
+        b.append(Object.assign(document.createElement('span'), { textContent: e.label }))
+        if (e.keys) b.append(Object.assign(document.createElement('kbd'), { textContent: e.keys }))
         b.addEventListener('click', () => {
           this.close()
           e.run()
@@ -255,6 +267,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
 export class ShortcutSheet {
   readonly el: HTMLDivElement
   isOpen = false
+  private yours: HTMLElement
 
   constructor(container: HTMLElement) {
     this.el = document.createElement('div')
@@ -273,6 +286,10 @@ export class ShortcutSheet {
       ).join('') +
       `</div>`
     card.querySelector('button')!.addEventListener('click', () => this.close())
+    this.yours = document.createElement('section')
+    this.yours.dataset.testid = 'shortcuts-yours'
+    this.yours.hidden = true
+    card.querySelector('.riff-sheet-cols')!.prepend(this.yours)
     this.el.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       if (e.target === this.el) this.close()
@@ -284,6 +301,18 @@ export class ShortcutSheet {
   open() {
     this.isOpen = true
     this.el.hidden = false
+  }
+
+  /** Your own shortcuts and commands, from ~/.riff. Listed first. */
+  setYours(rows: [string, string][]) {
+    this.yours.hidden = !rows.length
+    this.yours.replaceChildren(Object.assign(document.createElement('h3'), { textContent: 'Yours (~/.riff)' }))
+    for (const [label, keys] of rows) {
+      const row = document.createElement('div')
+      row.className = 'row'
+      row.append(Object.assign(document.createElement('span'), { textContent: label }), Object.assign(document.createElement('kbd'), { textContent: keys }))
+      this.yours.append(row)
+    }
   }
 
   close() {

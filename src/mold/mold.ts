@@ -1,0 +1,601 @@
+/**
+ * Riff, molded by you: settings and extensions from your ~/.riff folder.
+ *
+ * Riff's local server watches the folder and sends its contents here whenever
+ * a file changes; this applies the settings and (re)loads extensions on the
+ * spot, without a reload. An extension that fails is switched off by itself
+ * and named at the top of the board. ?safe in the address turns all of it off.
+ */
+import type { App } from '../app'
+import type { Item } from '../core/board'
+import { LOCAL_ORIGIN } from '../core/board'
+import { STROKE_SIZES, type ToolId } from '../core/state'
+import { applyOps, type BoardOp } from '../agent/boardTools'
+import { isHosted } from '../sync/hosted'
+import { menuSections, type Entry } from '../ui/menu'
+import { COLOR_VARS, keyMatches, parseKeys, parseSettings, showKeys, type Settings } from './settings'
+import './mold.css'
+
+/** What the server sends: see server/riffHome.ts. */
+interface HomeState {
+  dir: string
+  safe: boolean
+  settings: string | null
+  extensions: { name: string; version: string; code: string | null; error: string | null }[]
+  history: boolean
+  rev: number
+}
+
+export interface Command {
+  id: string
+  label: string
+  /** A default key, like "Mod+Shift+K". settings.json shortcuts win over it. */
+  keys?: string
+  /** Hide the command when this says no (e.g. nothing selected). */
+  when?: () => boolean
+  run: () => unknown
+}
+
+interface Loaded {
+  name: string
+  version: string
+  url: string
+  commands: Map<string, Command>
+  cleanup: (() => void) | null
+}
+
+export type ExtensionStatus = { name: string; state: 'on' | 'off' | 'failed'; error?: string }
+
+const TOOLS: ToolId[] = ['select', 'draw', 'highlight', 'eraser', 'hand', 'shape', 'arrow', 'line', 'text', 'note', 'comment']
+
+const plain = <T>(v: T): T => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)))
+
+export class Mold {
+  /** Talking to a Riff server that has a ~/.riff folder. */
+  connected = false
+  /** Settings and extensions are switched off (?safe, or RIFF_SAFE=1). */
+  safe = new URLSearchParams(location.search).has('safe')
+  dir = '~/.riff'
+  settings: Settings = {}
+  /** Extensions by file name, as they stand. For the tests and the proof page. */
+  readonly status = new Map<string, ExtensionStatus>()
+  private loaded = new Map<string, Loaded>()
+  /** A version that failed stays off until the file changes. */
+  private failedVersion = new Map<string, string>()
+  private appliedSettings: string | null | undefined = undefined
+  private lastState: HomeState | null = null
+  private syncing: Promise<void> = Promise.resolve()
+  private notices: HTMLDivElement
+  private events: EventSource | null = null
+  private history: HistoryPanel | null = null
+  /** Bumps after each change is applied, for the tests. */
+  rev = 0
+
+  private container: HTMLElement
+
+  constructor(
+    private app: App,
+    container: HTMLElement,
+  ) {
+    this.notices = document.createElement('div')
+    this.notices.className = 'riff-notices'
+    this.notices.dataset.testid = 'notices'
+    this.notices.addEventListener('pointerdown', (e) => e.stopPropagation())
+    container.append(this.notices)
+    this.container = container
+    window.addEventListener('error', (e) => this.blame(e.error ?? e.message, e.filename))
+    window.addEventListener('unhandledrejection', (e) => this.blame(e.reason))
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape' && this.history?.isOpen) {
+          e.stopImmediatePropagation()
+          this.history.close()
+        }
+      },
+      true,
+    )
+  }
+
+  async start() {
+    if (!isHosted()) return
+    let first: HomeState
+    try {
+      const r = await fetch('/riff/home', { cache: 'no-store' })
+      if (!r.ok) return
+      first = await r.json()
+    } catch {
+      return
+    }
+    this.connected = true
+    this.dir = first.dir
+    await this.apply(first, true)
+    this.events = new EventSource('/riff/home/events')
+    this.events.onmessage = (m) => {
+      try {
+        void this.apply(JSON.parse(m.data), false)
+      } catch {}
+    }
+    // The server came back (restarted): fetch again in case something changed meanwhile.
+    this.events.onopen = () => {
+      if (this.lastState) void fetch('/riff/home', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((s) => s && this.apply(s, false))
+    }
+  }
+
+  private apply(state: HomeState, first: boolean, force = false): Promise<void> {
+    // One change at a time, in order.
+    this.syncing = this.syncing.then(() => this.applyNow(state, first, force))
+    return this.syncing
+  }
+
+  private async applyNow(state: HomeState, first: boolean, force: boolean) {
+    if (this.lastState && state.rev <= this.lastState.rev && !first && !force) return
+    this.lastState = state
+    if (state.safe) this.safe = true
+    if (this.safe) {
+      this.showSafeNotice(state.safe)
+      this.rev++
+      return
+    }
+    // Settings.
+    if (state.settings !== this.appliedSettings) {
+      const { settings, problems } = parseSettings(state.settings)
+      this.settings = settings
+      this.applySettings(settings)
+      if (problems.length) this.notice('settings', 'warn', `settings.json: ${problems.join(' ')}`, [])
+      else this.dismiss('settings')
+      if (!first && this.appliedSettings !== undefined) this.toast('Settings updated')
+      this.appliedSettings = state.settings
+    }
+    // Extensions.
+    const disabled = new Set(this.settings.disabled ?? [])
+    const files = new Map(state.extensions.map((f) => [f.name, f]))
+    for (const [name, l] of this.loaded) {
+      const f = files.get(name)
+      if (!f || f.version !== l.version || disabled.has(name)) {
+        this.unload(name)
+        if (!f) {
+          this.status.delete(name)
+          this.dismiss(`ext:${name}`)
+          if (!first) this.toast(`Removed ${name}`)
+        }
+      }
+    }
+    // Files that are gone: forget them, failures included.
+    for (const name of [...this.status.keys()])
+      if (!files.has(name)) {
+        this.status.delete(name)
+        this.failedVersion.delete(name)
+        this.dismiss(`ext:${name}`)
+      }
+    for (const f of state.extensions) {
+      if (disabled.has(f.name)) {
+        this.status.set(f.name, { name: f.name, state: 'off' })
+        this.dismiss(`ext:${f.name}`)
+        continue
+      }
+      if (this.loaded.has(f.name)) continue
+      if (this.failedVersion.get(f.name) === f.version) continue
+      if (f.error || !f.code) {
+        this.fail(f.name, f.version, f.error ?? 'It could not be read.')
+        continue
+      }
+      const was = this.status.get(f.name)?.state
+      if (await this.load(f.name, f.version, f.code)) {
+        this.dismiss(`ext:${f.name}`)
+        if (!first) this.toast(was === 'on' ? `Reloaded ${f.name}` : `Loaded ${f.name}`)
+      }
+    }
+    this.refreshShortcutSheet()
+    this.rev++
+  }
+
+  // Settings -----------------------------------------------------------------
+
+  private applySettings(s: Settings) {
+    const root = document.documentElement
+    if (s.theme === 'dark') root.dataset.theme = 'dark'
+    else delete root.dataset.theme
+    if (s.toolbar && s.toolbar !== 'bottom') root.dataset.toolbar = s.toolbar
+    else delete root.dataset.toolbar
+    for (const [key, cssVar] of Object.entries(COLOR_VARS)) {
+      const v = s.colors?.[key as keyof typeof COLOR_VARS]
+      if (v) root.style.setProperty(cssVar, v)
+      else root.style.removeProperty(cssVar)
+    }
+    const d = s.defaults
+    const st = this.app.state
+    if (d?.color) st.color.value = d.color
+    if (d?.stroke) st.strokeSize.value = STROKE_SIZES[d.stroke]
+    if (d?.fill) st.fill.value = d.fill
+    if (d?.dash) st.dash.value = d.dash
+    if (d?.textSize) st.textSize.value = d.textSize
+    if (d?.shape) st.shapeKind.value = d.shape
+    if (d?.route) st.route.value = d.route
+  }
+
+  // Extensions ---------------------------------------------------------------
+
+  private async load(name: string, version: string, code: string): Promise<boolean> {
+    const url = URL.createObjectURL(new Blob([`${code}\n//# sourceURL=riff-extension:///${name}`], { type: 'text/javascript' }))
+    const l: Loaded = { name, version, url, commands: new Map(), cleanup: null }
+    this.loaded.set(name, l)
+    try {
+      const mod = await import(/* @vite-ignore */ url)
+      const init = mod.default
+      if (typeof init !== 'function') throw new Error('It should export a default function: export default function (riff) { … }')
+      const ret = await init(this.api(l))
+      if (typeof ret === 'function') l.cleanup = ret
+      this.status.set(name, { name, state: 'on' })
+      return true
+    } catch (e) {
+      this.unload(name)
+      this.fail(name, version, message(e))
+      return false
+    }
+  }
+
+  private unload(name: string) {
+    const l = this.loaded.get(name)
+    if (!l) return
+    this.loaded.delete(name)
+    try {
+      l.cleanup?.()
+    } catch {}
+    URL.revokeObjectURL(l.url)
+  }
+
+  private fail(name: string, version: string, why: string) {
+    this.failedVersion.set(name, version)
+    this.status.set(name, { name, state: 'failed', error: why })
+    this.notice(`ext:${name}`, 'error', `${name} failed and is switched off: ${why}`, [
+      {
+        label: 'Try again',
+        run: () => {
+          this.failedVersion.delete(name)
+          this.dismiss(`ext:${name}`)
+          if (this.lastState) void this.apply(this.lastState, false, true)
+        },
+      },
+    ])
+  }
+
+  /** An error nobody caught: if it came from an extension, switch that extension off. */
+  private blame(err: unknown, filename?: string) {
+    const where = `${filename ?? ''}\n${err instanceof Error ? err.stack ?? '' : ''}`
+    for (const l of this.loaded.values()) {
+      if (where.includes(l.url) || where.includes(`riff-extension:///${l.name}`)) {
+        this.unload(l.name)
+        this.fail(l.name, l.version, message(err))
+        this.refreshShortcutSheet()
+        return
+      }
+    }
+  }
+
+  /** What an extension gets: version 0, small on purpose. */
+  private api(l: Loaded) {
+    const app = this.app
+    const board = app.board
+    return Object.freeze({
+      version: 0,
+      addCommand: (c: Command) => {
+        if (!c || typeof c.id !== 'string' || !c.id || typeof c.label !== 'string' || typeof c.run !== 'function')
+          throw new Error('addCommand needs { id, label, run }.')
+        if (c.keys && !parseKeys(c.keys)) throw new Error(`"${c.keys}" isn't a key combination Riff understands. Try "Mod+Shift+K".`)
+        for (const other of this.loaded.values()) if (other !== l && other.commands.has(c.id)) throw new Error(`The command id "${c.id}" is already used by ${other.name}.`)
+        l.commands.set(c.id, { ...c })
+      },
+      items: (): Item[] => board.all().map(plain),
+      selection: (): Item[] => app.selectedItems().map(plain),
+      get: (id: string): Item | undefined => {
+        const it = board.get(id)
+        return it && plain(it)
+      },
+      update: (id: string, patch: Partial<Item>) => {
+        if (!board.get(id)) throw new Error(`No item "${id}".`)
+        const { id: _id, type: _type, ...rest } = (patch ?? {}) as Partial<Item>
+        board.update(id, rest)
+      },
+      apply: (ops: BoardOp[]) => applyOps(board, ops, LOCAL_ORIGIN),
+      select: (ids: string[]) => app.state.select(ids.filter((id) => board.has(id))),
+      zoomToFit: () => app.zoomToFit(),
+      zoomToSelection: () => app.zoomToSelection(),
+      notify: (text: string) => this.toast(String(text)),
+    })
+  }
+
+  // Commands -----------------------------------------------------------------
+
+  /** Every command your extensions added. */
+  commands(): (Command & { source: string })[] {
+    const out: (Command & { source: string })[] = []
+    for (const l of this.loaded.values()) for (const c of l.commands.values()) out.push({ ...c, source: l.name })
+    return out
+  }
+
+  /** The key a command answers to: from settings.json first, else its own. */
+  keysFor(id: string): string | undefined {
+    for (const [k, v] of Object.entries(this.settings.shortcuts ?? {})) if (v === id) return k
+    return this.commands().find((c) => c.id === id)?.keys
+  }
+
+  private visible(c: Command) {
+    try {
+      return !c.when || !!c.when()
+    } catch {
+      return false
+    }
+  }
+
+  /** For the right-click menu. */
+  menuEntries(): Entry[] {
+    if (this.safe) return []
+    return this.commands().map((c) => {
+      const keys = this.keysFor(c.id)
+      return { id: `ext-${c.id}`, label: c.label, keys: keys ? showKeys(keys) : undefined, show: () => this.visible(c), run: () => void this.runCommand(c.id) }
+    })
+  }
+
+  /** Commands whose name matches, for search (Cmd+K). */
+  findCommands(q: string): { id: string; label: string; keys?: string; run: () => void }[] {
+    const terms = q.toLowerCase().split(/\s+/).filter(Boolean)
+    if (!terms.length) return []
+    const all: { id: string; label: string; keys?: string; run: () => void }[] = []
+    for (const c of this.commands())
+      if (this.visible(c)) all.push({ id: c.id, label: c.label, keys: this.keysFor(c.id), run: () => void this.runCommand(c.id) })
+    for (const sec of menuSections(this.app))
+      for (const e of sec) if ((!e.show || e.show()) && e.id !== 'settings-history') all.push({ id: e.id, label: e.label, keys: undefined, run: e.run })
+    return all.filter((c) => terms.every((t) => c.label.toLowerCase().includes(t))).slice(0, 6)
+  }
+
+  /** Run any command by id: yours, "tool:<name>", or a built-in menu entry. False when there is no such command here. */
+  runCommand(id: string): boolean {
+    const mine = this.commands().find((c) => c.id === id)
+    if (mine) {
+      if (!this.visible(mine)) return true
+      const board = this.app.board
+      board.stopCapturing()
+      try {
+        let result: unknown
+        // Everything a command changes is one undo step.
+        board.transact(() => (result = mine.run()))
+        if (result && typeof (result as Promise<unknown>).then === 'function')
+          (result as Promise<unknown>).catch((e) => this.commandFailed(mine, e)).finally(() => board.stopCapturing())
+      } catch (e) {
+        this.commandFailed(mine, e)
+      }
+      board.stopCapturing()
+      return true
+    }
+    if (id.startsWith('tool:')) {
+      const t = id.slice(5) as ToolId
+      if (!TOOLS.includes(t)) return false
+      this.app.state.tool.value = t
+      return true
+    }
+    for (const sec of menuSections(this.app))
+      for (const e of sec)
+        if (e.id === id) {
+          if (!e.show || e.show()) e.run()
+          return true
+        }
+    return false
+  }
+
+  private commandFailed(c: Command & { source: string }, e: unknown) {
+    this.notice(`cmd:${c.id}`, 'error', `“${c.label}” (${c.source}) failed: ${message(e)}`, [])
+  }
+
+  /** Your keys, checked before Riff's own. True when one matched. */
+  handleKey(e: KeyboardEvent): boolean {
+    if (this.safe || !this.connected) return false
+    const bindings: [string, string][] = Object.entries(this.settings.shortcuts ?? {})
+    for (const c of this.commands()) if (c.keys) bindings.push([c.keys, c.id])
+    for (const [keys, id] of bindings) {
+      const combo = parseKeys(keys)
+      if (!combo || !keyMatches(e, combo)) continue
+      e.preventDefault()
+      if (!this.runCommand(id)) this.notice(`key:${keys}`, 'warn', `settings.json: ${keys} is set to "${id}", but there is no such command.`, [])
+      return true
+    }
+    return false
+  }
+
+  private refreshShortcutSheet() {
+    const rows: [string, string][] = []
+    const seen = new Set<string>()
+    for (const c of this.commands()) {
+      seen.add(c.id)
+      const k = this.keysFor(c.id)
+      rows.push([c.label, k ? showKeys(k) : 'menu'])
+    }
+    for (const [k, id] of Object.entries(this.settings.shortcuts ?? {})) if (!seen.has(id)) rows.push([id.startsWith('tool:') ? `${id.slice(5)} tool` : id, showKeys(k)])
+    this.app.sheet?.setYours(rows)
+  }
+
+  // History ------------------------------------------------------------------
+
+  openHistory() {
+    // Made on first use, so the page has no hidden dialog until then.
+    this.history ??= new HistoryPanel(this.container, this)
+    void this.history.open()
+  }
+
+  // Notices ------------------------------------------------------------------
+
+  notice(key: string, kind: 'error' | 'warn' | 'info', text: string, actions: { label: string; run: () => void }[], ttl = 0) {
+    let el = this.notices.querySelector<HTMLDivElement>(`[data-key="${CSS.escape(key)}"]`)
+    if (!el) {
+      el = document.createElement('div')
+      el.dataset.key = key
+      this.notices.append(el)
+    }
+    el.className = `riff-notice ${kind}`
+    el.dataset.testid = `notice-${kind}`
+    const span = document.createElement('span')
+    span.textContent = text
+    el.replaceChildren(span)
+    for (const a of actions) {
+      const b = document.createElement('button')
+      b.textContent = a.label
+      b.addEventListener('click', a.run)
+      el.append(b)
+    }
+    if (!ttl) {
+      const x = document.createElement('button')
+      x.className = 'x'
+      x.setAttribute('aria-label', 'Dismiss')
+      x.textContent = '✕'
+      x.addEventListener('click', () => this.dismiss(key))
+      el.append(x)
+    } else {
+      const mine = el
+      window.setTimeout(() => mine.isConnected && mine.dataset.key === key && mine.remove(), ttl)
+    }
+  }
+
+  dismiss(key: string) {
+    this.notices.querySelector(`[data-key="${CSS.escape(key)}"]`)?.remove()
+  }
+
+  toast(text: string) {
+    this.notice(`toast:${Date.now()}:${Math.random()}`, 'info', text, [], 2600)
+  }
+
+  private showSafeNotice(fromServer: boolean) {
+    this.notice(
+      'safe',
+      'warn',
+      fromServer
+        ? `Safe mode: Riff was started with RIFF_SAFE=1, so the settings and extensions in ${this.dir} are off.`
+        : `Safe mode: the settings and extensions in ${this.dir} are off.`,
+      [
+        { label: 'Settings history', run: () => this.openHistory() },
+        ...(fromServer
+          ? []
+          : [
+            {
+              label: 'Turn them back on',
+              run: () => {
+                const u = new URL(location.href)
+                u.searchParams.delete('safe')
+                location.href = u.href
+              },
+            },
+          ]),
+      ],
+    )
+  }
+}
+
+const message = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : JSON.stringify(e)) || 'unknown error'
+
+const ago = (at: number) => {
+  const s = Math.max(0, (Date.now() - at) / 1000)
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
+  return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+/** Every recorded version of ~/.riff, newest first, with a way back to each. */
+class HistoryPanel {
+  readonly el: HTMLDivElement
+  private list: HTMLDivElement
+  isOpen = false
+
+  constructor(
+    container: HTMLElement,
+    private mold: Mold,
+  ) {
+    this.el = document.createElement('div')
+    this.el.className = 'riff-sheet-backdrop'
+    this.el.hidden = true
+    this.el.dataset.testid = 'settings-history'
+    const card = document.createElement('div')
+    card.className = 'riff-sheet riff-history'
+    card.setAttribute('role', 'dialog')
+    card.setAttribute('aria-label', 'Settings history')
+    const header = document.createElement('header')
+    const h2 = document.createElement('h2')
+    h2.textContent = 'Settings history'
+    const close = document.createElement('button')
+    close.className = 'riff-btn'
+    close.setAttribute('aria-label', 'Close')
+    close.textContent = '✕'
+    close.addEventListener('click', () => this.close())
+    header.append(h2, close)
+    const sub = document.createElement('p')
+    sub.className = 'riff-history-sub'
+    sub.textContent = `Every change to ${mold.dir}, whoever made it. Going back is itself recorded, so it can be undone too.`
+    this.list = document.createElement('div')
+    this.list.className = 'riff-history-list'
+    card.append(header, sub, this.list)
+    this.el.append(card)
+    this.el.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+      if (e.target === this.el) this.close()
+    })
+    container.append(this.el)
+  }
+
+  async open() {
+    this.isOpen = true
+    this.el.hidden = false
+    ;(this.el.querySelector('.riff-history-sub') as HTMLElement).textContent =
+      `Every change to ${this.mold.dir}, whoever made it. Going back is itself recorded, so it can be undone too.`
+    this.list.textContent = 'Loading…'
+    try {
+      const r = await fetch('/riff/home/history', { cache: 'no-store' })
+      this.render(await r.json())
+    } catch (e) {
+      this.list.textContent = `Couldn't load the history: ${message(e)}`
+    }
+  }
+
+  close() {
+    this.isOpen = false
+    this.el.hidden = true
+  }
+
+  private render(h: { enabled: boolean; entries: { id: string; at: number; message: string }[]; error?: string }) {
+    this.list.replaceChildren()
+    if (h.error) return void (this.list.textContent = h.error)
+    if (!h.enabled) return void (this.list.textContent = 'No history: Riff records changes with git, and git is not installed on this computer.')
+    h.entries.forEach((e, i) => {
+      const row = document.createElement('div')
+      row.className = 'riff-history-row'
+      row.dataset.testid = 'history-row'
+      const what = document.createElement('div')
+      const msg = document.createElement('b')
+      msg.textContent = e.message
+      const when = document.createElement('small')
+      when.textContent = i === 0 ? `${ago(e.at)} · now` : ago(e.at)
+      what.append(msg, when)
+      row.append(what)
+      if (i > 0) {
+        const b = document.createElement('button')
+        b.textContent = 'Go back to this'
+        b.dataset.testid = 'history-restore'
+        b.addEventListener('click', async () => {
+          b.disabled = true
+          b.textContent = 'Going back…'
+          try {
+            const r = await fetch('/riff/home/history', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ restore: e.id }) })
+            const out = await r.json()
+            if (!r.ok) throw new Error(out.error ?? r.statusText)
+            this.render(out)
+            this.mold.toast(`Went back to “${e.message}”`)
+          } catch (err) {
+            b.disabled = false
+            b.textContent = 'Go back to this'
+            this.mold.notice('history', 'error', `Couldn't go back: ${message(err)}`, [])
+          }
+        })
+        row.append(b)
+      }
+      this.list.append(row)
+    })
+  }
+}
