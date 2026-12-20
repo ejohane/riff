@@ -364,6 +364,7 @@ export class Toolbar {
       text: ['color', 'text', 'align'],
       note: [],
       custom: [],
+      app: [],
       embed: [],
       doc: [],
       board: ['color'],

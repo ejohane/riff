@@ -43,6 +43,8 @@ export interface ItemTypeSpec<I extends Item = Item> {
   svg?(item: I, kit: SvgKit): string
   /** How far in you can zoom on it (a zoom factor). */
   maxZoom?(item: I): number
+  /** It runs live content (a frame): it takes a place in the live-content budget, like embeds. */
+  live?: boolean
   /** Shown in the Riff tools for agents. */
   describe?: string
 }

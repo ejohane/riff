@@ -138,7 +138,7 @@ mcp.registerTool(
     inputSchema: {
       board: boardArg,
       text: z.string().optional(),
-      type: z.enum(['shape', 'arrow', 'text', 'note', 'board', 'doc', 'embed', 'link', 'image', 'pdf', 'media', 'file', 'ink', 'custom']).optional(),
+      type: z.enum(['shape', 'arrow', 'text', 'note', 'board', 'doc', 'embed', 'link', 'image', 'pdf', 'media', 'file', 'ink', 'custom', 'app']).optional(),
       inside: z.string().optional().describe('Only items inside this item, at any depth.'),
     },
   },

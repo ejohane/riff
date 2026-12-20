@@ -492,3 +492,15 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-ext-error { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center; font-size: 13px; color: #b42318; background: #fff5f5; border: 1px dashed #e5484d; border-radius: 8px; }
 .riff-placeholder { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; padding: 10px; text-align: center; border: 1.5px dashed #a1a1a6; border-radius: 10px; background: rgba(127, 127, 127, 0.06); color: #6e6e73; font-size: 13px; overflow: hidden; }
 .riff-placeholder b { font-size: 15px; color: var(--ink); }
+
+/* Apps on the board. */
+.riff-app { background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0,0,0,0.08), 0 8px 28px rgba(0,0,0,0.12); display: flex; flex-direction: column; }
+.riff-app-bar { height: 28px; flex: none; padding: 0 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #3a3a3c; background: #ececf0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.riff-app-bar::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #8e4ec6; flex: none; }
+.riff-app-bar[data-error]::after { content: '⚠'; color: #e5484d; margin-left: auto; }
+.riff-app-body { position: relative; flex: 1; }
+.riff-app-body iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; pointer-events: none; }
+.riff-app.editing iframe { pointer-events: auto; }
+.riff-app.editing { box-shadow: 0 0 0 2px var(--accent), 0 8px 28px rgba(0,0,0,0.12); }
+.riff-app-card { position: absolute; inset: 0; display: grid; place-items: center; color: #8a8a8e; font-size: 15px; font-weight: 600; background: repeating-linear-gradient(45deg, #fafafa 0 10px, #f4f4f6 10px 20px); }
+.riff-app.live .riff-app-card { display: none; }
