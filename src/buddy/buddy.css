@@ -1,4 +1,4 @@
-/* Your companion: a glowing cursor in the agent's coral (docs/brand.md). */
+/* Your companion: a little coral blob in the corner, the agent's colour (docs/brand.md). */
 :root { --buddy: #ff6a3d; --buddy-deep: #e8502a; }
 
 .riff-buddy {
@@ -6,29 +6,59 @@
   pointer-events: none; will-change: transform;
 }
 .riff-buddy[hidden] { display: none; }
-/* The part you click: a little larger than it looks, so it is easy to hit. */
+/* The part you click at home, a little larger than it looks. Out on the board it takes no clicks. */
 .riff-buddy-hit {
-  all: unset; position: absolute; left: -12px; top: -12px; width: 40px; height: 40px; border-radius: 50%;
-  pointer-events: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  all: unset; position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%;
+  pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
-/* It only takes clicks once you have come to rest on it, so it never steals one meant for what is under it. */
-.riff-buddy[data-clickable='1'] .riff-buddy-hit { pointer-events: auto; }
-.riff-buddy-body { position: absolute; left: 0; top: 0; transform-origin: 2px 2px; transition: scale 160ms cubic-bezier(.2,.8,.2,1); animation: riff-buddy-bob 3.2s ease-in-out infinite; }
-.riff-buddy-body svg { position: absolute; left: -1px; top: -1px; overflow: visible; filter: drop-shadow(0 1px 2px rgba(120, 30, 0, 0.35)); }
-/* The glow: a soft halo that breathes. Only opacity and scale move, so it costs the compositor, not the page. */
+.riff-buddy-hit:focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--buddy); }
+.riff-buddy[data-mode='away'] .riff-buddy-hit { pointer-events: none; }
+
+/* The body. At home: a soft blob, centred on where it is. Away: it tucks into a
+   rounded cursor whose tip is exactly where it points. Only transforms,
+   border-radius and opacity move, so its life costs the compositor, not the page. */
+.riff-buddy-squish { position: absolute; left: 0; top: 0; width: 0; height: 0; animation: riff-buddy-breath 3.4s ease-in-out infinite; }
+.riff-buddy[data-mode='away'] .riff-buddy-squish { animation: none; }
+.riff-buddy-blob {
+  position: absolute; left: 0; top: 0; width: 34px; height: 34px;
+  translate: -17px -17px; transform-origin: 0 0;
+  background: radial-gradient(circle at 34% 28%, #ffb08a 0%, #ff7a4a 38%, var(--buddy-deep) 100%);
+  box-shadow: inset -3px -4px 8px rgba(160, 40, 0, 0.25), 0 3px 10px rgba(200, 60, 10, 0.35);
+  border-radius: 50% 46% 52% 48% / 48% 52% 46% 54%;
+  animation: riff-buddy-wobble 7s ease-in-out infinite;
+  transition: translate 280ms cubic-bezier(.3,1.5,.5,1), scale 280ms cubic-bezier(.3,1.5,.5,1), border-radius 280ms ease;
+}
+.riff-buddy[data-mode='away'] .riff-buddy-blob {
+  translate: -1px -1px; scale: 0.62; border-radius: 3px 50% 50% 50%;
+  animation: none; box-shadow: inset -2px -3px 6px rgba(160, 40, 0, 0.25), 0 0 0 2.5px #fff, 0 3px 10px rgba(200, 60, 10, 0.4);
+}
+.riff-buddy[data-open='1'][data-mode='home'] .riff-buddy-blob { scale: 1.06; }
+.riff-buddy[data-mode='home']:has(.riff-buddy-hit:hover) .riff-buddy-blob { scale: 1.1; }
+/* Eyes: two little ovals that blink now and then and look your way. */
+.riff-buddy-eyes { position: absolute; left: 9px; top: 11px; display: flex; gap: 6px; transition: translate 160ms ease-out, opacity 160ms; }
+.riff-buddy-eyes i { width: 4.5px; height: 7px; border-radius: 3px; position: relative; background: #2a1206; animation: riff-buddy-blink 5.2s infinite; transform-origin: 50% 60%; }
+.riff-buddy-eyes i::after { content: ''; position: absolute; width: 1.6px; height: 1.6px; margin: 1.2px 0 0 1.2px; border-radius: 50%; background: #fff; opacity: 0.9; }
+.riff-buddy[data-mode='away'] .riff-buddy-eyes { opacity: 0; }
+.riff-buddy[data-state='thinking'] .riff-buddy-eyes { translate: 1.5px -2px !important; }
+.riff-buddy[data-state='thinking'] .riff-buddy-eyes i { animation: none; height: 4px; margin-top: 2px; }
+/* The glow: a soft halo that breathes. */
 .riff-buddy-glow {
-  position: absolute; left: -26px; top: -26px; width: 64px; height: 64px; border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 106, 61, 0.7) 0%, rgba(255, 106, 61, 0.3) 36%, rgba(255, 106, 61, 0) 70%);
-  animation: riff-buddy-breathe 2.6s ease-in-out infinite;
+  position: absolute; left: -36px; top: -36px; width: 72px; height: 72px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 106, 61, 0.45) 0%, rgba(255, 106, 61, 0.18) 40%, rgba(255, 106, 61, 0) 70%);
+  animation: riff-buddy-glow 3.4s ease-in-out infinite;
 }
-.riff-buddy[data-near='1'] .riff-buddy-body { scale: 1.22; }
-.riff-buddy[data-near='1'] .riff-buddy-glow { animation-duration: 1.3s; }
-.riff-buddy[data-state='thinking'] .riff-buddy-glow { animation: riff-buddy-think 0.9s ease-in-out infinite; }
-.riff-buddy[data-state='working'] .riff-buddy-glow { animation: riff-buddy-think 0.5s ease-in-out infinite; }
-.riff-buddy[data-state='working'] .riff-buddy-body, .riff-buddy[data-moving='1'] .riff-buddy-body { animation: none; }
-@keyframes riff-buddy-breathe { 0%, 100% { opacity: 0.55; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.12); } }
-@keyframes riff-buddy-think { 0%, 100% { opacity: 0.6; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.45); } }
-@keyframes riff-buddy-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -2px; } }
+.riff-buddy[data-mode='away'] .riff-buddy-glow { left: -26px; top: -26px; width: 56px; height: 56px; }
+.riff-buddy[data-state='thinking'] .riff-buddy-glow { animation: riff-buddy-think 1s ease-in-out infinite; }
+.riff-buddy[data-state='working'] .riff-buddy-glow { animation: riff-buddy-think 0.55s ease-in-out infinite; }
+@keyframes riff-buddy-wobble {
+  0%, 100% { border-radius: 50% 46% 52% 48% / 48% 52% 46% 54%; }
+  33% { border-radius: 46% 54% 47% 53% / 53% 47% 55% 45%; }
+  66% { border-radius: 54% 48% 53% 47% / 46% 55% 47% 53%; }
+}
+@keyframes riff-buddy-breath { 0%, 100% { scale: 1 1; } 50% { scale: 1.045 0.965; } }
+@keyframes riff-buddy-blink { 0%, 93%, 100% { transform: scaleY(1); } 95.5% { transform: scaleY(0.12); } }
+@keyframes riff-buddy-glow { 0%, 100% { opacity: 0.6; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.06); } }
+@keyframes riff-buddy-think { 0%, 100% { opacity: 0.6; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.35); } }
 
 /* What it says or does, next to it. */
 .riff-buddy-say {
@@ -53,7 +83,7 @@
 }
 .riff-buddy-chat[hidden] { display: none; }
 .riff-buddy-chat { transition: opacity 200ms ease; }
-.riff-buddy-chat[data-dim='1'] { opacity: 0.5; }
+.riff-buddy-chat[data-dim='1'] { opacity: 0.4; }
 .riff-buddy-chat[data-dim='1']:hover { opacity: 1; }
 .riff-buddy-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 14px; border-bottom: 1px solid #f0f0f2; }
 .riff-buddy-head b { font-weight: 650; }
@@ -91,11 +121,21 @@
 
 /* Brought back after being sent away: a small coral dot in the corner. */
 .riff-buddy-call {
-  all: unset; position: fixed; z-index: 69; right: 16px; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 4px); width: 18px; height: 18px; border-radius: 50%;
+  all: unset; position: fixed; z-index: 69; left: 0; top: 0; width: 18px; height: 18px; border-radius: 50%;
   background: var(--buddy); box-shadow: 0 0 14px var(--buddy); cursor: pointer;
 }
 .riff-buddy-call[hidden] { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .riff-buddy-glow, .riff-buddy-body { animation: none !important; }
+  .riff-buddy-glow, .riff-buddy-squish, .riff-buddy-blob, .riff-buddy-eyes i { animation: none !important; }
+  .riff-buddy-blob { transition: none; }
 }
+
+/* A question asked from the palette, on its way to the companion. */
+.riff-buddy-handoff {
+  position: fixed; z-index: 72; max-width: 420px; padding: 7px 12px; border-radius: 14px; pointer-events: none;
+  background: var(--you, #2f6bff); color: #fff; font: 14px/1.35 system-ui, -apple-system, sans-serif;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 6px 18px rgba(20, 40, 120, 0.25);
+}
+.riff-buddy[data-gulp='1'] .riff-buddy-squish { animation: riff-buddy-gulp 320ms cubic-bezier(.3,1.6,.5,1); }
+@keyframes riff-buddy-gulp { 0% { scale: 1 1; } 40% { scale: 1.22 0.84; } 100% { scale: 1 1; } }

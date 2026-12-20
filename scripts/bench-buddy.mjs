@@ -1,5 +1,5 @@
 // How much the companion costs: frame times while the pointer moves across a
-// busy board (1,000 items, 10 live embeds), with the companion following and
+// busy board (1,000 items, 10 live embeds), with the companion in its corner and
 // without it. Also checks it does no work at all once you stop.
 //   npm run build && node scripts/bench-buddy.mjs [out.json]
 import { chromium } from '@playwright/test'

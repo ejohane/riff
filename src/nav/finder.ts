@@ -117,6 +117,10 @@ export class Finder {
       } else if (e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey)) {
         e.preventDefault()
         this.setActive(this.active - 1)
+      } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && this.mode === 'go' && this.nav.app.buddy) {
+        // Cmd+Enter: whatever you typed goes to your companion.
+        e.preventDefault()
+        this.askBuddy()
       } else if (e.key === 'Enter') {
         e.preventDefault()
         this.rows[this.active]?.run()
@@ -314,6 +318,36 @@ export class Finder {
     )
   }
 
+  /** "Ask your companion": the question leaves the palette and lands with the companion in its corner. */
+  private buddyRow(q: string) {
+    this.addRow(
+      'action',
+      'ask-buddy',
+      (el) => {
+        el.dataset.testid = 'finder-ask'
+        const g = Object.assign(document.createElement('i'), { className: 'riff-finder-glyph' })
+        g.dataset.type = 'buddy'
+        const body = document.createElement('div')
+        body.className = 'riff-finder-body'
+        body.append(Object.assign(document.createElement('span'), { className: 'riff-finder-title', textContent: q ? `Ask Buddy: “${q}”` : 'Talk to Buddy' }))
+        body.append(Object.assign(document.createElement('div'), { className: 'riff-finder-path', textContent: q ? 'Your companion answers in its corner, and can do it for you' : 'Type a question or something to do, then Cmd+Enter' }))
+        el.append(g, body)
+        el.append(Object.assign(document.createElement('kbd'), { textContent: q ? showKeys('Mod+Enter') : showKeys('Mod+J') }))
+      },
+      () => this.askBuddy(),
+    )
+  }
+
+  private askBuddy() {
+    const buddy = this.nav.app.buddy
+    if (!buddy) return
+    const q = this.input.value.trim()
+    const from = this.input.getBoundingClientRect()
+    this.close()
+    if (q) buddy.ask(q, from)
+    else buddy.openChat()
+  }
+
   private choose(id: string) {
     if (this.mode === 'link') return this.chooseLink(id)
     this.close()
@@ -360,6 +394,7 @@ export class Finder {
           },
         )
       }
+      if (this.mode === 'go' && app.buddy) this.buddyRow('')
       if (bms.length) this.section('Bookmarks')
       for (const b of bms) this.bookmarkRow(b, '')
       if (!bms.length && this.mode !== 'link') {
@@ -403,12 +438,19 @@ export class Finder {
             c.run()
           },
         )
-      if (!hits.length && !bms.length && !cmds.length) {
+      const nothing = !hits.length && !bms.length && !cmds.length
+      if (nothing) {
         const none = document.createElement('div')
         none.className = 'riff-finder-empty'
         none.dataset.testid = 'finder-empty'
         none.textContent = `Nothing on this board or inside it matches “${q}”.`
         this.list.append(none)
+      }
+      // Or ask your companion. With nothing else matching, Enter asks it.
+      if (this.mode === 'go' && app.buddy) {
+        this.section('Ask')
+        this.buddyRow(q)
+        if (nothing) this.active = this.rows.length - 1
       }
     }
     this.footer.innerHTML = this.mode === 'link' ? '<span><kbd>↑↓</kbd> choose</span><span><kbd>Enter</kbd> link</span><span><kbd>Esc</kbd> cancel</span>' : '<span><kbd>↑↓</kbd> choose</span><span><kbd>Enter</kbd> go</span><span><kbd>⌥←</kbd> back</span><span><kbd>Esc</kbd> close</span>'

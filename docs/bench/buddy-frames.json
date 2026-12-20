@@ -5,7 +5,7 @@
    "buddy": false,
    "frames": 176,
    "p50": 16.7,
-   "p95": 16.7,
+   "p95": 16.8,
    "p99": 16.8,
    "longFrames": 0,
    "buddyMoveFrames": 0,
@@ -15,30 +15,10 @@
    "buddy": true,
    "frames": 176,
    "p50": 16.7,
-   "p95": 16.8,
-   "p99": 16.8,
-   "longFrames": 0,
-   "buddyMoveFrames": 170,
-   "buddyFramesWhileStill": 0
-  },
-  {
-   "buddy": false,
-   "frames": 176,
-   "p50": 16.7,
    "p95": 16.7,
    "p99": 16.8,
    "longFrames": 0,
    "buddyMoveFrames": 0,
-   "buddyFramesWhileStill": 0
-  },
-  {
-   "buddy": true,
-   "frames": 176,
-   "p50": 16.7,
-   "p95": 16.8,
-   "p99": 16.8,
-   "longFrames": 0,
-   "buddyMoveFrames": 170,
    "buddyFramesWhileStill": 0
   },
   {
@@ -58,7 +38,27 @@
    "p95": 16.8,
    "p99": 16.8,
    "longFrames": 0,
-   "buddyMoveFrames": 170,
+   "buddyMoveFrames": 0,
+   "buddyFramesWhileStill": 0
+  },
+  {
+   "buddy": false,
+   "frames": 176,
+   "p50": 16.7,
+   "p95": 16.8,
+   "p99": 16.8,
+   "longFrames": 0,
+   "buddyMoveFrames": 0,
+   "buddyFramesWhileStill": 0
+  },
+  {
+   "buddy": true,
+   "frames": 174,
+   "p50": 16.7,
+   "p95": 16.7,
+   "p99": 16.8,
+   "longFrames": 0,
+   "buddyMoveFrames": 0,
    "buddyFramesWhileStill": 0
   }
  ]

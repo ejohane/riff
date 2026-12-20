@@ -477,7 +477,7 @@ export class Commands {
     const path = focus ? [...board.ancestors(focus)].reverse().concat(board.get(focus)!).map((i) => ({ id: i.id, type: i.type, title: itemTitle(board, i) })) : []
     const sel = [...state.selection.peek()].map((id) => board.get(id)).filter(Boolean) as Item[]
     const visible = [...app.renderer.index.query(v)].map((id) => board.get(id)).filter((i): i is Item => !!i && i.type !== 'ink' && (i.parentId ?? null) === focus)
-    const ptr = this.buddy.pointer
+    const ptr = this.buddy.boardPointer
     const pw = ptr ? this.buddy.toWorld(ptr) : null
     const under = pw ? app.renderer.hitTest(pw, 6, { includeLocked: true }) : undefined
     return {
@@ -536,9 +536,9 @@ const resample = (pts: Vec[], step: number): Vec[] => {
   }
   return out
 }
-
+/** The element under a point, looking through the companion and its conversation (the agent works on the app, not on its own chat). */
 /** The element under a point, looking through the companion itself. */
-const targetAt = (p: Vec): Element | null => document.elementsFromPoint(p.x, p.y).find((e) => !e.closest('.riff-buddy')) ?? null
+const targetAt = (p: Vec): Element | null => document.elementsFromPoint(p.x, p.y).find((e) => !e.closest('.riff-buddy, .riff-buddy-chat')) ?? null
 
 /** The agent's own pointer id, so it never mixes with the person's mouse. */
 const AGENT_POINTER = 4242
