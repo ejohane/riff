@@ -280,17 +280,33 @@ export class Commands {
         return { ok: true, name: created, ...(args.open ? { opening: created } : {}) }
       }
       case 'rename_board': {
-        const to = await b.act({ x: 40, y: 34 }, 'Renaming', () => this.lib().rename(String(need(args.name, 'name')), String(need(args.to, 'to'))))
+        const name = String(need(args.name, 'name'))
+        const to = String(need(args.to, 'to'))
+        // The board this tab shows: Riff reconnects the tab when its file moves, which would
+        // cut this answer off, so answer first and rename it in place a moment later.
+        if (name === this.current()) {
+          void b.act({ x: 40, y: 34 }, 'Renaming this board', () => setTimeout(() => void app.renameHere(to).catch((e) => app.nav.toast((e as Error).message)), 300))
+          return { ok: true, renaming: name, to, note: 'Renaming the open board in place; call get_screen in a second to see its new name.' }
+        }
+        const done = await b.act({ x: 40, y: 34 }, 'Renaming', () => this.lib().rename(name, to))
         if (app.library?.isOpen) void app.library.refresh()
-        return { ok: true, name: to }
+        return { ok: true, name: done }
       }
       case 'delete_board': {
         const name = String(need(args.name, 'name'))
-        await b.act({ x: 40, y: 34 }, `Deleting ${name}`, async () => {
-          if (app.library?.isOpen) await app.library.remove(name)
-          else await this.lib().remove(name)
-        })
-        return { ok: true, deleted: name, note: 'It is in the trash; the library showed an Undo.' }
+        if (!app.library) throw new CommandError('The library is not available here.')
+        // Through the library screen, so the person sees it go and gets its Undo.
+        const remove = async () => {
+          if (!app.library!.isOpen) await app.library!.open()
+          await app.library!.remove(name)
+        }
+        if (name === this.current()) {
+          // Deleting the open board disconnects this tab: answer first.
+          void b.act({ x: 40, y: 34 }, `Deleting ${name}`, () => setTimeout(() => void remove(), 300))
+          return { ok: true, deleting: name, note: 'The library opens with an Undo.' }
+        }
+        await b.act({ x: 40, y: 34 }, `Deleting ${name}`, remove)
+        return { ok: true, deleted: name, note: 'It is in the trash; the library is open and shows an Undo.' }
       }
       case 'export':
         await b.act(this.at(this.sel()) ?? this.middle(), 'Exporting a picture', () => app.exportImage(args.format === 'svg' ? 'svg' : 'png', args.scope === 'all' ? 'all' : 'auto'))
@@ -308,6 +324,10 @@ export class Commands {
         return { ok: true, ...(await this.pointer(args)), screen: this.screen() }
     }
     return { ok: true, screen: this.screen() }
+  }
+
+  private current(): string {
+    return (this.app as any).opts?.boardName
   }
 
   private lib() {
@@ -372,10 +392,16 @@ export class Commands {
       ctrlKey: (mod && !isMac()) || mods.has('control'),
     }
     await this.buddy.act(null, combo, async () => {
-      const target = (document.activeElement as HTMLElement | null) ?? document.body
+      // Typing to the companion isn't where its keys should land: send them to the board
+      // (and give the chat its caret back after). A document or search box keeps them.
+      const active = document.activeElement as HTMLElement | null
+      const inChat = !!active && this.buddy.chat.contains(active)
+      if (inChat) this.app.renderer.root.focus({ preventScroll: true })
+      const target = inChat ? this.app.renderer.root : (active ?? document.body)
       target.dispatchEvent(new KeyboardEvent('keydown', init))
       await sleep(30)
       target.dispatchEvent(new KeyboardEvent('keyup', init))
+      if (inChat && document.activeElement === this.app.renderer.root && this.buddy.chatOpen) active!.focus({ preventScroll: true })
     })
   }
 

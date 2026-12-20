@@ -355,3 +355,25 @@ test('every command the agent can run works in the tab', async ({ page }) => {
   expect(lib.names1).toContain('Renamed by the companion')
   expect(lib.names2).not.toContain('Renamed by the companion')
 })
+
+test('keys reach the board while you are typing to the companion', async ({ page }) => {
+  await open(page)
+  await page.mouse.move(400, 300, { steps: 4 })
+  await clickBuddy(page)
+  await expect(page.getByTestId('buddy-input')).toBeFocused()
+  await page.evaluate(() => (window as any).__riff.app.commands.run('keys', { combo: 'r' }))
+  expect(await page.evaluate(() => (window as any).__riff.app.state.tool.peek())).toBe('shape')
+  await expect(page.getByTestId('buddy-input')).toBeFocused()
+})
+
+test('renaming the open board, and deleting another, answer and keep Undo', async ({ page }) => {
+  const name = await open(page)
+  await page.evaluate(() => fetch('/riff/library', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'create', name: 'Spare' }) }))
+  const r = await page.evaluate((n) => (window as any).__riff.app.commands.run('rename_board', { name: n, to: n + ' renamed' }), name)
+  expect(r.ok).toBe(true)
+  await page.waitForURL((u) => u.searchParams.get('board') === name + ' renamed')
+  const d = await page.evaluate(() => (window as any).__riff.app.commands.run('delete_board', { name: 'Spare' }))
+  expect(d.deleted).toBe('Spare')
+  await expect(page.locator('.riff-lib-toast')).toContainText('Deleted “Spare”')
+  await expect(page.locator('.riff-lib-toast button', { hasText: 'Undo' })).toBeVisible()
+})
