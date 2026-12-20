@@ -29,6 +29,8 @@ export class LiveSync {
   readonly status: HTMLDivElement
   private statusTimer = 0
   private stopped = false
+  /** The next close is a planned reconnect (a rename), not the server going away. */
+  private quiet = false
 
   constructor(
     private app: App,
@@ -76,6 +78,12 @@ export class LiveSync {
       const msg = JSON.parse(String(e.data))
       // The board was renamed or deleted in the library (maybe in another browser).
       if (msg.t === 'library') {
+        // This tab renamed its own board: reconnect under the new name and carry on.
+        if (msg.event === 'renamed' && msg.to && this.app.ownRename()) {
+          this.boardName = msg.to
+          this.quiet = true
+          return
+        }
         this.stop()
         this.app.boardGone(msg.event === 'renamed' ? msg.to : null)
         return
@@ -85,9 +93,23 @@ export class LiveSync {
     ws.onclose = () => {
       this.ws = null
       if (this.stopped) return
+      if (this.quiet) {
+        this.quiet = false
+        this.connect()
+        return
+      }
       this.setStatus('offline', 'Offline: changes are kept here and sync when Riff is back')
       setTimeout(() => this.connect(), Math.min(5000, 500 * 2 ** this.retry++))
     }
+  }
+
+  /** The board was renamed in this tab: sync it under its new name. */
+  retarget(name: string) {
+    if (name === this.boardName) return
+    this.boardName = name
+    this.quiet = true
+    // No socket means a reconnect is already on its way, and it will use the new name.
+    this.ws?.close()
   }
 
   /** Disconnect for good: this tab no longer shows the board. */

@@ -20,6 +20,13 @@ const texts = (page: Page) => page.evaluate(() => (window as any).__riff.app.boa
 const addNote = (page: Page, text: string) =>
   page.evaluate((text) => (window as any).__riff.app.board.create({ type: 'note', x: 0, y: 0, w: 200, h: 200, text, color: '#fff3a3' }), text)
 
+/** From a board: open the library and make another board. */
+const newBoardFrom = async (page: Page, name: string) => {
+  await page.getByTestId('board-library').click()
+  await libraryReady(page)
+  await newBoard(page, name)
+}
+
 /** Make a board from the library's New board button and land on it. */
 const newBoard = async (page: Page, name: string) => {
   await page.getByTestId('new-board').click()
@@ -44,7 +51,7 @@ test.describe('library in the browser', () => {
     await addNote(page, 'Pricing page copy')
 
     // The board button opens the library over the board; make a second board from there.
-    await page.getByTestId('board-chip').click()
+    await page.getByTestId('board-library').click()
     await libraryReady(page)
     await newBoard(page, 'Research notes')
     await addNote(page, 'Five of eight people keep a paper notebook')
@@ -165,6 +172,67 @@ test.describe('library in the browser', () => {
     expect(dbs).toContain('riff:Logo')
     expect(dbs).not.toContain('riff:Sketches')
     expect(dbs).not.toContain('riff:Logo sketches')
+  })
+
+  test('click the board title to rename it in place: same tab, same view, nothing reloads', async ({ page }) => {
+    await page.goto('/?library')
+    await libraryReady(page)
+    await newBoard(page, 'Untitled')
+    await newBoardFrom(page, 'Taken name')
+    await newBoardFrom(page, 'Untitled 2')
+    await addNote(page, 'keep me')
+    await page.evaluate(() => {
+      ;(window as any).__sameTab = true
+      ;(window as any).__riff.app.camera.set({ x: 123, y: -45, z: 1.5 })
+    })
+    const title = page.getByTestId('board-title')
+    await expect(title).toHaveText('Untitled 2')
+
+    // Click the title: it becomes a field with the whole name selected, ready to type over.
+    await title.click()
+    const input = page.getByTestId('board-title-input')
+    await expect(input).toBeFocused()
+    expect(await input.evaluate((e: HTMLInputElement) => [e.selectionStart, e.selectionEnd])).toEqual([0, 'Untitled 2'.length])
+
+    // Esc puts the old name back.
+    await page.keyboard.type('Nope')
+    await page.keyboard.press('Escape')
+    await expect(title).toHaveText('Untitled 2')
+    expect(await boardName(page)).toBe('Untitled 2')
+
+    // A name that's taken says why and keeps you editing.
+    await title.click()
+    await page.keyboard.type('Taken name')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.riff-boardchip-error')).toHaveText('There is already a board called "Taken name".')
+    await expect(input).toBeFocused()
+
+    // Typing shortcuts in the field types letters, not tools (N would be a note, C a comment).
+    await page.keyboard.type('Customer interviews')
+    await page.keyboard.press('Enter')
+    await expect(title).toHaveText('Customer interviews')
+    await page.waitForURL((u) => u.searchParams.get('board') === 'Customer interviews')
+    expect(await page.evaluate(() => (window as any).__sameTab)).toBe(true)
+    expect(await page.evaluate(() => ({ ...(window as any).__riff.app.camera.state.peek() }))).toEqual({ x: 123, y: -45, z: 1.5 })
+    expect(await page.evaluate(() => (window as any).__riff.app.state.tool.value)).toBe('select')
+    expect(await texts(page)).toEqual(['keep me'])
+    // Focus is back on the board, so shortcuts work straight away.
+    expect(await page.evaluate(() => document.activeElement?.className)).toContain('riff-viewport')
+
+    // Edits after the rename are saved under the new name; the old name is gone.
+    await addNote(page, 'after rename')
+    await page.waitForTimeout(300)
+    await page.reload()
+    await ready(page)
+    expect(await texts(page)).toEqual(['after rename', 'keep me'])
+    await expect(page.getByTestId('board-title')).toHaveText('Customer interviews')
+    const dbs = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name).sort())
+    expect(dbs).toContain('riff:Customer interviews')
+    expect(dbs).not.toContain('riff:Untitled 2')
+    await page.getByTestId('board-library').click()
+    await libraryReady(page)
+    await expect.poll(() => cardNames(page)).toEqual(['Customer interviews', 'Taken name', 'Untitled'])
+    await expect(card(page, 'Customer interviews').locator('.riff-lib-here')).toHaveText('Open here')
   })
 
   test('delete asks nothing, and Undo brings the board back with its content', async ({ page }) => {
@@ -289,6 +357,48 @@ test.describe('library in a Riff that shares its boards', () => {
       await card(page, 'Launch plan').click()
       await ready(page)
       expect(await texts(page)).toEqual(['made by the agent'])
+    } finally {
+      await dev.stop()
+    }
+  })
+
+  test('renaming from the board title renames the file and the tab stays live under the new name', async ({ page, context }) => {
+    const env = newHome()
+    const dir = env.RIFF_BOARDS
+    const dev = await startDev(env)
+    const files = () => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.riff')).sort() : [])
+    try {
+      await dev.tool('apply_ops', { board: 'Untitled', ops: [{ op: 'create', type: 'note', x: 0, y: 0, text: 'first' }] })
+      await page.goto(`${dev.url}/?board=Untitled`)
+      await ready(page)
+      await expect(page.locator('.riff-live')).toHaveText(/Live/)
+      const other = await context.newPage()
+      await other.goto(`${dev.url}/?board=Untitled`)
+      await ready(other)
+      await page.evaluate(() => ((window as any).__sameTab = true))
+
+      await page.getByTestId('board-title').click()
+      await page.keyboard.type('Pricing workshop')
+      await page.keyboard.press('Enter')
+      await expect(page.getByTestId('board-title')).toHaveText('Pricing workshop')
+      await expect.poll(files).toEqual(['Pricing%20workshop.riff'])
+      await page.waitForURL((u) => u.searchParams.get('board') === 'Pricing workshop')
+      expect(await page.evaluate(() => (window as any).__sameTab)).toBe(true)
+      // Never shown as offline: it reconnects under the new name straight away.
+      await expect(page.locator('.riff-live')).toHaveText(/Live/)
+
+      // Both ways still live: an agent's edit arrives, and the person's edit reaches the file.
+      await dev.tool('apply_ops', { board: 'Pricing workshop', ops: [{ op: 'create', type: 'note', x: 300, y: 0, text: 'from the agent' }] })
+      await expect.poll(() => texts(page)).toEqual(['first', 'from the agent'])
+      await addNote(page, 'from the person')
+      await expect.poll(async () => (await dev.tool('read_board', { board: 'Pricing workshop' })).items.map((i: any) => i.text).sort()).toEqual(['first', 'from the agent', 'from the person'])
+      expect((await dev.tool('list_boards')).boards.map((b: any) => b.name)).toEqual(['Pricing workshop'])
+
+      // The other tab on the same board follows it to the new name.
+      await other.waitForURL((u) => u.searchParams.get('board') === 'Pricing workshop')
+      await ready(other)
+      await expect(other.getByTestId('board-title')).toHaveText('Pricing workshop')
+      await expect.poll(() => texts(other)).toEqual(['first', 'from the agent', 'from the person'])
     } finally {
       await dev.stop()
     }
