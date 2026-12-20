@@ -6,6 +6,7 @@
  *
  *   ~/.riff/settings.json      theme, toolbar side, drawing defaults, shortcuts
  *   ~/.riff/extensions/*.ts    small code files that add commands (also .js)
+ *   ~/.riff/style.css          your own CSS for Riff's look
  *   ~/.riff/README.md          how all of this works, for people and agents
  *
  * Every change is recorded in a git history inside the folder, whoever made it,
@@ -15,7 +16,7 @@
  * folder's settings and extensions switched off.
  */
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -38,12 +39,27 @@ export interface HomeState {
   safe: boolean
   /** settings.json as text (the page parses and checks it), or null when there is none. */
   settings: string | null
+  /** style.css as text, or null. */
+  css: string | null
   extensions: ExtensionFile[]
   /** Whether changes are being recorded (git is installed). */
   history: boolean
   /** Bumps on every change. */
   rev: number
 }
+
+/** What an open Riff tab says came of the folder, after it applied a version. */
+export interface HomeReport {
+  rev: number
+  settingsProblems: string[]
+  extensions: { name: string; state: 'on' | 'off' | 'failed'; error?: string }[]
+  at: number
+}
+
+/** The files an agent may write: everything Riff reads, nothing else. */
+export const WRITABLE = /^(settings\.json|style\.css|extensions\/[\w.-]+\.(ts|js|mjs))$/
+const READABLE = /^(README\.md|settings\.json|style\.css|extensions\/[\w.-]+\.(ts|js|mjs))$/
+const MAX_FILE = 200_000
 
 export interface HistoryEntry {
   id: string
@@ -150,6 +166,27 @@ cardWidth, diveable, svg(item, kit) for exports. Without its extension a
 counter shows as a placeholder and keeps its data.
 
 The function may return a clean-up function; it runs before the file reloads.
+
+Two more calls change Riff's own interface:
+
+- addStyle(css): CSS for Riff itself, removed when the extension unloads.
+- addCommand({ …, button: true }) also puts the command on the toolbar.
+  button can be a short text or emoji, or an <svg> icon.
+
+## style.css
+
+Your own CSS, applied on top of Riff's. Every part of Riff has a class or a
+data-testid to aim at: .riff-toolbar, .riff-topbar, .riff-minimap,
+[data-testid="tool-draw"] and so on. Hide a button with display: none, make
+the toolbar bigger with zoom: 1.2, change fonts and colours.
+
+## For agents
+
+The Riff tools (riff-mcp) include read_riff_folder and write_riff_file, which
+read and write these files, report what Riff made of them (errors included),
+and record each change in the history with your note. A person can also
+comment on Riff's own interface (comment tool, then click a button or bar);
+answer those by changing this folder.
 
 ## When something breaks
 
@@ -273,6 +310,10 @@ export class RiffHome {
     try {
       settings = readFileSync(join(this.dir, 'settings.json'), 'utf8')
     } catch {}
+    let css: string | null = null
+    try {
+      css = readFileSync(join(this.dir, 'style.css'), 'utf8')
+    } catch {}
     const extensions: ExtensionFile[] = []
     const extDir = join(this.dir, 'extensions')
     let names: string[] = []
@@ -289,7 +330,7 @@ export class RiffHome {
         extensions.push({ name, version: '0', code: null, error: (e as Error).message })
       }
     }
-    return { dir: this.dir, safe: this.safe, settings, extensions, history: !!this.git, rev: ++this.rev }
+    return { dir: this.dir, safe: this.safe, settings, css, extensions, history: !!this.git, rev: ++this.rev }
   }
 
   private broadcast(s: HomeState) {
@@ -371,6 +412,112 @@ export class RiffHome {
     this.changed()
   }
 
+  // For agents ----------------------------------------------------------------
+
+  private lastReport: HomeReport | null = null
+  private reportWaiters = new Set<() => void>()
+
+  /** An open tab says what it made of the folder. */
+  report(r: HomeReport) {
+    if (this.lastReport && r.rev < this.lastReport.rev) return
+    this.lastReport = r
+    for (const w of this.reportWaiters) w()
+  }
+
+  /** What the folder holds and what Riff made of it, for an agent. */
+  async overview() {
+    const s = await this.current()
+    const files = ['README.md', 'settings.json', 'style.css'].filter((f) => existsSync(join(this.dir, f)))
+    for (const f of s.extensions) files.push(`extensions/${f.name}`)
+    const r = this.lastReport
+    return {
+      dir: this.dir,
+      safe: this.safe,
+      files,
+      writable: 'settings.json, style.css, extensions/<name>.ts|js|mjs',
+      compileErrors: s.extensions.filter((f) => f.error).map((f) => ({ file: `extensions/${f.name}`, error: f.error })),
+      lastSeenByRiff: r ? { settingsProblems: r.settingsProblems, extensions: r.extensions, secondsAgo: Math.round((Date.now() - r.at) / 1000) } : 'no Riff tab has reported yet (none open?)',
+      history: (await this.history(8)).map((h) => ({ id: h.id.slice(0, 10), when: new Date(h.at).toISOString(), message: h.message })),
+    }
+  }
+
+  readFile(path: string): string {
+    if (!READABLE.test(path)) throw new Error(`Agents can read README.md, settings.json, style.css and extensions/<name>.ts|js|mjs, not "${path}".`)
+    try {
+      return readFileSync(join(this.dir, path), 'utf8')
+    } catch {
+      throw new Error(`There is no ${path} in ${this.dir} yet.`)
+    }
+  }
+
+  /**
+   * Write (or with text null, remove) one file, record it in the history with
+   * the agent's note, and wait briefly for an open tab to say how it went.
+   */
+  async writeFile(path: string, text: string | null, note?: string) {
+    if (!WRITABLE.test(path)) throw new Error(`Agents can write settings.json, style.css and extensions/<name>.ts|js|mjs, not "${path}".`)
+    if (text !== null && text.length > MAX_FILE) throw new Error(`That file is too big (${text.length} characters; the limit is ${MAX_FILE}).`)
+    if (path === 'settings.json' && text !== null) {
+      try {
+        JSON.parse(text)
+      } catch (e) {
+        throw new Error(`settings.json must be JSON: ${(e as Error).message}. Nothing was written.`)
+      }
+    }
+    const full = join(this.dir, path)
+    const existed = existsSync(full)
+    if (text === null) {
+      if (!existed) throw new Error(`There is no ${path} to remove.`)
+      rmSync(full)
+    } else {
+      mkdirSync(join(full, '..'), { recursive: true })
+      writeFileSync(full, text)
+    }
+    const what = text === null ? `removed ${path}` : `${existed ? 'changed' : 'added'} ${path}`
+    // Recorded now, with the agent's words, rather than by the watcher's own timer.
+    if (this.commitTimer) clearTimeout(this.commitTimer)
+    this.commitTimer = null
+    await this.record(`Agent ${what}${note ? `: ${note.slice(0, 160)}` : ''}`)
+    // The fresh state, then what a tab made of it.
+    if (this.reloadTimer) clearTimeout(this.reloadTimer)
+    this.reloadTimer = null
+    this.loading = null
+    const s = await this.current()
+    this.broadcast(s)
+    const report = this.clients.size ? await this.waitForReport(s.rev, 2500) : null
+    const name = path.startsWith('extensions/') ? path.slice('extensions/'.length) : null
+    const compiled = name ? s.extensions.find((f) => f.name === name) : null
+    return {
+      done: what,
+      recorded: !!this.git,
+      compileError: compiled?.error ?? null,
+      riff: report
+        ? {
+            settingsProblems: report.settingsProblems,
+            extension: name ? (report.extensions.find((e) => e.name === name) ?? (text === null ? 'removed' : 'not loaded')) : undefined,
+          }
+        : this.clients.size
+          ? 'Riff did not report back in time; call read_riff_folder to check'
+          : 'no Riff tab is open, so nothing has run it yet',
+    }
+  }
+
+  private waitForReport(rev: number, ms: number): Promise<HomeReport | null> {
+    if (this.lastReport && this.lastReport.rev >= rev) return Promise.resolve(this.lastReport)
+    return new Promise((done) => {
+      const check = () => {
+        if (this.lastReport && this.lastReport.rev >= rev) finish(this.lastReport)
+      }
+      const finish = (r: HomeReport | null) => {
+        clearTimeout(timer)
+        this.reportWaiters.delete(check)
+        done(r)
+      }
+      const timer = setTimeout(() => finish(null), ms)
+      this.reportWaiters.add(check)
+    })
+  }
+
   // HTTP ----------------------------------------------------------------------
 
   /**
@@ -378,6 +525,7 @@ export class RiffHome {
    * GET  /riff/home/events   the same, again each time the folder changes (server-sent events)
    * GET  /riff/home/history  recorded versions, newest first
    * POST /riff/home/history  { restore: id } goes back to a version
+   * POST /riff/home/report   a tab says what it made of the folder (for agents)
    */
   handle(req: IncomingMessage, res: ServerResponse, path: string, isSafeName: (h: string) => boolean, hostname: (h?: string) => string) {
     const send = (code: number, body: unknown) => void res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
@@ -391,6 +539,25 @@ export class RiffHome {
       req.on('close', () => {
         clearInterval(ping)
         this.clients.delete(res)
+      })
+      return
+    }
+    if (path === '/riff/home/report' && req.method === 'POST' && req.headers['content-type']?.startsWith('application/json')) {
+      const chunks: Buffer[] = []
+      req.on('data', (c) => chunks.push(c))
+      req.on('end', () => {
+        try {
+          const b = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+          this.report({
+            rev: Number(b.rev) || 0,
+            settingsProblems: Array.isArray(b.settingsProblems) ? b.settingsProblems.map(String).slice(0, 50) : [],
+            extensions: Array.isArray(b.extensions) ? b.extensions.slice(0, 200).map((e: any) => ({ name: String(e.name), state: e.state, ...(e.error ? { error: String(e.error).slice(0, 500) } : {}) })) : [],
+            at: Date.now(),
+          })
+          send(200, { ok: true })
+        } catch {
+          send(400, { error: 'Bad report.' })
+        }
       })
       return
     }

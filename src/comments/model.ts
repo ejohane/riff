@@ -18,7 +18,19 @@ import type { Box, Vec } from '../core/geom'
  * an agent attached through the Riff tools) sets `thinking` and then replies.
  */
 
-export type CommentAnchor = 'item' | 'region' | 'spot'
+export type CommentAnchor = 'item' | 'region' | 'spot' | 'ui'
+
+/** A comment on Riff's own interface (a button, a bar), not on the board. */
+export interface UiTarget {
+  /** The part of Riff, e.g. "Toolbar". */
+  region: string
+  /** The thing itself, e.g. "Pen (P)". */
+  label: string
+  /** A CSS selector that finds it again, e.g. [data-testid="tool-draw"]. */
+  selector: string
+  /** Its HTML, shortened, for the agent. */
+  html: string
+}
 export type CommentStatus = 'idle' | 'waiting' | 'thinking' | 'error'
 export type CommentAuthor = 'person' | 'agent'
 
@@ -45,6 +57,8 @@ export interface CommentThread {
   area: Box
   /** The item you were dived into when you wrote it (null at the top level). */
   parentId: string | null
+  /** For comments on Riff's own interface. */
+  ui?: UiTarget
   status: CommentStatus
   error?: string
   /** Who is answering right now, e.g. "Claude Code". */
@@ -62,7 +76,7 @@ const randomId = () => {
   return Array.from(bytes, (b) => (b % 36).toString(36)).join('')
 }
 
-const SCALARS = ['anchor', 'x', 'y', 'itemId', 'fx', 'fy', 'area', 'parentId', 'status', 'error', 'agent', 'resolved', 'createdAt'] as const
+const SCALARS = ['anchor', 'x', 'y', 'itemId', 'fx', 'fy', 'area', 'parentId', 'ui', 'status', 'error', 'agent', 'resolved', 'createdAt'] as const
 
 export interface NewComment {
   anchor: CommentAnchor
@@ -71,6 +85,7 @@ export interface NewComment {
   itemId?: string
   area: Box
   parentId?: string | null
+  ui?: UiTarget
   text: string
   /** Ask the agent straight away (default true). */
   ask?: boolean
@@ -140,6 +155,7 @@ export class CommentStore {
       }
       m.set('area', input.area)
       m.set('parentId', input.parentId ?? null)
+      if (input.ui) m.set('ui', input.ui)
       m.set('status', input.ask === false ? 'idle' : 'waiting')
       m.set('createdAt', Date.now())
       const msgs = new Y.Array<CommentMessage>()

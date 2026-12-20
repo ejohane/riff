@@ -160,7 +160,15 @@ Riff reads your own settings and extensions from `~/.riff` (or `RIFF_HOME`) whil
 | --- | --- |
 | `settings.json` | `theme` (light, dark), `colors` (background, dots, ink, panel, accent), `toolbar` (bottom, top, left, right), `defaults` for new items (color, stroke, fill, dash, textSize, shape, route), `shortcuts` (a key like `Mod+Shift+K` mapped to any command id, a right-click menu id such as `group`, or `tool:eraser`), and `disabled` extensions. Mistakes are named at the top of the board; the rest still applies |
 | `extensions/*.ts`, `*.js` | `export default function (riff) { riff.addCommand({ id, label, keys, run }) }`. Commands show in the right-click menu, in search (Cmd+K) and in the shortcut sheet, and get their key. Inside `run`: `riff.items()`, `selection()`, `get(id)`, `update(id, patch)`, `apply(ops)` (the agents' operations), `select(ids)`, `zoomToFit()`, `notify(text)`. Everything a command changes is one undo step. Version 0 of this interface: small on purpose |
+| `style.css` | Your own CSS on top of Riff's: hide, move, resize or restyle any part (every part has a class or `data-testid`). Extensions can add CSS too with `riff.addStyle(css)` |
+| `addCommand({ button })` | Also puts the command on the toolbar: `true`, a short text or emoji, or an `<svg>` icon |
 | `extensions/*` with `riff.addItemType` | A new kind of item: `{ type, label, size, data, editable, title, mount(el, item, ctx) }`. It gets an "Add …" command, shows in search and on the map, exports, and agents make one with `apply_ops` (`type: "custom", custom: "<name>", data`). Riff's own sticky note is defined through the same interface (`src/items/note.ts`, `src/render/items/note.ts`). Without its extension an item shows as a placeholder and keeps its data |
+
+Your agent can do all of this for you:
+
+- **Comment on Riff itself.** With the comment tool (C), click any button or bar of Riff instead of the board, and say what you want ("hide this", "put the toolbar on the left", "add a button that tidies my notes"). The agent answers by changing `~/.riff`, and Riff changes in place.
+- **From any harness.** riff-mcp has `read_riff_folder`, `write_riff_file` (answers with what Riff made of the file: compile errors, settings problems, whether the extension loaded) and `riff_folder_history` (go back). Agents can only touch `settings.json`, `style.css` and `extensions/`; each write is recorded with the agent's note.
+- **Changing the source** is the escape hatch: [AGENTS.md](AGENTS.md) is the code map for agents.
 
 When something breaks:
 

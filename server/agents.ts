@@ -147,7 +147,10 @@ export const AGENTS: Agent[] = [
     get name() {
       return process.env.RIFF_AGENT_NAME || 'Your agent'
     },
-    tools: false,
+    // RIFF_AGENT_TOOLS=1: the program gets RIFF_MCP, how to start riff-mcp, so it can use the Riff tools.
+    get tools() {
+      return process.env.RIFF_AGENT_TOOLS === '1'
+    },
     get resumes() {
       return !!process.env.RIFF_AGENT_RESUMES
     },

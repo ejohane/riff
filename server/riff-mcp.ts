@@ -87,7 +87,9 @@ const mcp = new McpServer(
       'The person can also leave comments on the board: list_comments shows them, reply_comment answers one. ' +
       'Beyond the board, use_app runs anything the person can do in the app (navigation, diving, tools, the pointer, keys, search, bookmarks, the library), ' +
       'get_screen says what the app is showing, and point_at moves your companion cursor to show the person something. ' +
-      'The person can also talk to you through that cursor: buddy_messages reads the conversation, buddy_reply answers it.',
+      'The person can also talk to you through that cursor: buddy_messages reads the conversation, buddy_reply answers it. ' +
+      'Riff itself can be changed too: its settings, look (CSS), commands, toolbar buttons and item types live in the ~/.riff folder. ' +
+      'Use read_riff_folder (read README.md there first) and write_riff_file when the person asks to change Riff, not a board; every change is recorded and can be undone with riff_folder_history.',
   },
 )
 
@@ -300,6 +302,47 @@ mcp.registerTool(
     inputSchema: { text: z.string().min(1), by: z.string().optional().describe('Your name, e.g. "Claude Code".') },
   },
   (input) => forward('buddy_reply', input),
+)
+
+mcp.registerTool(
+  'read_riff_folder',
+  {
+    title: "Read Riff's own folder",
+    description:
+      "Riff's settings, style and extensions live in ~/.riff and apply live, without a reload. Without path: the files there, " +
+      'what Riff made of them (settings problems, extensions on, off or failed with the error) and recent history. ' +
+      'With path: one file (README.md explains everything: read it before your first change).',
+    inputSchema: { path: z.string().optional().describe('README.md, settings.json, style.css or extensions/<name>.ts|js|mjs') },
+  },
+  (input) => forward('read_riff_folder', input),
+)
+
+mcp.registerTool(
+  'write_riff_file',
+  {
+    title: 'Change Riff itself',
+    description:
+      'Write a whole file in ~/.riff (settings.json, style.css or extensions/<name>.ts|js|mjs), or remove one. Open Riff tabs apply it within a second, ' +
+      "and the answer says how it went: compile errors, settings problems, whether the extension loaded or failed and why. Fix and write again if it failed. " +
+      'Each write is recorded in the folder history with your note. Only do this when the person asked to change Riff.',
+    inputSchema: {
+      path: z.string().describe('settings.json, style.css or extensions/<name>.ts|js|mjs'),
+      text: z.string().optional().describe('The whole new file.'),
+      remove: z.boolean().optional().describe('Remove the file instead.'),
+      note: z.string().optional().describe('What you changed and why, in a few words. Shown in the history.'),
+    },
+  },
+  (input) => forward('write_riff_file', input),
+)
+
+mcp.registerTool(
+  'riff_folder_history',
+  {
+    title: "Riff folder history",
+    description: 'Recorded versions of ~/.riff, newest first. Pass restore with an id to put the folder back the way it was then (recorded as a new version, so it can be undone too).',
+    inputSchema: { limit: z.number().int().positive().optional(), restore: z.string().optional().describe('A version id from the list.') },
+  },
+  (input) => forward('riff_folder_history', input),
 )
 
 // When the agent goes away, so does this process.

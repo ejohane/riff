@@ -91,3 +91,13 @@
 @media (max-width: 640px) {
   .riff-cpanel { width: calc(100vw - 24px); }
 }
+
+/* Comments on Riff's own interface: above the toolbar and bars. */
+.riff-cui-layer { position: absolute; inset: 0; pointer-events: none; z-index: 29; }
+.riff-cui-layer .riff-cpin { pointer-events: auto; }
+.riff-cui-hover, .riff-cui-area {
+  position: absolute; left: 0; top: 0; pointer-events: none; box-sizing: border-box; border-radius: 10px;
+  border: 2px solid var(--agent, #ff6b4a); background: color-mix(in srgb, var(--agent, #ff6b4a) 10%, transparent);
+}
+.riff-cui-area { border-style: dashed; }
+.riff-cui-hover[hidden], .riff-cui-area[hidden] { display: none; }

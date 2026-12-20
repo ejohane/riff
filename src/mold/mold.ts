@@ -24,6 +24,8 @@ interface HomeState {
   dir: string
   safe: boolean
   settings: string | null
+  /** style.css, or null. */
+  css?: string | null
   extensions: { name: string; version: string; code: string | null; error: string | null }[]
   history: boolean
   rev: number
@@ -36,6 +38,8 @@ export interface Command {
   keys?: string
   /** Hide the command when this says no (e.g. nothing selected). */
   when?: () => boolean
+  /** Also a button on the toolbar: true, a short text or emoji, or an <svg> icon. */
+  button?: boolean | string
   run: () => unknown
 }
 
@@ -46,6 +50,8 @@ interface Loaded {
   commands: Map<string, Command>
   /** Item types it added. */
   types: Set<string>
+  /** CSS it added with riff.addStyle. */
+  styles: HTMLStyleElement[]
   cleanup: (() => void) | null
 }
 
@@ -160,6 +166,7 @@ export class Mold {
     if (this.safe) {
       this.showSafeNotice(state.safe)
       this.rev++
+      this.report(state.rev)
       return
     }
     // Settings.
@@ -167,11 +174,13 @@ export class Mold {
       const { settings, problems } = parseSettings(state.settings)
       this.settings = settings
       this.applySettings(settings)
+      this.settingsProblems = problems
       if (problems.length) this.notice('settings', 'warn', `settings.json: ${problems.join(' ')}`, [])
       else this.dismiss('settings')
       if (!first && this.appliedSettings !== undefined) this.toast('Settings updated')
       this.appliedSettings = state.settings
     }
+    this.applyCss(state.css ?? null)
     // Extensions.
     const disabled = new Set(this.settings.disabled ?? [])
     const files = new Map(state.extensions.map((f) => [f.name, f]))
@@ -211,8 +220,15 @@ export class Mold {
         if (!first) this.toast(was === 'on' ? `Reloaded ${f.name}` : `Loaded ${f.name}`)
       }
     }
+    // style.css stays last, whatever the extensions added.
+    if (this.cssEl?.isConnected) document.head.append(this.cssEl)
     this.refreshShortcutSheet()
+    this.refreshButtons()
+    // Riff's own parts may have moved: comments pinned on them follow.
+    window.dispatchEvent(new Event('riff-chrome'))
     this.rev++
+    // A moment later, so an item that fails while first drawing is counted.
+    window.setTimeout(() => this.report(state.rev), 150)
   }
 
   // Settings -----------------------------------------------------------------
@@ -243,7 +259,7 @@ export class Mold {
 
   private async load(name: string, version: string, code: string): Promise<boolean> {
     const url = URL.createObjectURL(new Blob([`${code}\n//# sourceURL=riff-extension:///${name}`], { type: 'text/javascript' }))
-    const l: Loaded = { name, version, url, commands: new Map(), types: new Set(), cleanup: null }
+    const l: Loaded = { name, version, url, commands: new Map(), types: new Set(), styles: [], cleanup: null }
     this.loaded.set(name, l)
     try {
       const mod = await import(/* @vite-ignore */ url)
@@ -280,6 +296,7 @@ export class Mold {
       removeItemView(t)
       removeItemType(t)
     }
+    for (const st of l.styles) st.remove()
     URL.revokeObjectURL(l.url)
   }
 
@@ -307,6 +324,8 @@ export class Mold {
       this.unload(l.name)
       this.fail(l.name, l.version, `an item failed to draw: ${message(e)}`)
       this.refreshShortcutSheet()
+      this.refreshButtons()
+      if (this.lastState) this.report(this.lastState.rev)
     })
   }
 
@@ -318,6 +337,8 @@ export class Mold {
         this.unload(l.name)
         this.fail(l.name, l.version, message(err))
         this.refreshShortcutSheet()
+        this.refreshButtons()
+        if (this.lastState) this.report(this.lastState.rev)
         return
       }
     }
@@ -393,6 +414,14 @@ export class Mold {
       zoomToFit: () => app.zoomToFit(),
       zoomToSelection: () => app.zoomToSelection(),
       notify: (text: string) => this.toast(String(text)),
+      addStyle: (css: string) => {
+        const st = document.createElement('style')
+        st.dataset.riffExtension = l.name
+        st.textContent = String(css)
+        // Before ~/.riff/style.css, which always has the last word.
+        document.head.insertBefore(st, this.cssEl?.isConnected ? this.cssEl : null)
+        l.styles.push(st)
+      },
     })
   }
 
@@ -491,6 +520,61 @@ export class Mold {
       return true
     }
     return false
+  }
+
+  /** Commands with button: on the toolbar, after Riff's own buttons. */
+  private refreshButtons() {
+    const bar = this.container.querySelector('.riff-toolbar')
+    if (!bar) return
+    let group = bar.querySelector<HTMLDivElement>('.riff-yours')
+    const mine = this.safe ? [] : this.commands().filter((c) => c.button)
+    if (!mine.length) return void group?.remove()
+    if (!group) {
+      group = document.createElement('div')
+      group.className = 'riff-yours'
+      group.dataset.testid = 'your-buttons'
+      bar.append(group)
+    }
+    group.replaceChildren(
+      ...mine.map((c) => {
+        const b = document.createElement('button')
+        b.className = 'riff-btn riff-your-btn'
+        b.dataset.testid = `your-${c.id}`
+        const keys = this.keysFor(c.id)
+        b.title = keys ? `${c.label} (${showKeys(keys)})` : c.label
+        b.setAttribute('aria-label', c.label)
+        const face = typeof c.button === 'string' ? c.button.trim() : ''
+        if (face.startsWith('<svg')) b.innerHTML = face
+        else b.textContent = face || c.label.slice(0, 2)
+        b.addEventListener('pointerdown', (e) => e.stopPropagation())
+        b.addEventListener('click', () => void this.runCommand(c.id))
+        return b
+      }),
+    )
+  }
+
+  /** Tell the server what came of this version of the folder, for agents that changed it. */
+  private report(rev: number) {
+    const extensions = [...this.status.values()].map((x) => ({ name: x.name, state: x.state, ...(x.error ? { error: x.error } : {}) }))
+    void fetch('/riff/home/report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rev, settingsProblems: this.settingsProblems, extensions }) }).catch(() => {})
+  }
+
+  private settingsProblems: string[] = []
+  private appliedCss: string | null | undefined = undefined
+  private cssEl: HTMLStyleElement | null = null
+
+  /** ~/.riff/style.css, on top of Riff's own styles. */
+  private applyCss(css: string | null) {
+    if (css === this.appliedCss) return
+    this.appliedCss = css
+    if (!css) return void (this.cssEl?.remove(), (this.cssEl = null))
+    if (!this.cssEl) {
+      this.cssEl = document.createElement('style')
+      this.cssEl.dataset.testid = 'your-style'
+    }
+    this.cssEl.textContent = css
+    // Last in the head, so it wins over Riff's own (and extensions') CSS.
+    document.head.append(this.cssEl)
   }
 
   private refreshShortcutSheet() {

@@ -59,6 +59,7 @@ export const APP_COMMANDS: Record<string, CommandSpec> = {
   bookmark: { args: '{name?}', help: 'Bookmark the current view (B).' },
   go_to_bookmark: { args: '{name}', help: 'Fly to a bookmark by name.' },
   comment: { help: 'Start a comment on the selection (Shift+C).' },
+  run_command: { args: '{id}', help: "Run a command by id: one the person's extensions in ~/.riff added (read_riff_folder shows them), or a right-click menu id." },
   // Boards and the library
   open_library: { help: 'Show the library: all boards (Cmd+O).' },
   close_library: { help: 'Close the library.' },
