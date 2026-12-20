@@ -1,5 +1,5 @@
 /**
- * The companion's side of the conversation. You talk to the glowing cursor;
+ * The companion's side of the conversation. You talk to the coral blob;
  * Riff's local server hands what you said, with what you are looking at, to
  * your agent's own command line (Claude Code, Copilot, pi, or any command:
  * the same one that answers comments), and puts its answer back in the chat.
@@ -67,8 +67,8 @@ const id = () => `${Date.now().toString(36)}${(nextId++).toString(36)}`
 
 export const BUDDY_INTRO =
   "You are the person's companion in Riff, an infinite canvas app where a person and an agent work on boards together. " +
-  'You appear as a glowing coral cursor that follows them everywhere in the app; they clicked you (or pressed Cmd+J) and said something. ' +
-  'Your reply shows in a small chat bubble next to your cursor.'
+  'You appear as a small coral blob in the bottom-right corner of the app; when you use the app it turns into a cursor and flies to the spot, so they see what you do. ' +
+  'They clicked you (or pressed Cmd+J, or asked from the Cmd+K palette) and said something. Your reply shows in a small chat next to you.'
 
 const TOOLS_GUIDE = [
   'You can see and use everything in Riff that the person can, through the riff tools, in the tab they are looking at:',

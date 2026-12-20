@@ -63,16 +63,13 @@ const open = async (page: Page, board = 'b' + Math.random().toString(36).slice(2
 }
 
 const buddyPos = (page: Page) => page.evaluate(() => (window as any).__riff.app.buddy.pos as { x: number; y: number })
+const buddyHome = (page: Page) => page.evaluate(() => (window as any).__riff.app.buddy.home as { x: number; y: number })
 
-/** Walk up to the companion and click it, as a person would. */
+/** Click the companion in its corner, as a person would. */
 const clickBuddy = async (page: Page) => {
-  // Let it catch up first, as you would wait for it.
-  await page.waitForTimeout(400)
-  const p = await buddyPos(page)
-  await page.mouse.move(p.x + 3, p.y + 6, { steps: 6 })
-  // Come to rest on it, then click.
-  await page.waitForTimeout(200)
-  await page.mouse.click(p.x + 3, p.y + 6)
+  const p = await buddyHome(page)
+  await page.mouse.move(p.x, p.y, { steps: 6 })
+  await page.mouse.click(p.x, p.y)
   await expect(page.getByTestId('buddy-chat')).toBeVisible()
 }
 
@@ -84,58 +81,84 @@ const say = async (page: Page, text: string) => {
   return page.evaluate(() => (window as any).__riff.app.buddy.state.messages.at(-1))
 }
 
-test('the companion follows the pointer and waits when you come to it', async ({ page }) => {
+test('it lives bottom right, just above the map, and stays put while you work', async ({ page }) => {
   await open(page)
-  await page.mouse.move(1100, 200)
-  await page.waitForTimeout(400)
-  await page.mouse.move(700, 450, { steps: 12 })
-  await page.waitForTimeout(500)
-  const p = await buddyPos(page)
-  // It rests just below and to the right of the pointer.
-  expect(Math.abs(p.x - 720)).toBeLessThan(4)
-  expect(Math.abs(p.y - 472)).toBeLessThan(4)
-  // Heading towards it, it holds still so you can reach it.
-  await page.mouse.move(p.x - 1, p.y + 2, { steps: 10 })
-  const q = await buddyPos(page)
-  expect(Math.hypot(q.x - p.x, q.y - p.y)).toBeLessThan(2)
-  // And once it has caught up, nothing runs: no frames while you are still.
+  await page.waitForTimeout(300)
+  const geo = await page.evaluate(() => {
+    const app = (window as any).__riff.app
+    const map = document.querySelector('.riff-minimap')!.getBoundingClientRect()
+    return { home: app.buddy.home, pos: app.buddy.pos, map: { top: map.top, right: map.right, left: map.left } }
+  })
+  expect(geo.pos).toEqual(geo.home)
+  // Above the map, at its right edge, not on top of it.
+  expect(geo.home.y + 22).toBeLessThanOrEqual(geo.map.top)
+  expect(geo.home.y).toBeGreaterThan(geo.map.top - 60)
+  expect(geo.home.x).toBeGreaterThan(geo.map.right - 40)
+  // You move around the board: it doesn't follow, it only looks your way.
   const f0 = await page.evaluate(() => (window as any).__riff.app.buddy.frames)
-  await page.waitForTimeout(400)
+  await page.mouse.move(200, 200, { steps: 8 })
+  await page.mouse.move(700, 450, { steps: 8 })
+  await page.waitForTimeout(300)
+  expect(await buddyPos(page)).toEqual(geo.home)
   expect(await page.evaluate(() => (window as any).__riff.app.buddy.frames)).toBe(f0)
+  expect(await page.evaluate(() => document.querySelector<HTMLElement>('.riff-buddy-eyes')!.style.translate)).toMatch(/^-\d/)
+  // Map put away: it moves down into the corner.
+  await page.evaluate(() => (window as any).__riff.app.nav.minimap.toggle(false))
+  await page.waitForTimeout(100)
+  const corner = await buddyPos(page)
+  expect(corner.y).toBeGreaterThan(geo.home.y + 60)
+  expect(page.viewportSize()!.width - corner.x).toBeLessThan(50)
+  expect(page.viewportSize()!.height - corner.y).toBeLessThan(50)
+  await page.evaluate(() => (window as any).__riff.app.nav.minimap.toggle(true))
+  await page.waitForTimeout(100)
+  expect(await buddyPos(page)).toEqual(geo.home)
 })
 
-test('it never steals a click: passing over it clicks what is underneath', async ({ page }) => {
+test('on a phone it sits above the toolbar', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 })
   await open(page)
-  await page.mouse.move(1100, 200)
   await page.waitForTimeout(300)
-  await page.mouse.move(600, 360, { steps: 8 })
-  await page.waitForTimeout(500)
-  const p = await buddyPos(page)
-  // A shape right where it rests.
-  const id = await page.evaluate(({ x, y }) => {
+  const r = await page.evaluate(() => {
+    const t = document.querySelector('.riff-toolbar')!.getBoundingClientRect()
+    return { home: (window as any).__riff.app.buddy.home, top: t.top }
+  })
+  expect(r.home.y + 17).toBeLessThanOrEqual(r.top)
+  expect(r.home.x).toBeGreaterThan(330)
+})
+
+test('out working it is a cursor that takes no clicks, then it goes home', async ({ page }) => {
+  await open(page)
+  const { id, at } = await page.evaluate(() => {
     const app = (window as any).__riff.app
-    const w = app.buddy.toWorld({ x, y })
-    return app.board.create({ type: 'shape', kind: 'rect', x: w.x - 60, y: w.y - 40, w: 120, h: 80, color: '#1d1d1f', fill: 'tint', text: 'Under' })
-  }, p)
-  // Straight onto it and click at once, as you would click the shape.
-  await page.mouse.move(p.x + 2, p.y + 4, { steps: 2 })
-  await page.mouse.down()
-  await page.mouse.up()
+    const at = { x: 500, y: 330 }
+    const w = app.buddy.toWorld(at)
+    const id = app.board.create({ type: 'shape', kind: 'rect', x: w.x - 60, y: w.y - 40, w: 120, h: 80, color: '#1d1d1f', fill: 'tint', text: 'Under' })
+    // The agent points right at the middle of it and stays a moment.
+    void app.buddy.act(at, 'This one', () => new Promise((r) => setTimeout(r, 800)))
+    return { id, at }
+  })
+  await page.waitForFunction(({ x, y }) => {
+    const p = (window as any).__riff.app.buddy.pos
+    return Math.hypot(p.x - x, p.y - y) < 1
+  }, at)
+  expect(await page.evaluate(() => (window as any).__riff.app.buddy.mode)).toBe('away')
+  await expect(page.getByTestId('buddy-say')).toHaveText('This one')
+  // Your click goes to the shape under it, not to the companion.
+  await page.mouse.click(at.x, at.y)
   await expect(page.getByTestId('buddy-chat')).toBeHidden()
   expect(await page.evaluate(() => [...(window as any).__riff.app.state.selection.peek()])).toEqual([id])
+  // Done: back home, a blob again.
+  await page.waitForFunction(() => (window as any).__riff.app.buddy.mode === 'home', null, { timeout: 5000 })
+  expect(await buddyPos(page)).toEqual(await buddyHome(page))
 })
 
-test('it comes along into the library, and Cmd+J opens the conversation', async ({ page }) => {
+test('it stays home over the library, and Cmd+J opens the conversation', async ({ page }) => {
   await open(page)
+  const home = await buddyHome(page)
   await page.keyboard.press('ControlOrMeta+o')
   await expect(page.locator('.riff-lib')).toBeVisible()
-  // Moving away from where it is (it trails behind), so it follows rather than waits.
-  await page.mouse.move(1000, 200)
-  await page.waitForTimeout(400)
   await page.mouse.move(640, 420, { steps: 10 })
-  await page.waitForTimeout(400)
-  const p = await buddyPos(page)
-  expect(Math.hypot(p.x - 660, p.y - 442)).toBeLessThan(4)
+  expect(await buddyPos(page)).toEqual(home)
   // Drawn above the library.
   const z = await page.evaluate(() => [getComputedStyle(document.querySelector('.riff-buddy')!).zIndex, getComputedStyle(document.querySelector('.riff-lib')!).zIndex])
   expect(Number(z[0])).toBeGreaterThan(Number(z[1]))
@@ -143,6 +166,41 @@ test('it comes along into the library, and Cmd+J opens the conversation', async 
   await expect(page.getByTestId('buddy-chat')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('buddy-chat')).toBeHidden()
+})
+
+test('ask from the Cmd+K palette: the question carries over to the companion in its corner', async ({ page }) => {
+  await open(page)
+  await page.keyboard.press('ControlOrMeta+k')
+  await expect(page.getByTestId('finder')).toBeVisible()
+  // Empty, the palette offers it.
+  await expect(page.getByTestId('finder-ask')).toContainText('Talk to Buddy')
+  await page.getByTestId('finder-input').fill('make a flowchart of the steps')
+  await expect(page.getByTestId('finder-ask')).toContainText('Ask Buddy: “make a flowchart of the steps”')
+  // Nothing on the board matches, so Enter asks.
+  await expect(page.getByTestId('finder-ask')).toHaveClass(/active/)
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('finder')).toBeHidden()
+  // The words float down into it, then the conversation opens there with them in it.
+  await expect(page.getByTestId('buddy-handoff')).toBeVisible()
+  await expect(page.getByTestId('buddy-chat')).toBeVisible()
+  await expect(page.getByTestId('buddy-handoff')).toHaveCount(0)
+  await expect(page.getByTestId('buddy-log')).toContainText('make a flowchart of the steps')
+  const box = await page.getByTestId('buddy-chat').boundingBox()
+  const home = await buddyHome(page)
+  expect(box!.x + box!.width).toBeGreaterThan(home.x)
+  expect(box!.y + box!.height).toBeLessThan(home.y)
+  await page.waitForFunction(() => (window as any).__riff.app.buddy.state.status === 'idle', null, { timeout: 30_000 })
+  await expect(page.getByTestId('buddy-log')).toContainText('Made 5 items on the board')
+  // Cmd+Enter asks even when the board has matches.
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.getByTestId('finder-input').fill('Idea')
+  await expect(page.getByTestId('finder-ask')).not.toHaveClass(/active/)
+  await page.keyboard.press('ControlOrMeta+Enter')
+  await expect(page.getByTestId('buddy-chat')).toBeVisible()
+  await expect(page.getByTestId('buddy-log')).toContainText('Idea')
+  await page.waitForFunction(() => (window as any).__riff.app.buddy.state.status === 'idle', null, { timeout: 30_000 })
+  expect(riff.calls().filter((c) => 'said' in c).map((c) => c.said).slice(-2)).toEqual(['make a flowchart of the steps', 'Idea'])
 })
 
 test('ask about what you point at: the agent gets your view and picture, and points back', async ({ page }) => {
