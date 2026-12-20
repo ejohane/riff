@@ -113,6 +113,9 @@ export const summarize = (board: Board, it: Item, opts: { docText?: boolean } = 
     case 'custom':
       Object.assign(out, { custom: it.custom, data: it.data })
       break
+    case 'app':
+      Object.assign(out, { title: it.title, state: it.state, html: it.html.length > APP_HTML_MAX ? it.html.slice(0, APP_HTML_MAX) + `\n…(truncated: ${it.html.length} characters; replace it whole with update html)` : it.html })
+      break
     case 'embed':
       Object.assign(out, { url: it.url, title: it.title })
       break
@@ -235,7 +238,11 @@ export type CreateOp = {
   op: 'create'
   /** A name for this new item, so later ops in the same call can refer to it as "$name". */
   ref?: string
-  type: 'shape' | 'text' | 'note' | 'arrow' | 'line' | 'board' | 'doc' | 'embed' | 'link' | 'ink' | 'custom'
+  type: 'shape' | 'text' | 'note' | 'arrow' | 'line' | 'board' | 'doc' | 'embed' | 'link' | 'ink' | 'custom' | 'app'
+  /** For type "app": the app's HTML (inline scripts and styles; no network). */
+  html?: string
+  /** For type "app": its starting state (plain JSON). */
+  state?: Record<string, unknown>
   /** For type "custom": the extension's item type name, e.g. "counter". */
   custom?: string
   /** For type "custom": the item's data (plain JSON). */
@@ -291,6 +298,10 @@ export type UpdateOp = {
   locked?: boolean
   /** For custom items: fields to change in the item's data (null removes one). */
   data?: Record<string, unknown>
+  /** For apps: new HTML (the app reloads). */
+  html?: string
+  /** For apps: fields to change in the app's state (null removes one). */
+  state?: Record<string, unknown>
 }
 export type MoveOp = { op: 'move'; ids: Ref[]; dx: number; dy: number }
 export type DeleteOp = { op: 'delete'; ids: Ref[] }
@@ -320,6 +331,9 @@ const textSize = (text: string, fontSize: number) => {
   return { w: Math.ceil(longest * fontSize * 0.56 + 8), h: Math.ceil(lines.length * fontSize * 1.3) }
 }
 
+/** How much of an app's HTML read_board returns. */
+const APP_HTML_MAX = 20_000
+
 const check = (cond: unknown, msg: string) => {
   if (!cond) throw new Error(msg)
 }
@@ -342,9 +356,14 @@ export const applyOps = (board: Board, ops: BoardOp[], origin: unknown = AGENT_O
       switch (op.op) {
         case 'create': {
           check(
-            ['shape', 'text', 'note', 'arrow', 'line', 'board', 'doc', 'embed', 'link', 'ink', 'custom'].includes(op.type),
+            ['shape', 'text', 'note', 'arrow', 'line', 'board', 'doc', 'embed', 'link', 'ink', 'custom', 'app'].includes(op.type),
             `unknown type "${op.type}". For an item type from an extension in ~/.riff, use type "custom" with custom: "<its name>".`,
           )
+          if (op.type === 'app') {
+            check(typeof op.html === 'string' && op.html.trim().length > 0, 'apps need html')
+            check(op.html!.length <= 500_000, 'app html is limited to 500,000 characters')
+            check(op.state === undefined || (typeof op.state === 'object' && op.state !== null && !Array.isArray(op.state)), 'state must be an object')
+          }
           if (op.type === 'custom') {
             check(typeof op.custom === 'string' && /^[a-z][\w-]{0,39}$/i.test(op.custom), 'custom items need custom: "<item type name>"')
             check(isCustomType(op.custom!), `"${op.custom}" is one of Riff's own item types; create it with type "${op.custom}" instead.`)
@@ -505,6 +524,9 @@ const create = (board: Board, op: CreateOp, resolve: (r: Ref) => string): string
     case 'note':
       item = { ...base, type: 'note', ...at(200, 200), s: k, text: op.text ?? '', color: colorOf(op.color, NOTE_COLORS.yellow, true) }
       break
+    case 'app':
+      item = { ...base, type: 'app', ...at(560, 420), s: k, title: op.title ?? 'App', html: op.html!, state: op.state ?? {} }
+      break
     case 'custom': {
       // Size and data default to what the type says, when it is known here.
       const spec = itemTypeNamed(op.custom!)
@@ -603,6 +625,14 @@ const update = (board: Board, op: UpdateOp, resolve: (r: Ref) => string) => {
   if (op.startHead !== undefined) patch.startHead = op.startHead
   if (op.endHead !== undefined) patch.endHead = op.endHead
   if (op.locked !== undefined) patch.locked = op.locked
+  if (it.type === 'app') {
+    if (op.html !== undefined) patch.html = String(op.html)
+    if (op.state !== undefined) {
+      const state: Record<string, unknown> = { ...it.state }
+      for (const [key, v] of Object.entries(op.state)) v === null ? delete state[key] : (state[key] = v)
+      patch.state = state
+    }
+  }
   if (op.data !== undefined && it.type === 'custom') {
     const data: Record<string, unknown> = { ...it.data }
     for (const [key, v] of Object.entries(op.data)) v === null ? delete data[key] : (data[key] = v)

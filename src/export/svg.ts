@@ -153,6 +153,7 @@ export const itemSvg = (board: Board, it: Item): string => {
     case 'text':
       return `<g${r}>${textBlock(it.text, it, { size: it.fontSize, color: it.color, align: it.align ?? 'start', valign: 'top', wrap: !!it.wrap, weight: 500 })}</g>`
     case 'note':
+    case 'app':
     case 'custom': {
       // An item type that isn't loaded here: a labelled placeholder.
       const name = it.type === 'custom' ? it.custom : it.type

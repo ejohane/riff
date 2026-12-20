@@ -74,6 +74,7 @@ export const TYPE_LABEL: Record<Item['type'], string> = {
   file: 'File',
   link: 'Link',
   custom: 'Item',
+  app: 'App',
 }
 
 /** All searchable text of an item, or '' for items with none (ink). */

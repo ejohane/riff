@@ -4,8 +4,9 @@ import { arrowFrame, arrowGeometry, resolveArrow, type ArrowHead, type ArrowRout
 import { frameAABB } from './rotation'
 // Riff's own sticky note is defined like any extension's item type.
 import '../items/note'
+import '../items/app'
 
-export type ItemType = 'ink' | 'shape' | 'arrow' | 'text' | 'note' | 'embed' | 'doc' | 'board' | 'image' | 'pdf' | 'media' | 'file' | 'link' | 'custom'
+export type ItemType = 'ink' | 'shape' | 'arrow' | 'text' | 'note' | 'embed' | 'doc' | 'board' | 'image' | 'pdf' | 'media' | 'file' | 'link' | 'custom' | 'app'
 
 export interface ItemBase {
   id: string
@@ -203,7 +204,20 @@ export interface CustomItem extends ItemBase {
   data: Record<string, unknown>
 }
 
-export type Item = InkItem | ShapeItem | ArrowItem | TextItem | NoteItem | EmbedItem | DocItem | BoardItem | ImageItem | PdfItem | MediaItem | FileItem | LinkItem | CustomItem
+/**
+ * A small app living on the board: its HTML and its state are saved inside
+ * the board file, so it travels with the board. It runs in a locked-down
+ * frame (no network, no access to Riff or the page) and keeps its data with
+ * riff.setState. Usually an agent makes it: a kanban, a timeline, a poll.
+ */
+export interface AppItem extends ItemBase {
+  type: 'app'
+  title: string
+  html: string
+  state: Record<string, unknown>
+}
+
+export type Item = InkItem | ShapeItem | ArrowItem | TextItem | NoteItem | EmbedItem | DocItem | BoardItem | ImageItem | PdfItem | MediaItem | FileItem | LinkItem | CustomItem | AppItem
 
 /** What a nested board's type was called before "board" became the only noun. Read as 'board'. */
 export const LEGACY_BOARD_TYPE = 'frame'
