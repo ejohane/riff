@@ -53,7 +53,7 @@ export const itemTitle = (board: Board, it: Item): string => {
     case 'shape':
     case 'text':
     case 'arrow':
-      return it.text.split('\n').find((l) => l.trim())?.trim().slice(0, 60) || TYPE_LABEL[it.type]
+      return (it.text ?? '').split('\n').find((l) => l.trim())?.trim().slice(0, 60) || TYPE_LABEL[it.type]
     default:
       return TYPE_LABEL[it.type]
   }

@@ -29,6 +29,7 @@ import { allowsFraming, bareUnfurl, parseUnfurl, type Unfurl } from '../src/core
 import { CommentRunner } from './comments'
 import { agentList, chooseAgent } from './agents'
 import { commentContext } from '../src/comments/prompt'
+import { BuddyRunner } from './buddy'
 import { RiffHome } from './riffHome'
 
 export const boardsDir = () => resolve(process.env.RIFF_BOARDS ?? join(homedir(), 'boards'))
@@ -72,6 +73,8 @@ class Room {
   lastView: ViewState | null = null
   /** Answers comments on this board with the chosen agent. */
   comments?: CommentRunner
+  /** Messages for the companion (buddy-ask, buddy-stop, buddy-new), and a hello for each tab that joins. */
+  buddy?: { message: (msg: any, room: Room) => void; hello: (ws: WebSocket) => void }
   private pending = new Map<string, { ws: WebSocket; resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>()
   private seq = 0
 
@@ -98,6 +101,7 @@ class Room {
   join(ws: WebSocket) {
     this.views.set(ws, null)
     ws.send(frame(MSG_UPDATE, Y.encodeStateAsUpdate(this.board.doc)))
+    this.buddy?.hello(ws)
     ws.on('message', (data, isBinary) => {
       if (isBinary) {
         const buf = new Uint8Array(data as Buffer)
@@ -113,6 +117,11 @@ class Room {
       if (msg.t === 'view') {
         this.lastView = { visible: msg.visible, zoom: msg.zoom, focus: msg.focus ?? null, selection: msg.selection ?? [], at: Date.now() }
         this.views.set(ws, this.lastView)
+      } else if (typeof msg.t === 'string' && msg.t.startsWith('buddy-')) {
+        // Speaking counts as using this tab: it is the one the agent works in.
+        const v = this.views.get(ws)
+        if (v) v.at = Date.now()
+        this.buddy?.message(msg, this)
       } else if (msg.t === 'reply' && this.pending.has(msg.req)) {
         const p = this.pending.get(msg.req)!
         this.pending.delete(msg.req)
@@ -175,6 +184,8 @@ export class RiffHost {
   private url = ''
   private closed = false
   private onExit = () => this.close()
+  /** Your companion's conversation: one for this Riff, whichever board you are on. */
+  readonly buddy: BuddyRunner
   /** ~/.riff: settings and extensions, watched, with a history. */
   readonly home: RiffHome
 
@@ -183,6 +194,14 @@ export class RiffHost {
     readonly dir = boardsDir(),
     private log: (msg: string) => void = () => {},
   ) {
+    this.buddy = new BuddyRunner({
+      url: () => this.url,
+      log: (m) => this.log(m),
+      broadcast: (state) => {
+        const msg = JSON.stringify({ t: 'buddy', state })
+        for (const r of this.rooms.values()) for (const ws of r.views.keys()) if (ws.readyState === ws.OPEN) ws.send(msg)
+      },
+    })
     this.home = new RiffHome(log)
     void this.home.start().catch((e) => log(`can't use ${this.home.dir}: ${(e as Error).message}`))
   }
@@ -221,6 +240,7 @@ export class RiffHost {
     this.closed = true
     process.off('exit', this.onExit)
     if (this.note) rmSync(this.note, { force: true })
+    this.buddy.stop()
     this.home.close()
     for (const r of this.rooms.values()) {
       r.comments?.close()
@@ -322,6 +342,24 @@ export class RiffHost {
         snapshot: (region) => room.ask({ t: 'snapshot', region, maxSize: 1200 }, this.boardUrl(room.name), 10_000).then((x) => x.png as string),
         log: this.log,
       })
+      room.buddy = {
+        hello: (ws) => ws.send(JSON.stringify({ t: 'buddy', state: this.buddy.snapshot() })),
+        message: (msg, at) => {
+          if (msg.t === 'buddy-stop') return this.buddy.stop()
+          if (msg.t === 'buddy-new') return this.buddy.reset()
+          if (msg.t !== 'buddy-ask') return
+          const text = String(msg.text ?? '').trim().slice(0, 8000)
+          if (!text) return
+          const v = at.activeView()
+          const view = (v && at.views.get(v)) ?? at.lastView
+          void this.buddy.ask(text, msg.ctx ?? {}, {
+            boardName: at.name,
+            board: at.board,
+            view,
+            picture: () => at.ask({ t: 'snapshot', maxSize: 1200 }, this.boardUrl(at.name), 10_000).then((x) => x.png as string),
+          })
+        },
+      }
     }
     return r
   }
@@ -479,6 +517,7 @@ export class RiffHost {
         return out(findItems(board, input))
       case 'apply_ops': {
         const r = applyOps(board, input.ops as BoardOp[])
+        this.buddy.action(describeOps(input.ops as BoardOp[]))
         const touched = [...Object.values(r.created), ...r.changed]
         if (input.show && touched.length) room.ask({ t: 'show', ids: touched }, url).catch(() => {})
         return out(r)
@@ -526,6 +565,33 @@ export class RiffHost {
         if (input.resolve) store.set(t.id, { resolved: true })
         return out({ ok: true, comment: t.id })
       }
+      case 'use_app': {
+        const name = String(input.command ?? '')
+        this.buddy.action(describeCommand(name, input.args ?? {}))
+        const r = await room.ask({ t: 'app', name, args: input.args ?? {} }, url, 60_000)
+        const { req: _r, t: _t, ...rest } = r
+        return out(rest)
+      }
+      case 'point_at': {
+        if (input.say) this.buddy.action(`Pointed: ${String(input.say).slice(0, 80)}`)
+        const r = await room.ask({ t: 'point', ids: input.ids, at: input.at, say: input.say }, url, 20_000)
+        const { req: _r, t: _t, ...rest } = r
+        return out(rest)
+      }
+      case 'get_screen': {
+        const r = await room.ask({ t: 'screen' }, url)
+        return out(r.screen)
+      }
+      case 'buddy_messages': {
+        const s = this.buddy.snapshot()
+        return out({ status: s.status, messages: s.messages.slice(-(Number(input.last) || 20)) })
+      }
+      case 'buddy_reply': {
+        const text = String(input.text ?? '').trim()
+        if (!text) throw new Error('The reply is empty.')
+        this.buddy.reply(text, typeof input.by === 'string' && input.by.trim() ? input.by.trim().slice(0, 40) : 'Agent')
+        return out({ ok: true })
+      }
       case 'snapshot': {
         const r = await room.ask({ ...input, t: 'snapshot' }, url)
         return { content: [{ type: 'image', data: r.png, mimeType: 'image/png' }, { type: 'text', text: JSON.stringify({ board: room.name, ...r.info }) }] }
@@ -534,6 +600,24 @@ export class RiffHost {
         throw new Error(`This Riff doesn't know the tool "${name}". Update and restart it.`)
     }
   }
+}
+
+/** A few words for the conversation about what the agent just did. */
+const describeCommand = (name: string, args: Record<string, any>) => {
+  if (name === 'pointer') return args.action === 'drag' ? 'Dragged with the pointer' : `Pointer: ${String(args.action ?? 'click').replace('_', '-')}`
+  if (name === 'style') return `Style: ${Object.entries(args).map(([k, v]) => `${k} ${v}`).join(', ').slice(0, 60)}`
+  if (name === 'type_text') return `Typed “${String(args.text ?? '').slice(0, 40)}${String(args.text ?? '').length > 40 ? '…' : ''}”`
+  if (name === 'keys') return `Pressed ${args.combo}`
+  const words = name.replace(/_/g, ' ')
+  const detail = args.tool ?? args.combo ?? args.query ?? args.name ?? args.url ?? args.to ?? args.action ?? (Array.isArray(args.ids) ? `${args.ids.length} item${args.ids.length === 1 ? '' : 's'}` : '')
+  return (words.charAt(0).toUpperCase() + words.slice(1) + (detail ? `: ${String(detail).slice(0, 60)}` : '')).trim()
+}
+
+const describeOps = (ops: BoardOp[]) => {
+  const n = (k: string) => ops.filter((o) => o.op === k).length
+  const parts = [n('create') && `made ${n('create')} item${n('create') === 1 ? '' : 's'}`, n('update') && `changed ${n('update')}`, n('move') && `moved ${n('move')}`, n('delete') && `deleted ${n('delete')}`].filter(Boolean)
+  const s = parts.join(', ') || `${ops.length} change${ops.length === 1 ? '' : 's'}`
+  return s.charAt(0).toUpperCase() + s.slice(1) + ' on the board'
 }
 
 const json = (v: unknown): ToolResult => ({ content: [{ type: 'text', text: JSON.stringify(v, null, 1) }] })

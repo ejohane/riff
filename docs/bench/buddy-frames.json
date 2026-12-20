@@ -1,0 +1,65 @@
+{
+ "board": "1,000 items + 10 live embeds, 1400x860, headless Chromium (no GPU)",
+ "runs": [
+  {
+   "buddy": false,
+   "frames": 176,
+   "p50": 16.7,
+   "p95": 16.7,
+   "p99": 16.8,
+   "longFrames": 0,
+   "buddyMoveFrames": 0,
+   "buddyFramesWhileStill": 0
+  },
+  {
+   "buddy": true,
+   "frames": 176,
+   "p50": 16.7,
+   "p95": 16.8,
+   "p99": 16.8,
+   "longFrames": 0,
+   "buddyMoveFrames": 170,
+   "buddyFramesWhileStill": 0
+  },
+  {
+   "buddy": false,
+   "frames": 176,
+   "p50": 16.7,
+   "p95": 16.7,
+   "p99": 16.8,
+   "longFrames": 0,
+   "buddyMoveFrames": 0,
+   "buddyFramesWhileStill": 0
+  },
+  {
+   "buddy": true,
+   "frames": 176,
+   "p50": 16.7,
+   "p95": 16.8,
+   "p99": 16.8,
+   "longFrames": 0,
+   "buddyMoveFrames": 170,
+   "buddyFramesWhileStill": 0
+  },
+  {
+   "buddy": false,
+   "frames": 176,
+   "p50": 16.7,
+   "p95": 16.8,
+   "p99": 16.8,
+   "longFrames": 0,
+   "buddyMoveFrames": 0,
+   "buddyFramesWhileStill": 0
+  },
+  {
+   "buddy": true,
+   "frames": 176,
+   "p50": 16.7,
+   "p95": 16.8,
+   "p99": 16.8,
+   "longFrames": 0,
+   "buddyMoveFrames": 170,
+   "buddyFramesWhileStill": 0
+  }
+ ]
+}

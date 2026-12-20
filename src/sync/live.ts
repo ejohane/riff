@@ -29,6 +29,8 @@ export class LiveSync {
   readonly status: HTMLDivElement
   private statusTimer = 0
   private stopped = false
+  /** The companion's conversation, as last sent by the server. */
+  buddyState: import('../buddy/buddy').BuddyState | null = null
   /** The next close is a planned reconnect (a rename), not the server going away. */
   private quiet = false
 
@@ -61,6 +63,7 @@ export class LiveSync {
     this.ws = ws
     ws.onopen = () => {
       this.retry = 0
+      this.app.buddy?.setConnected(true)
       this.setStatus('live', 'Live')
       // After a reconnect, hand over anything made while offline.
       this.send(MSG_UPDATE, Y.encodeStateAsUpdate(this.app.board.doc))
@@ -70,9 +73,26 @@ export class LiveSync {
       if (e.data instanceof ArrayBuffer) {
         const buf = new Uint8Array(e.data)
         const origin = buf[0] === MSG_AGENT_UPDATE ? AGENT_ORIGIN : REMOTE
-        Y.applyUpdate(this.app.board.doc, buf.subarray(1), origin)
+        // What the agent touched, so the companion can go and show it.
+        const added = new Set<string>()
+        const touched = new Set<string>()
+        const off =
+          origin === AGENT_ORIGIN
+            ? this.app.board.onChange((c) => {
+                c.added.forEach((id) => (added.add(id), touched.add(id)))
+                c.updated.forEach((id) => touched.add(id))
+              })
+            : null
+        try {
+          Y.applyUpdate(this.app.board.doc, buf.subarray(1), origin)
+        } finally {
+          off?.()
+        }
         this.resolveReady()
-        if (origin === AGENT_ORIGIN) this.flash('Agent changed the board')
+        if (origin === AGENT_ORIGIN) {
+          this.flash('Agent changed the board')
+          if (touched.size) this.app.buddy?.agentChanged([...touched], added.size)
+        }
         return
       }
       const msg = JSON.parse(String(e.data))
@@ -92,6 +112,7 @@ export class LiveSync {
     }
     ws.onclose = () => {
       this.ws = null
+      this.app.buddy?.setConnected(false)
       if (this.stopped) return
       if (this.quiet) {
         this.quiet = false
@@ -127,7 +148,8 @@ export class LiveSync {
     this.ws.send(out)
   }
 
-  private sendJson(msg: unknown) {
+  /** For the companion's conversation, which lives on Riff's server. */
+  sendJson(msg: unknown) {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg))
   }
 
@@ -180,6 +202,19 @@ export class LiveSync {
         reply({ ok: true })
       } else if (msg.t === 'snapshot') {
         reply(await this.snapshot(msg))
+      } else if (msg.t === 'buddy') {
+        // It can arrive before the companion exists; it picks this up when it starts.
+        this.buddyState = msg.state
+        this.app.buddy?.update(msg.state)
+      } else if (msg.t === 'app') {
+        if (!this.app.commands) throw new Error('This view has no companion.')
+        reply(await this.app.commands.run(String(msg.name), msg.args ?? {}))
+      } else if (msg.t === 'point') {
+        if (!this.app.commands) throw new Error('This view has no companion.')
+        reply(await this.app.commands.pointAt(msg))
+      } else if (msg.t === 'screen') {
+        if (!this.app.commands) throw new Error('This view has no companion.')
+        reply({ screen: this.app.commands.screen() })
       }
     } catch (e) {
       reply({ error: (e as Error).message })

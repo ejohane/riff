@@ -1,0 +1,122 @@
+#!/usr/bin/env node
+// A stand-in for the `claude` command line, for tests and recordings where no
+// signed-in Claude Code is available. Riff calls it exactly as it calls the
+// real one (claude -p --output-format json --mcp-config ...), and it uses the
+// Riff tools through the riff-mcp server Riff hands it, the same way Claude
+// Code would. What it does is scripted from a few words in the request; the
+// point is to prove the path (prompt and picture in, tools out, answer back),
+// not to be clever.
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+
+const argv = process.argv.slice(2)
+const flag = (n) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : undefined)
+let prompt = ''
+for await (const c of process.stdin) prompt += c
+const log = (o) => process.env.RIFF_STANDIN_LOG && appendFileSync(process.env.RIFF_STANDIN_LOG, JSON.stringify(o) + '\n')
+const pause = (ms) => new Promise((r) => setTimeout(r, ms * Number(process.env.RIFF_STANDIN_PACE ?? 1)))
+const said = (prompt.split('\nThey said:\n')[1] ?? '').split('\n')[0].trim()
+const board = /Pass board "([^"]+)"/.exec(prompt)?.[1]
+const image = /picture of what they see is in the file (\S+)\./.exec(prompt)?.[1]
+const calls = []
+log({ prompt, said, resume: flag('--resume') ?? null, image: image && existsSync(image) ? image : null })
+
+let client = null
+const cfg = flag('--mcp-config')
+if (cfg) {
+  const s = JSON.parse(cfg).mcpServers.riff
+  client = new Client({ name: 'stand-in-claude', version: '1.0.0' })
+  await client.connect(new StdioClientTransport({ command: s.command, args: s.args, stderr: 'ignore' }))
+}
+const call = async (name, args = {}) => {
+  if (!client) throw new Error('no Riff tools')
+  const r = await client.callTool({ name, arguments: { board, ...args } })
+  const text = r.content.find((c) => c.type === 'text')?.text ?? ''
+  calls.push({ name, args, error: !!r.isError })
+  if (r.isError) throw new Error(`${name}: ${text}`)
+  try {
+    return JSON.parse(text)
+  } catch {
+    return text
+  }
+}
+const app = (command, args = {}) => call('use_app', { command, args })
+const titleOf = (i) => i?.title || i?.text || i?.type
+
+let reply
+try {
+  const s = said.toLowerCase()
+  if (!client) reply = `I can see you're on "${board ?? 'a board'}", but I can't use the app in this setup.`
+  else if (/what('s| is)? (this|that)|looking at/.test(s)) {
+    const screen = await call('get_screen')
+    const over = screen.personPointer?.over ?? screen.selection[0] ?? screen.inView[0]
+    if (!over) reply = "There's nothing under your pointer. Point at something and ask again."
+    else {
+      await call('point_at', { ids: [over.id], say: 'This one' })
+      await pause(1200)
+      reply = `That's ${/^[aeiou]/.test(over.type) ? 'an' : 'a'} **${over.type}**: "${titleOf(over)}". It's one of ${screen.inView.length} things in view on "${screen.board}".`
+    }
+  } else if (/circle|mark|highlight/.test(s)) {
+    const screen = await call('get_screen')
+    const target = screen.personPointer?.over ?? screen.selection[0] ?? screen.inView[0]
+    const read = await call('read_board', { deep: true })
+    const it = read.items.find((i) => i.id === target.id) ?? (await call('find_items', {})).items?.find((i) => i.id === target.id)
+    const { x, y, w, h } = it
+    const cx = x + w / 2, cy = y + h / 2, rx = w / 2 + 34, ry = h / 2 + 30
+    const path = []
+    for (let k = 0; k <= 40; k++) {
+      const a = -Math.PI * 0.7 + (k / 40) * Math.PI * 2.12
+      path.push([Math.round(cx + rx * Math.cos(a)), Math.round(cy + ry * Math.sin(a))])
+    }
+    await app('set_tool', { tool: 'draw' })
+    await app('style', { color: '#e5484d', size: 4 })
+    await app('pointer', { action: 'drag', path })
+    await app('set_tool', { tool: 'select' })
+    reply = `Circled **${titleOf(target)}** in red. Cmd+Z takes it back.`
+  } else if (/flow|steps|diagram/.test(s)) {
+    const screen = await call('get_screen')
+    const v = screen.view
+    const x0 = Math.round(v.x + v.w * 0.52), y0 = Math.round(v.y + v.h * 0.62)
+    const r = await call('apply_ops', {
+      ops: [
+        { op: 'create', ref: 'a', type: 'shape', x: x0, y: y0, text: 'Idea' },
+        { op: 'create', ref: 'b', type: 'shape', x: x0 + 220, y: y0, text: 'Sketch' },
+        { op: 'create', ref: 'c', type: 'shape', kind: 'diamond', x: x0 + 440, y: y0 - 10, w: 170, h: 110, text: 'Good?' },
+        { op: 'create', type: 'arrow', from: '$a', to: '$b' },
+        { op: 'create', type: 'arrow', from: '$b', to: '$c' },
+      ],
+    })
+    await pause(1800)
+    await call('point_at', { ids: [r.created.c], say: 'Decide here' })
+    await pause(1200)
+    reply = 'I drew a three-step flow next to your work: **Idea → Sketch → Good?** Want me to add the "no" path?'
+  } else if (/library|my boards|which boards/.test(s)) {
+    const list = await call('list_boards')
+    await app('open_library')
+    await pause(1600)
+    await app('close_library')
+    reply = `You have ${list.boards.length} board${list.boards.length === 1 ? '' : 's'}: ${list.boards.map((b) => `"${b.name}"`).join(', ')}.`
+  } else if (/(take me|go|dive|open)\b/.test(s)) {
+    const word = said.replace(/[?.!]/g, '').split(/\s+/).pop()
+    const found = await call('find_items', { text: word })
+    const hit = (found.items ?? []).find((i) => ['board', 'doc', 'note', 'embed'].includes(i.type))
+    if (!hit) reply = `I couldn't find "${word}" on this board.`
+    else {
+      await app('dive', { id: hit.id })
+      reply = `Here's **${titleOf(hit)}**. Esc takes you back out.`
+    }
+  } else if (/undo|take (it|that) back/.test(s)) {
+    await app('undo')
+    reply = 'Undone.'
+  } else {
+    const screen = await call('get_screen')
+    reply = `You're on "${screen.board}" with ${screen.inView.length} things in view${screen.selection.length ? ` and ${screen.selection.length} selected` : ''}.`
+  }
+} catch (e) {
+  reply = `Something went wrong: ${e.message}`
+}
+log({ calls })
+await client?.close()
+console.log(JSON.stringify({ type: 'result', is_error: false, result: reply, session_id: flag('--resume') ?? `standin-${Date.now()}` }))
+process.exit(0)

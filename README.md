@@ -59,6 +59,7 @@ Useful URLs:
 | Library: all your boards | The board button (top left) or Cmd+O. Newest first, each with a picture of what is on it. Type to search names and everything written on the boards; arrows and Enter open one (Cmd+O, Enter goes back to the board you were on). New board, Rename (F2 or the card's menu) and Delete (with Undo; files go to `~/boards/.trash`). Esc goes back to your board | | Tap the board button |
 | Embed | Paste a link, or the embed button. YouTube and Figma links are recognised | | |
 | Comment and ask your agent | C (or the speech bubble), then click an item, drag around an area, or click a spot, and type. Enter sends; your agent answers in the same thread, and you carry on there. Shift+C comments on the selection. The bubble in the top bar lists every comment, at any depth | | Tap |
+| Talk to your companion | The glowing coral cursor follows you everywhere (boards, nested boards, pages, the library). Walk up to it and click it, or press Cmd+J, and say what you want. Esc puts the conversation away; Hide sends the companion away and the coral dot (bottom right) or Cmd+J brings it back | | Tap it |
 
 ## Comments your agent answers
 
@@ -82,6 +83,32 @@ What a comment sends is never the whole board:
 4. **Everything else on demand**, through the Riff tools.
 
 Each part has a cap (`CONTEXT_LIMITS` in `src/comments/prompt.ts`). Follow-ups to an agent that keeps the conversation send only the new message, a new picture and what changed. Each comment's last prompt and picture are in `~/.riff/comments/<board>/<id>/`.
+
+## Your companion
+
+A glowing coral cursor follows you around Riff: on the board, inside nested boards and documents, and over the library. It is your agent, close at hand. Click it (or press Cmd+J) and talk to it. It never acts unless you ask.
+
+What you say goes to the same agent that answers comments (Claude Code, Copilot, pi or any command, picked under a comment or with `RIFF_AGENT`), started in the background by Riff's local server, with:
+
+- what you said, and the conversation so far (or only the new message, when the agent keeps the conversation, like Claude Code with `--resume`);
+- where you are: the board, which nested board or document you are inside, page or full screen, your tool;
+- what you selected and what your pointer is over, and the items in view (as data);
+- a picture of what you see (`~/.riff/buddy/work/view.png`).
+
+The agent can use the whole app the way you do, through the Riff tools:
+
+| Tool | What it does |
+| --- | --- |
+| `use_app` | Any of 51 commands, the same calls the toolbar, menus and shortcuts make: zoom, go to, dive in and out, full screen, select, style, align, group, lock, undo, pick a tool, **draw or drag with the pointer**, **press keys**, **type**, search, bookmarks, the map, comments, the library (open, make, rename, delete boards), export. The list is in `src/buddy/commandList.ts` |
+| `get_screen` | What the app shows: board, where you are inside it, selection, items in view, open panels, bookmarks, where your pointer is and what it is over |
+| `point_at` | Moves the companion to something with a word or two: "this one" |
+| `apply_ops`, `read_board`, `snapshot`, … | The board tools, as before |
+
+Everything it does happens under its cursor: it flies there, says what it is doing, does it, then comes back to you. Board changes from `apply_ops` get the same: it goes to show what changed. Each step also appears in the conversation, and Cmd+Z takes back anything it did (in the chat box too, when you haven't typed anything).
+
+The conversation is yours, not a board's: it follows you from board to board, every tab shows it, and it is kept in `~/.riff/buddy/`. New chat starts over. With "An agent you have open" picked, an agent attached through riff-mcp answers with `buddy_messages` and `buddy_reply`.
+
+Moving it costs almost nothing: one transform per frame while it catches up, nothing at all once it has. Measured on a board with 1,000 items and 10 live embeds, frame times while the pointer moves are the same with and without it (`node scripts/bench-buddy.mjs`).
 
 ## Work on a board with any agent
 
@@ -174,6 +201,8 @@ node scripts/record-demo.mjs proof        # narrated demo video and screenshots
 node scripts/record-flowchart.mjs proof   # a flowchart drawn from scratch
 node scripts/record-polish.mjs proof      # the whiteboard polish, feature by feature
 node scripts/record-dive.mjs proof        # diving into items and boards inside boards
+node scripts/record-buddy.mjs proof       # the companion following you and using the app (--real: your signed-in Claude Code)
+node scripts/bench-buddy.mjs              # what the companion costs per frame
 ```
 
 Results for phase one are in [docs/phase-1-results.md](docs/phase-1-results.md); the whiteboard polish is in [docs/polish-results.md](docs/polish-results.md).

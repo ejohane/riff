@@ -52,7 +52,7 @@ export interface HistoryEntry {
 }
 
 const EXT_RE = /^[\w.-]+\.(ts|js|mjs)$/
-const IGNORED = /^(\.git|hosts|comments)([\\/]|$)/
+const IGNORED = /^(\.git|hosts|comments|buddy)([\\/]|$)/
 const GIT_IDENTITY = ['-c', 'user.name=Riff', '-c', 'user.email=riff@localhost', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null']
 
 const README = `# Your Riff folder
@@ -160,7 +160,7 @@ with RIFF_SAFE=1) to run with this folder's settings and extensions off.
 ## History
 
 Riff records every change to this folder in a git history (hosts/ and
-comments/ are left out). Right-click the board, then "Settings history", to
+comments/ and your companion's buddy/ conversation are left out). Right-click the board, then "Settings history", to
 go back to any earlier version. \`git log\` works here too.
 `
 
@@ -221,7 +221,8 @@ export class RiffHome {
     // Riff's own guide to the folder: kept up to date with this version of Riff.
     if (!existsSync(readme) || readFileSync(readme, 'utf8') !== README) writeFileSync(readme, README)
     const ignore = join(this.dir, '.gitignore')
-    if (!existsSync(ignore)) writeFileSync(ignore, 'hosts/\ncomments/\n*.log\n.DS_Store\n')
+    if (!existsSync(ignore)) writeFileSync(ignore, 'hosts/\ncomments/\nbuddy/\n*.log\n.DS_Store\n')
+    else if (!/^buddy\/$/m.test(readFileSync(ignore, 'utf8'))) writeFileSync(ignore, readFileSync(ignore, 'utf8').replace(/\n?$/, '\nbuddy/\n'))
     await this.startHistory()
     try {
       this.watcher = watch(this.dir, { recursive: true }, (_event, file) => {
