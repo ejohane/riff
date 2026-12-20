@@ -31,7 +31,7 @@ import { docKeysUsed, loadDocEditor } from './doc/shared'
 import { LiveSync } from './sync/live'
 import { Library, boardUrl, libraryUrl, onLibraryEvent, touchBoard } from './library/store'
 import { LibraryScreen } from './ui/library'
-import { RIFF_ICON_SMALL } from './ui/brand'
+import { BoardChip } from './ui/boardChip'
 import { Ingest } from './ingest/ingest'
 import { Navigator } from './nav/navigator'
 import { CommentLayer } from './comments/ui'
@@ -223,33 +223,28 @@ export class App {
     document.body.dataset.ready = 'true'
   }
 
-  /** The board button (top left) and the library screen it opens. */
+  /** The board button (top left): the logo opens the library, the name renames the board in place. */
   private buildLibrary() {
     const lib = this.opts.library
     if (!lib || this.opts.bench) return
-    const name = this.opts.boardName
-    touchBoard(name, 'opened')
+    touchBoard(this.opts.boardName, 'opened')
     let editTimer = 0
     this.board.onChange((c) => {
       if (!c.local || this.left) return
       clearTimeout(editTimer)
-      editTimer = window.setTimeout(() => touchBoard(name, 'edited'), 400)
+      editTimer = window.setTimeout(() => touchBoard(this.opts.boardName, 'edited'), 400)
     })
-    const chip = document.createElement('button')
-    chip.className = 'riff-boardchip'
-    chip.dataset.testid = 'board-chip'
-    chip.title = 'All boards (Cmd+O)'
-    chip.innerHTML = `${RIFF_ICON_SMALL}<span></span>`
-    chip.querySelector('span')!.textContent = name
-    chip.addEventListener('pointerdown', (e) => e.stopPropagation())
-    chip.addEventListener('click', () => void this.library?.open())
-    this.container.append(chip)
+    const chip = (this.chip = new BoardChip(this.opts.boardName, {
+      openLibrary: () => void this.library?.open(),
+      rename: (to) => this.renameHere(to),
+    }))
+    this.container.append(chip.el)
     effect(() => {
-      chip.hidden = !!this.state.focus.value
+      chip.el.hidden = !!this.state.focus.value
     })
     this.library = new LibraryScreen(this.container, {
       library: lib,
-      current: name,
+      current: this.opts.boardName,
       overBoard: true,
       onClose: () => {
         // The board behind was renamed or deleted: open what it is now, or the library page.
@@ -259,12 +254,46 @@ export class App {
       onCurrentGone: (to) => this.leaveBoard(to),
     })
     onLibraryEvent((e) => {
-      if (e.event === 'renamed' && e.from === name) this.boardGone(e.to)
-      else if (e.event === 'deleted' && e.name === name) this.boardGone(null)
+      if (this.renamingFrom) return
+      if (e.event === 'renamed' && e.from === this.opts.boardName) this.boardGone(e.to)
+      else if (e.event === 'deleted' && e.name === this.opts.boardName) this.boardGone(null)
     })
   }
 
+  private chip?: BoardChip
   private renamedTo: string | null = null
+  /** This tab is renaming its own board: it keeps the board open under the new name. */
+  private renamingFrom: string | null = null
+  /** The rename under way is this tab's own (so the server's "renamed" notice is not a reason to leave). */
+  ownRename = () => this.renamingFrom !== null
+
+  /**
+   * Rename the open board without leaving it: the file (or the browser's copy)
+   * takes the new name, and this tab carries on with the same board, view and
+   * selection, now saved and synced under the new name. Throws with a message
+   * the person can read when the name can't be used.
+   */
+  async renameHere(raw: string): Promise<string> {
+    const lib = this.opts.library
+    const from = this.opts.boardName
+    if (!lib || this.left) return from
+    this.renamingFrom = from
+    try {
+      const to = await lib.rename(from, raw)
+      if (to === from) return to
+      // The browser's copy moved to the new name; keep saving there from now on.
+      await this.persistence?.destroy()
+      this.persistence = new IndexeddbPersistence(`riff:${to}`, this.board.doc)
+      this.opts.boardName = to
+      this.live?.retarget(to)
+      history.replaceState(history.state, '', boardUrl(to) + location.hash)
+      this.library?.setCurrent(to)
+      touchBoard(to, 'opened')
+      return to
+    } finally {
+      this.renamingFrom = null
+    }
+  }
 
   /**
    * Stop showing this board: it was renamed (to `to`) or deleted, here or in
@@ -279,12 +308,12 @@ export class App {
     }
     this.renamedTo = to
     history.replaceState(null, '', to ? boardUrl(to) : libraryUrl())
-    const chip = this.container.querySelector('.riff-boardchip span')
-    if (chip) chip.textContent = to ?? ''
+    this.chip?.setName(to ?? '')
   }
 
   /** The board changed under this tab: follow it if nobody is looking at the library here. */
   boardGone(to: string | null) {
+    if (this.renamingFrom) return
     this.leaveBoard(to)
     if (!this.library?.isOpen) location.replace(to ? boardUrl(to) : libraryUrl())
   }

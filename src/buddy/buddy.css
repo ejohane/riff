@@ -9,8 +9,10 @@
 /* The part you click: a little larger than it looks, so it is easy to hit. */
 .riff-buddy-hit {
   all: unset; position: absolute; left: -12px; top: -12px; width: 40px; height: 40px; border-radius: 50%;
-  pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  pointer-events: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
+/* It only takes clicks once you have come to rest on it, so it never steals one meant for what is under it. */
+.riff-buddy[data-clickable='1'] .riff-buddy-hit { pointer-events: auto; }
 .riff-buddy-body { position: absolute; left: 0; top: 0; transform-origin: 2px 2px; transition: scale 160ms cubic-bezier(.2,.8,.2,1); animation: riff-buddy-bob 3.2s ease-in-out infinite; }
 .riff-buddy-body svg { position: absolute; left: -1px; top: -1px; overflow: visible; filter: drop-shadow(0 1px 2px rgba(120, 30, 0, 0.35)); }
 /* The glow: a soft halo that breathes. Only opacity and scale move, so it costs the compositor, not the page. */

@@ -54,6 +54,10 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 const CURSOR_SVG = `<svg width="22" height="24" viewBox="0 0 22 24"><defs><linearGradient id="riffBuddyFill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8a5c"/><stop offset="1" stop-color="#ec4f22"/></linearGradient></defs><path d="M2 2 L2 19.5 L7 15 L10.4 22 L13.6 20.5 L10.3 13.7 L17 13.4 Z" fill="url(#riffBuddyFill)" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>`
 const SEND_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>`
 
+/** Is a control (button, menu, card, field, panel) under this point? The companion never covers one. */
+const CONTROLS = 'button, a, input, textarea, select, [role=option], [role=menuitem], [contenteditable=true], .riff-menu, .riff-lib-menu, .riff-lib-card, .riff-toolbar, .riff-topbar, .riff-style, .riff-docbar, .riff-cpanel, .riff-buddy-chat, .riff-expand, .riff-crumbs'
+const overControl = (p: Vec) => document.elementsFromPoint(p.x, p.y).some((e) => !e.closest('.riff-buddy') && !!e.closest(CONTROLS))
+
 type Mode = 'follow' | 'near' | 'parked' | 'flying' | 'working'
 
 export class Buddy {
@@ -187,6 +191,13 @@ export class Buddy {
     window.addEventListener('pointermove', (e) => e.isTrusted && this.onPointer(e), { capture: true, passive: true })
     window.addEventListener('pointerdown', (e) => {
       if (!e.isTrusted) return
+      // Touch has no hovering: a tap on it talks to it.
+      if (e.pointerType !== 'mouse' && !this.hidden && Math.hypot(e.clientX - this.pos.x, e.clientY - this.pos.y) < 24 && this.chat.hidden) {
+        e.preventDefault()
+        e.stopPropagation()
+        this.openChat()
+        return
+      }
       this.onPointer(e)
       // Clicking elsewhere puts the conversation away; it carries on in the background.
       if (!this.chat.hidden && !this.chat.contains(e.target as Node) && !this.el.contains(e.target as Node)) this.closeChat()
@@ -243,8 +254,12 @@ export class Buddy {
       const speed = m / Math.max(1, p.t - prev.t)
       if (m > 0.5 && speed < 0.9) reaching = (mx * (this.pos.x - p.x) + my * (this.pos.y - p.y)) / (m * d) > 0.6
     }
-    if (d < NEAR_PX || (this.mode === 'near' && d < 46) || reaching) {
+    // Never in the way of a button, a menu or a card: there it just keeps following.
+    const blocking = d < 90 && overControl(this.pos)
+    if (!blocking && (d < NEAR_PX || (this.mode === 'near' && d < 46) || reaching)) {
       this.setMode('near')
+      // Resting on it for a moment makes it clickable; passing over it never catches a click.
+      if (d < NEAR_PX && !this.clickTimer && this.el.dataset.clickable !== '1') this.clickTimer = window.setTimeout(() => this.makeClickable(), 110)
       return
     }
     this.setMode('follow')
@@ -252,9 +267,22 @@ export class Buddy {
     this.kick()
   }
 
+  private clickTimer = 0
+
+  private makeClickable() {
+    this.clickTimer = 0
+    const p = this.pointer
+    if (this.mode === 'near' && p && Math.hypot(this.pos.x - p.x, this.pos.y - p.y) < NEAR_PX + 6) this.el.dataset.clickable = '1'
+  }
+
   private setMode(m: Mode) {
     if (this.mode === m) return
     this.mode = m
+    if (m !== 'near') {
+      clearTimeout(this.clickTimer)
+      this.clickTimer = 0
+      this.el.dataset.clickable = '0'
+    }
     // While it works somewhere else, the conversation fades so you can see the board.
     this.chat.dataset.dim = m === 'working' ? '1' : '0'
     this.el.dataset.near = m === 'near' ? '1' : '0'

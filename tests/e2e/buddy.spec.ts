@@ -70,6 +70,8 @@ const clickBuddy = async (page: Page) => {
   await page.waitForTimeout(400)
   const p = await buddyPos(page)
   await page.mouse.move(p.x + 3, p.y + 6, { steps: 6 })
+  // Come to rest on it, then click.
+  await page.waitForTimeout(200)
   await page.mouse.click(p.x + 3, p.y + 6)
   await expect(page.getByTestId('buddy-chat')).toBeVisible()
 }
@@ -100,6 +102,27 @@ test('the companion follows the pointer and waits when you come to it', async ({
   const f0 = await page.evaluate(() => (window as any).__riff.app.buddy.frames)
   await page.waitForTimeout(400)
   expect(await page.evaluate(() => (window as any).__riff.app.buddy.frames)).toBe(f0)
+})
+
+test('it never steals a click: passing over it clicks what is underneath', async ({ page }) => {
+  await open(page)
+  await page.mouse.move(1100, 200)
+  await page.waitForTimeout(300)
+  await page.mouse.move(600, 360, { steps: 8 })
+  await page.waitForTimeout(500)
+  const p = await buddyPos(page)
+  // A shape right where it rests.
+  const id = await page.evaluate(({ x, y }) => {
+    const app = (window as any).__riff.app
+    const w = app.buddy.toWorld({ x, y })
+    return app.board.create({ type: 'shape', kind: 'rect', x: w.x - 60, y: w.y - 40, w: 120, h: 80, color: '#1d1d1f', fill: 'tint', text: 'Under' })
+  }, p)
+  // Straight onto it and click at once, as you would click the shape.
+  await page.mouse.move(p.x + 2, p.y + 4, { steps: 2 })
+  await page.mouse.down()
+  await page.mouse.up()
+  await expect(page.getByTestId('buddy-chat')).toBeHidden()
+  expect(await page.evaluate(() => [...(window as any).__riff.app.state.selection.peek()])).toEqual([id])
 })
 
 test('it comes along into the library, and Cmd+J opens the conversation', async ({ page }) => {
@@ -266,7 +289,7 @@ test('hide sends it away; the dot or Cmd+J brings it back', async ({ page }) => 
   expect(await shown()).toBe(true)
   await expect(page.getByTestId('buddy-call')).toBeHidden()
   // Cmd+J also brings it back, with the conversation open.
-  await page.getByTestId('buddy-hit').click()
+  await clickBuddy(page)
   await page.getByText('Hide', { exact: true }).click()
   await page.keyboard.press('ControlOrMeta+j')
   expect(await shown()).toBe(true)

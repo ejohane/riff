@@ -59,6 +59,8 @@ export class LibraryScreen {
   private active: string | null = null
   /** The person moved the highlight themselves (arrows, pointer): keep it where they put it. */
   private picked = false
+  /** The list is still being read after opening: Enter waits for it (Cmd+O, Enter typed at once). */
+  private opening: Promise<void> | null = null
   private renaming: string | null = null
   private creating: string | null = null
   private error = ''
@@ -154,7 +156,10 @@ export class LibraryScreen {
     this.error = ''
     if (!this.entries.length) this.render()
     this.search.focus({ preventScroll: true })
-    await this.refresh()
+    const opening = (this.opening = this.refresh())
+    await opening
+    if (this.opening !== opening) return
+    this.opening = null
     // Like switching apps: the board you were on before this one is ready, so Cmd+O, Enter goes back to it.
     const others = this.shown.filter((b) => b.name !== this.opts.current)
     this.setActive(others[0]?.name ?? this.shown[0]?.name ?? null)
@@ -623,6 +628,7 @@ export class LibraryScreen {
 
   /** Enter: open the highlighted board, or make one named after the search. */
   private async enter() {
+    if (this.opening) await this.opening.then(() => new Promise((r) => setTimeout(r)))
     // Typed faster than the boards could be read: finish searching inside them first,
     // so Enter never makes a new board when an existing one mentions the words.
     if (this.terms().length && (this.queue.length || this.working)) {
