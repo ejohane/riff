@@ -495,6 +495,20 @@ export class RiffHost {
         for (const n of this.rooms.keys()) if (!names.has(n)) names.set(n, null)
         return json({ folder: this.dir, boards: [...names].map(([n, savedAt]) => ({ name: n, savedAt, openViews: this.rooms.get(n)?.views.size ?? 0, url: this.boardUrl(n) })) })
       }
+      // Riff's own folder (~/.riff): settings, style and extensions.
+      if (name === 'read_riff_folder') return json(args.path ? { path: args.path, text: this.home.readFile(String(args.path)) } : await this.home.overview())
+      if (name === 'write_riff_file') {
+        if (typeof args.path !== 'string') throw new Error('write_riff_file needs path.')
+        if (!args.remove && typeof args.text !== 'string') throw new Error('write_riff_file needs text (the whole file), or remove: true.')
+        return json(await this.home.writeFile(args.path, args.remove ? null : args.text, typeof args.note === 'string' ? args.note : undefined))
+      }
+      if (name === 'riff_folder_history') {
+        if (args.restore) {
+          await this.home.restore(String(args.restore))
+          return json({ done: `went back to ${String(args.restore).slice(0, 10)}`, history: (await this.home.history(8)).map((h) => ({ id: h.id.slice(0, 10), message: h.message })) })
+        }
+        return json({ history: (await this.home.history(Math.min(50, Number(args.limit) || 20))).map((h) => ({ id: h.id.slice(0, 10), when: new Date(h.at).toISOString(), message: h.message })) })
+      }
       const { board: wanted, ...input } = args
       const room = this.room(wanted || this.currentBoard())
       return await this.boardTool(room, name, input)
@@ -550,6 +564,7 @@ export class RiffHost {
             messages: t.messages.map((m) => ({ who: m.who, text: m.text, at: new Date(m.at).toISOString(), ...(m.by ? { by: m.by } : {}) })),
             ...(() => {
               const c = commentContext(store, t, room.name)
+              if (t.anchor === 'ui' && t.ui) return { where: c.where, onRiff: t.ui, answerWith: 'read_riff_folder and write_riff_file (this comment is about Riff itself, not the board)' }
               return { where: c.where, path: c.path, inside: c.inside, area: c.area, pinnedOn: c.pinnedOn, ...(input.items === false ? {} : { target: c.target, nearby: c.nearby, outline: c.outline }) }
             })(),
           })),

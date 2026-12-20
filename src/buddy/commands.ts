@@ -27,6 +27,7 @@ const need = <T>(v: T | undefined | null, what: string): T => {
 
 /** Short words for what it's doing, shown next to the cursor. */
 const CAPTIONS: Record<string, string> = {
+  run_command: 'Running your command',
   zoom_to_fit: 'Zooming out to everything',
   zoom_to_selection: 'Zooming to the selection',
   zoom_in: 'Zooming in',
@@ -93,6 +94,16 @@ export class Commands {
     const b = this.buddy
     const simple = (fn: () => unknown, where: Vec | null = this.at(this.sel()) ?? this.middle()) => b.act(where, CAPTIONS[name] ?? name, fn)
     switch (name) {
+      case 'run_command': {
+        const id = String(args.id ?? '')
+        const known = app.mold.commands().some((c) => c.id === id)
+        // An extension's command with a toolbar button: the cursor goes to the button.
+        const btn = document.querySelector(`[data-testid="your-${CSS.escape(id)}"]`)?.getBoundingClientRect()
+        let ok = false
+        await simple(() => (ok = app.mold.runCommand(id)), btn?.width ? { x: btn.left + btn.width / 2, y: btn.top + btn.height / 2 } : this.middle())
+        if (!ok) throw new CommandError(`No command "${id}". Your extensions add: ${app.mold.commands().map((c) => c.id).join(', ') || 'none'}.`)
+        return { ran: id, fromExtension: known }
+      }
       case 'zoom_to_fit':
         await simple(() => app.zoomToFit(), this.middle())
         break

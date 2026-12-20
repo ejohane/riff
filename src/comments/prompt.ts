@@ -109,7 +109,9 @@ export const commentContext = (store: CommentStore, t: CommentThread, boardName:
   const L = CONTEXT_LIMITS
   const path = parent ? [...board.ancestors(parent)].reverse().concat(board.get(parent)!).map((i) => label(i)) : []
   const where =
-    t.anchor === 'item' && item ? `on a ${item.type}${label(item) !== item.type ? ` ("${label(item)}")` : ''}` : t.anchor === 'region' ? 'on an area they drew around' : 'on a spot'
+    t.anchor === 'ui' && t.ui
+      ? `on Riff's own interface: "${t.ui.label}" in the ${t.ui.region} (change ~/.riff to answer it)`
+      : t.anchor === 'item' && item ? `on a ${item.type}${label(item) !== item.type ? ` ("${label(item)}")` : ''}` : t.anchor === 'region' ? 'on an area they drew around' : 'on a spot'
   return {
     board: boardName,
     comment: t.id,
@@ -137,8 +139,47 @@ export interface PromptOptions {
   tools?: boolean
 }
 
+/** What Riff's own interface can be changed with: the ~/.riff folder. */
+const MOLD_HELP =
+  "Riff is changed through the person's ~/.riff folder, applied live without a reload: settings.json (theme, colors, toolbar side, defaults for new items, shortcuts, disabled extensions), " +
+  'style.css (CSS on top of Riff: hide, move, resize or restyle any part; every part has a class or data-testid), and extensions/<name>.ts|js (commands with keys, ' +
+  'toolbar buttons via addCommand({ button }), item types, addStyle). Riff\'s source code is not yours to change here.'
+
+/** A comment on Riff's own interface: the agent changes ~/.riff, not the board. */
+export const uiPrompt = (t: CommentThread, opts: PromptOptions = {}): string => {
+  const ui = t.ui!
+  const history = t.messages.slice(0, -1)
+  const last = t.messages[t.messages.length - 1]
+  const lines: string[] = []
+  lines.push(
+    `You are the agent in Riff, an infinite canvas app. The person left a comment on Riff's own interface, not on their board: ` +
+      `on "${ui.label}" in the ${ui.region}. They want Riff itself to work or look differently. Answer it; your reply shows in the comment thread next to that part of Riff.`,
+  )
+  lines.push('')
+  lines.push(MOLD_HELP)
+  lines.push(`What they pointed at: selector ${ui.selector}; its HTML: ${ui.html}`)
+  lines.push('')
+  if (history.length) {
+    lines.push('The conversation in this comment so far:')
+    for (const m of history) lines.push(`${m.who === 'person' ? 'Person' : 'You'}: ${m.text}`)
+    lines.push('')
+  }
+  lines.push(`The person's ${history.length ? 'latest ' : ''}comment:`)
+  lines.push(last?.text ?? '')
+  lines.push('')
+  lines.push(
+    opts.tools
+      ? 'Make the change with the riff tools: read_riff_folder (read README.md there before your first change), then write_riff_file with a short note. ' +
+          "Its answer says whether Riff applied the file and any error; fix and write again until it works. Keep what is already in a file: write the whole file with your change in it. " +
+          'Then reply in a sentence or two saying what you changed and that it can be undone from Settings history. Plain text; **bold** and `code` are fine.'
+      : 'You cannot change files from here, so reply in a few sentences with exactly what to put in which ~/.riff file.',
+  )
+  return lines.join('\n')
+}
+
 /** The whole prompt for the agent, as plain text. */
 export const commentPrompt = (store: CommentStore, t: CommentThread, boardName: string, opts: PromptOptions = {}): string => {
+  if (t.anchor === 'ui' && t.ui) return uiPrompt(t, opts)
   const ctx = commentContext(store, t, boardName)
   const history = t.messages.slice(0, -1)
   const last = t.messages[t.messages.length - 1]
@@ -194,6 +235,11 @@ export const contextSignature = (ctx: CommentContext): SentContext => {
  * picture, and only the items that changed since its last answer.
  */
 export const followUpPrompt = (store: CommentStore, t: CommentThread, boardName: string, sent: SentContext, opts: PromptOptions = {}): string => {
+  if (t.anchor === 'ui' && t.ui) {
+    const since = [...t.messages].reverse().findIndex((m) => m.who === 'agent')
+    const fresh = since < 0 ? t.messages.slice(-1) : t.messages.slice(t.messages.length - since)
+    return [`The person answered in the same comment on Riff's ${t.ui.region} ("${t.ui.label}"):`, ...fresh.map((m) => m.text), '', 'Change ~/.riff again if they asked, then reply short, as before.'].join('\n')
+  }
   const ctx = commentContext(store, t, boardName)
   const now = contextSignature(ctx)
   const full = new Map<string, Record<string, unknown>>()

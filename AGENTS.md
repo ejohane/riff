@@ -1,0 +1,75 @@
+# AGENTS.md: a map of Riff for coding agents
+
+Riff is an infinite board app where a person and an agent work together. Read
+`docs/glossary.md` first and use its words: **board** (never "canvas"), item,
+nested board, dive, ink, agent, library.
+
+## First, do you need the source at all?
+
+Most requests to change Riff are not source changes. Riff reads the person's
+`~/.riff` folder live (no reload, every change recorded in git there):
+
+| Want | Change |
+| --- | --- |
+| Theme, colours, toolbar side, defaults for new items, shortcuts | `~/.riff/settings.json` |
+| Hide, move, resize or restyle any part of Riff | `~/.riff/style.css` |
+| A command, a key, a toolbar button, a new kind of item | `~/.riff/extensions/<name>.ts` (`riff.addCommand`, `addItemType`, `addStyle`) |
+| A small app on one board (kanban, poll, timeline) | `apply_ops` create `type: "app"` with `html` and `state` |
+
+With the Riff tools (riff-mcp) use `read_riff_folder`, `write_riff_file` and
+`riff_folder_history`; `write_riff_file` answers with what Riff made of the
+file (compile errors, settings problems, extension loaded or failed). The
+folder's `README.md` documents the extension API. Change the source only when
+the folder can't do it, or when the person asks for a change to Riff itself.
+
+## Run, check, test
+
+- `npm run dev`: Vite plus Riff's server (boards in `~/boards`, live sync, agent tools at `/riff/tool`). `npm start` runs the built server on :7717.
+- `npm run typecheck`, `npm test` (vitest, `tests/*.test.ts`), `npx playwright test --trace off` (e2e, `tests/e2e/*.spec.ts`).
+- Playwright reuses a server already on :4173 and then skips the build: kill stale `vite preview` first.
+- Tests that need their own `~/.riff` use `tests/e2e/riffHome.ts` (`startDev`, `dev.tool`, `dev.write`). Comment tests use stand-in agents in `tests/fixtures/` (`stand-in-agent.mjs`, `stand-in-molder.mjs`).
+- Proof recordings live in `scripts/record-*.mjs`. The person wants evidence (video, screenshots, numbers), not claims.
+
+## Code map
+
+**Board data** (`src/core/`)
+- `board.ts`: the `Board` class over a Yjs doc; the `Item` union (shape, note, text, arrow, ink, doc, embed, board, image, pdf, media, file, link, custom, app). Local edits use `LOCAL_ORIGIN` and are undoable; agent edits use `AGENT_ORIGIN` (also undoable in the page).
+- `itemTypes.ts`: the item-type registry (`defineItemType`, `itemTypeOf`, `canDive`, `canEdit`, `typeKey`). `src/items/note.ts` and `src/items/app.ts` are built-in types defined through it; extensions add theirs as `{ type: 'custom', custom, data }`.
+- `camera.ts` (zoom 0.01..200, `unitFor(z)` sizes new items), `state.ts` (signals: tool, selection, editing, focus = dived-into item, page, fullscreen), `geom.ts`, `spatial.ts`, `snap.ts`, `arrows.ts`, `shapes.ts`, `transform.ts`, `assets.ts` (file bytes by sha256 in the Yjs map `assets`).
+
+**Drawing** (`src/render/`)
+- `renderer.ts`: plain DOM, one view per item, culling, title cards below a screen width, live-embed budget, dive and page mode. Measured rule: no `will-change` on the world container.
+- `itemViews.ts` (view registry), `items/*.ts` (one view per type), `overlay.ts` (selection, handles), `liveInk.ts` (pen fast path), `pdf.ts` (lazy PDF.js).
+
+**Input** (`src/tools/`): `input.ts` turns pointer, wheel and touch into camera moves and tool events; `tools.ts` holds the tools, each a small state machine (`types.ts`).
+
+**App shell**: `src/app.ts` wires everything (`App`), `src/main.ts` boots it or the library. UI chrome in `src/ui/` (toolbar, menu and shortcut sheet, board chip, doc bar, page bar, expand pill, library screen). Styles in `src/styles.css`.
+
+**Finding your way** (`src/nav/`): search (`search.ts`, `finder.ts`, Cmd+K), bookmarks, item links, minimap, camera flights.
+
+**Documents** (`src/doc/`): TipTap on Yjs, loaded lazily (`shared.ts` is the light half). Markdown both ways for agents in `src/agent/docText.ts` and `docRead.ts`.
+
+**Paste and drop** (`src/ingest/`): `classify.ts` is pure and decides what things become.
+
+**Comments** (`src/comments/`): threads in the Yjs map `comments`; pinned on items, areas, spots, or Riff's own interface (`anchor: 'ui'`). `prompt.ts` builds what the agent is told (layered context, never the whole board).
+
+**Molding** (`src/mold/`): `mold.ts` applies `~/.riff` live (settings, style.css, extensions, toolbar buttons, history panel, safe mode `?safe`); `settings.ts` parses and checks settings.
+
+**Companion** (`src/buddy/`): the glowing cursor the agent drives. `commandList.ts` lists everything it can do in the app (`use_app`, including `run_command` for extensions' commands); `commands.ts` runs them through the cursor.
+
+**Agents** (`src/agent/boardTools.ts`): pure board tools (`readBoard`, `findItems`, `applyOps`, `summarize`) shared by the server, extensions (`riff.apply`) and tests. `server/opsHelp.ts` is the `apply_ops` help text.
+
+**Server** (`server/`)
+- `host.ts`: `RiffHost`, the HTTP and WebSocket side: `/riff/tool` (local programs only), `/riff/sync`, library, unfurl, agents, `/riff/home`.
+- `riff-mcp.ts`: the stdio MCP server agents install; it forwards to the running Riff, or starts its own.
+- `riffHome.ts`: watches `~/.riff`, compiles TypeScript with esbuild, streams changes over SSE, keeps the git history, and the agent file API.
+- `comments.ts` + `agents.ts`: answer comments by running Claude Code, Copilot, pi or any command in the background.
+- `library.ts`, `boardFile.ts`: `.riff` files on disk.
+
+## House rules
+
+- Words: follow `docs/glossary.md`. Code word "frame" only means an item's box.
+- Anything an agent can do on a board goes through `applyOps`, so people, extensions and agents share one path. New item fields need: the type in `board.ts`, `boardTools.ts` create/update/summarize, `opsHelp.ts`, and the `find_items` enum in `riff-mcp.ts`.
+- Every user-visible change is one undo step (`board.stopCapturing()` around it).
+- Board-carried code (apps) is always sandboxed: no same-origin, CSP `default-src 'none'`. Local extensions in `~/.riff` are trusted code.
+- Known flaky e2e: "double-click an arrow to label it"; library "make boards, switch between them" times out under full-suite load.

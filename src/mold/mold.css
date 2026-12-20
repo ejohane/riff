@@ -63,3 +63,9 @@
 :root[data-theme='dark'] .riff-text[style*='rgb(29, 29, 31)'], :root[data-theme='dark'] .riff-arrow-label[style*='rgb(29, 29, 31)'] { color: var(--ink) !important; }
 :root[data-theme='dark'] .riff-minimap canvas { background: #1f1f23; }
 :root[data-theme='dark'] .riff-minimap-head { color: #a1a1a6; }
+
+/* Your commands on the toolbar (addCommand({ button })). */
+.riff-yours { display: flex; gap: 2px; align-items: center; padding-left: 6px; margin-left: 4px; border-left: 1px solid var(--riff-line, rgba(0,0,0,.1)); }
+.riff-your-btn { min-width: 36px; font: 600 14px system-ui, sans-serif; }
+.riff-your-btn svg { width: 20px; height: 20px; }
+:root[data-toolbar='left'] .riff-yours, :root[data-toolbar='right'] .riff-yours { flex-direction: column; padding: 6px 0 0; margin: 4px 0 0; border-left: 0; border-top: 1px solid var(--riff-line, rgba(0,0,0,.1)); }

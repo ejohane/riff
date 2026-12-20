@@ -101,6 +101,8 @@ export class CommentRunner {
       mkdirSync(cwd, { recursive: true })
       let image: string | null = 'area.png'
       try {
+        // A comment on Riff's own interface has no part of the board to picture.
+        if (t.anchor === 'ui') throw new Error('a comment on Riff itself')
         const png = await this.host.snapshot(pad(this.store.area(t)))
         writeFileSync(join(cwd, image), Buffer.from(png, 'base64'))
       } catch (e) {

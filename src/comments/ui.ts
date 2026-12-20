@@ -4,7 +4,7 @@ import type { App } from '../app'
 import { itemBox } from '../core/board'
 import type { Box, Vec } from '../core/geom'
 import { itemTitle } from '../nav/search'
-import { CommentStore, type CommentAnchor, type CommentThread } from './model'
+import { CommentStore, type CommentAnchor, type CommentThread, type UiTarget } from './model'
 import { formatReply } from './format'
 
 const ICON = {
@@ -23,6 +23,45 @@ interface Draft {
   itemId?: string
   area: Box
   parentId: string | null
+  ui?: UiTarget
+}
+
+/** The parts of Riff's own interface, by the class of their outer element. */
+const REGIONS: [string, string][] = [
+  ['.riff-toolbar', 'toolbar'],
+  ['.riff-style', 'style panel'],
+  ['.riff-topbar', 'top bar'],
+  ['.riff-minimap', 'map'],
+  ['.riff-boardchip', 'board title'],
+  ['.riff-crumbs', 'breadcrumbs'],
+  ['.riff-docbar', 'document bar'],
+  ['.riff-pagebar', 'page tools'],
+  ['.riff-expand', 'open buttons'],
+  ['.riff-notices', 'notices'],
+]
+
+/** What you clicked on, as something an agent can find and change. */
+export const describeUi = (target: Element): { el: Element; ui: UiTarget } | null => {
+  let region: Element | null = null
+  let regionName = ''
+  for (const [sel, name] of REGIONS) {
+    const r = target.closest(sel)
+    if (r && (!region || region.contains(r))) {
+      region = r
+      regionName = name
+    }
+  }
+  if (!region) return null
+  const thing = target.closest('button, select, input, a, [data-testid]')
+  const el = thing && region.contains(thing) ? thing : region
+  const testid = (el as HTMLElement).dataset?.testid
+  const regionSel = REGIONS.find(([, n]) => n === regionName)![0]
+  const selector = testid ? `[data-testid="${testid}"]` : el === region ? regionSel : `${regionSel} ${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).join('.') : ''}`
+  const name = el.getAttribute('aria-label') || el.getAttribute('title') || (el as HTMLElement).innerText?.trim().replace(/\s+/g, ' ').slice(0, 40) || testid || ''
+  const label = el === region ? `the ${regionName}` : name || `a ${el.tagName.toLowerCase()}`
+  let html = el.outerHTML.replace(/<svg[\s\S]*?<\/svg>/g, '<svg…/>').replace(/\s+/g, ' ')
+  if (html.length > 1200) html = html.slice(0, 1200) + '…'
+  return { el, ui: { region: regionName, label, selector, html } }
 }
 
 interface AgentChoice {
@@ -66,6 +105,11 @@ export class CommentLayer {
   private agentChoice: AgentChoice | null = null
   /** Text typed into each thread's reply box, kept while it re-renders. */
   private typed = new Map<string, string>()
+  /** The ring around a part of Riff you could comment on. */
+  private uiHover: HTMLDivElement
+  private uiArea: HTMLDivElement
+  private uiLayer: HTMLDivElement
+  private lastUiRect = new Map<string, { x: number; y: number; w: number; h: number }>()
 
   constructor(private app: App, container: HTMLElement) {
     this.store = new CommentStore(app.board)
@@ -99,6 +143,43 @@ export class CommentLayer {
     container.querySelector('.riff-topbar')?.prepend(this.listBtn)
     container.append(this.listEl)
 
+    // With the comment tool, a click on Riff's own buttons and bars comments on them instead.
+    // Rings and pins on Riff's own interface sit above it, not under it with the board's.
+    this.uiLayer = el('div', 'riff-cui-layer')
+    this.uiHover = el('div', 'riff-cui-hover')
+    this.uiHover.hidden = true
+    this.uiArea = el('div', 'riff-cui-area')
+    this.uiArea.hidden = true
+    this.uiLayer.append(this.uiHover, this.uiArea)
+    container.append(this.uiLayer)
+    const chrome = (e: Event) => {
+      if (app.state.tool.peek() !== 'comment') return null
+      const t = e.target as Element | null
+      if (!t || !(t instanceof Element) || app.renderer.root.contains(t)) return null
+      if (t.closest('.riff-cpanel, .riff-clist, .riff-clist-btn, [data-testid="tool-comment"]')) return null
+      return describeUi(t)
+    }
+    container.addEventListener('pointerdown', (e) => {
+      const hit = chrome(e)
+      if (!hit) return
+      e.preventDefault()
+      e.stopPropagation()
+      this.uiHover.hidden = true
+      this.startUiDraft(hit.ui)
+    }, true)
+    for (const ev of ['click', 'pointerup', 'mousedown', 'dblclick'] as const)
+      container.addEventListener(ev, (e) => {
+        if (chrome(e)) (e.preventDefault(), e.stopPropagation())
+      }, true)
+    container.addEventListener('pointermove', (e) => {
+      const hit = chrome(e)
+      this.uiHover.hidden = !hit
+      if (hit) this.ring(this.uiHover, hit.el.getBoundingClientRect())
+    }, true)
+    effect(() => {
+      if (app.state.tool.value !== 'comment') this.uiHover.hidden = true
+    })
+
     this.store.onChange((ids) => {
       for (const id of ids) this.renderPin(id)
       if (this.openId && ids.has(this.openId)) this.renderPanel()
@@ -122,6 +203,13 @@ export class CommentLayer {
     for (const t of this.store.all()) this.renderPin(t.id)
     this.renderListButton()
     // The "is looking at this" timer.
+    // Riff's own parts move when ~/.riff changes (toolbar side, CSS): follow them.
+    const follow = () => {
+      this.schedule()
+      window.setTimeout(() => this.schedule(), 350)
+    }
+    window.addEventListener('riff-chrome', follow)
+    window.addEventListener('resize', follow)
     this.tick = window.setInterval(() => {
       const t = this.openId && this.openId !== 'draft' ? this.store.get(this.openId) : null
       if (t && (t.status === 'thinking' || t.status === 'waiting')) this.renderStatus(t)
@@ -161,6 +249,7 @@ export class CommentLayer {
   /** Whether a thread's pin belongs on screen now (inside nested boards, only once you can see them). */
   private visible(t: CommentThread) {
     if (t.resolved && this.openId !== t.id) return false
+    if (t.anchor === 'ui') return !!this.uiRect(t.ui)
     const { board, state, camera } = this.app
     const f = state.focus.peek()
     if (state.fullscreen.peek() && f) {
@@ -176,6 +265,37 @@ export class CommentLayer {
     return this.app.camera.worldToScreen(p)
   }
 
+  /** Where a part of Riff is now, relative to the board's corner, or null when it isn't showing. */
+  private uiRect(ui?: UiTarget) {
+    if (!ui) return null
+    let found: Element | null = null
+    try {
+      found = document.querySelector(ui.selector)
+    } catch {}
+    const r = found?.getBoundingClientRect()
+    if (!r || (!r.width && !r.height)) return null
+    const o = this.uiLayer.getBoundingClientRect()
+    return { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height }
+  }
+
+  /** Put a ring around a box in page coordinates. */
+  private ring(elm: HTMLElement, r: DOMRect | { left: number; top: number; width: number; height: number }) {
+    const o = this.uiLayer.getBoundingClientRect()
+    Object.assign(elm.style, { transform: `translate(${r.left - o.left - 3}px, ${r.top - o.top - 3}px)`, width: `${r.width + 6}px`, height: `${r.height + 6}px` })
+  }
+
+  /** Where a thread's pin is on screen: on the board, or on its part of Riff. */
+  private pinScreen(t: CommentThread): Vec | null {
+    if (t.anchor === 'ui') {
+      const r = this.uiRect(t.ui)
+      if (!r) return null
+      // The top-right corner, kept on screen (the pin stands above its point).
+      const { w } = this.app.camera.viewport.peek()
+      return { x: Math.min(r.x + r.w - 6, w - 36), y: Math.max(r.y + 6, 34) }
+    }
+    return this.screen(this.store.pin(t))
+  }
+
   schedule() {
     if (this.raf) return
     this.raf = requestAnimationFrame(() => {
@@ -189,13 +309,39 @@ export class CommentLayer {
     for (const [id, pin] of this.pins) {
       const t = this.store.get(id)
       if (!t) continue
-      const s = this.screen(this.store.pin(t))
+      const s = this.pinScreen(t) ?? { x: -999, y: -999 }
       const on = this.visible(t) && s.x > -40 && s.y > -40 && s.x < w + 40 && s.y < h + 40
       pin.hidden = !on
       if (on) pin.style.translate = `${Math.round(s.x)}px ${Math.round(s.y)}px`
     }
     // The open comment: its area, and the panel beside its pin.
     const t = this.openId && this.openId !== 'draft' ? this.store.get(this.openId) : null
+    const ui = this.openId === 'draft' ? this.draft?.ui : t?.anchor === 'ui' ? t.ui : undefined
+    if (ui) {
+      // A part the agent just hid (or that moved off screen): the thread stays where it was, so the answer can be read.
+      const now = this.uiRect(ui)
+      if (now) this.lastUiRect.set(ui.selector, now)
+      const r = now ?? this.lastUiRect.get(ui.selector) ?? null
+      this.areaEl.hidden = true
+      this.uiArea.hidden = !now
+      this.panel.style.visibility = r ? '' : 'hidden'
+      if (!r) return
+      const o = this.uiLayer.getBoundingClientRect()
+      if (now) this.ring(this.uiArea, { left: r.x + o.left, top: r.y + o.top, width: r.w, height: r.h })
+      const pw = this.panel.offsetWidth || 340
+      const ph = this.panel.offsetHeight || 200
+      // Beside it, on whichever side has room.
+      let x = r.x + r.w + 14
+      if (x + pw > w - 12) x = r.x - pw - 14
+      if (x < 12) x = Math.min(Math.max(12, r.x), w - pw - 12)
+      let y = r.y - ph - 14
+      if (x !== r.x + r.w + 14 && x !== r.x - pw - 14) y = y < 12 ? r.y + r.h + 14 : y
+      else y = r.y + r.h / 2 - ph / 2
+      y = Math.min(Math.max(12, y), Math.max(12, h - ph - 12))
+      this.panel.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
+      return
+    }
+    this.uiArea.hidden = true
     const area = this.openId === 'draft' ? this.draft?.area : t ? this.store.area(t) : null
     const pinAt = this.openId === 'draft' && this.draft ? { x: this.draft.x, y: this.draft.y } : t ? this.store.pin(t) : null
     if (area && pinAt && (this.openId === 'draft' || (t && this.visible(t)))) {
@@ -234,7 +380,7 @@ export class CommentLayer {
       pin.addEventListener('pointerdown', (e) => e.stopPropagation())
       pin.addEventListener('click', () => (this.openId === id ? this.close() : this.open(id)))
       this.pins.set(id, pin)
-      this.el.append(pin)
+      ;(t.anchor === 'ui' ? this.uiLayer : this.el).append(pin)
     }
     const last = t.messages[t.messages.length - 1]
     const state = t.status === 'thinking' || t.status === 'waiting' ? t.status : t.status === 'error' ? 'error' : last?.who === 'agent' ? 'agent' : 'person'
@@ -262,6 +408,11 @@ export class CommentLayer {
     requestAnimationFrame(() => this.panel.querySelector('textarea')?.focus())
   }
 
+  /** A new comment on a part of Riff itself. */
+  startUiDraft(ui: UiTarget) {
+    this.startDraft({ anchor: 'ui', x: 0, y: 0, area: { x: 0, y: 0, w: 0, h: 0 }, parentId: null, ui })
+  }
+
   open(id: string, opts: { fly?: boolean } = {}) {
     const t = this.store.get(id)
     if (!t) return
@@ -270,7 +421,7 @@ export class CommentLayer {
     this.openId = id
     if (prev && prev !== 'draft') this.renderPin(prev)
     this.renderPin(id)
-    if (opts.fly) this.app.nav.goToArea(this.store.area(t), t.parentId)
+    if (opts.fly && t.anchor !== 'ui') this.app.nav.goToArea(this.store.area(t), t.parentId)
     this.renderPanel()
     this.schedule()
     requestAnimationFrame(() => this.panel.querySelector<HTMLTextAreaElement>('textarea:not([disabled])')?.focus({ preventScroll: true }))
@@ -282,6 +433,7 @@ export class CommentLayer {
     this.draft = null
     this.panel.hidden = true
     this.areaEl.hidden = true
+    this.uiArea.hidden = true
     if (prev && prev !== 'draft') this.renderPin(prev)
     this.app.renderer.root.focus({ preventScroll: true })
   }
@@ -296,7 +448,8 @@ export class CommentLayer {
 
   // ------------------------------------------------------------ the thread
 
-  private where(anchor: CommentAnchor, itemId?: string, parentId?: string | null) {
+  private where(anchor: CommentAnchor, itemId?: string, parentId?: string | null, ui?: UiTarget) {
+    if (anchor === 'ui' && ui) return `Riff's ${ui.region} · ${ui.label}`
     const it = itemId ? this.app.board.get(itemId) : undefined
     const inside = parentId ? this.app.board.get(parentId) : undefined
     const base = anchor === 'item' && it ? itemTitle(this.app.board, it) : anchor === 'region' ? 'This area' : 'This spot'
@@ -318,7 +471,7 @@ export class CommentLayer {
 
     const head = el('div', 'riff-chead')
     const d = this.draft
-    head.append(el('span', 'riff-cwhere', t ? this.where(t.anchor, t.itemId, t.parentId) : d ? this.where(d.anchor, d.itemId, d.parentId) : ''))
+    head.append(el('span', 'riff-cwhere', t ? this.where(t.anchor, t.itemId, t.parentId, t.ui) : d ? this.where(d.anchor, d.itemId, d.parentId, d.ui) : ''))
     const tools = el('span', 'riff-ctools')
     const tb = (icon: string, title: string, fn: () => void, testid: string) => {
       const b = el('button', 'riff-cbtn')
@@ -368,7 +521,13 @@ export class CommentLayer {
     const form = el('form', 'riff-ccompose')
     const ta = el('textarea')
     ta.rows = 1
-    ta.placeholder = busy ? `${t?.agent ?? 'The agent'} is answering…` : t ? 'Reply' : `Ask ${this.app.live ? this.agentName() : 'the agent'} about this`
+    ta.placeholder = busy
+      ? `${t?.agent ?? 'The agent'} is answering…`
+      : t
+        ? 'Reply'
+        : d?.anchor === 'ui'
+          ? `How should Riff change? ${this.app.live ? this.agentName() : 'Your agent'} will change it for you`
+          : `Ask ${this.app.live ? this.agentName() : 'the agent'} about this`
     ta.value = this.typed.get(id) ?? ''
     ta.dataset.testid = 'comment-input'
     const send = el('button', 'riff-csend')
@@ -487,7 +646,7 @@ export class CommentLayer {
       row.dataset.testid = 'comment-row'
       row.classList.toggle('resolved', !!t.resolved)
       const last = t.messages[t.messages.length - 1]
-      row.append(el('b', '', this.where(t.anchor, t.itemId, t.parentId)), el('span', '', t.messages[0]?.text ?? ''))
+       row.append(el('b', '', this.where(t.anchor, t.itemId, t.parentId, t.ui)), el('span', '', t.messages[0]?.text ?? ''))
       row.append(el('small', '', t.status === 'thinking' ? `${t.agent ?? 'Agent'} is answering…` : t.status === 'error' ? 'Could not answer' : t.resolved ? 'Resolved' : `${last?.who === 'agent' ? (last.by ?? 'Agent') : 'You'} · ${ago(last?.at ?? t.createdAt)}`))
       row.addEventListener('click', () => {
         this.listEl.hidden = true
