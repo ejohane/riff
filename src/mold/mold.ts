@@ -13,6 +13,9 @@ import { STROKE_SIZES, type ToolId } from '../core/state'
 import { applyOps, type BoardOp } from '../agent/boardTools'
 import { isHosted } from '../sync/hosted'
 import { menuSections, type Entry } from '../ui/menu'
+import { defineItemType, itemTypeNamed, removeItemType, type ItemTypeSpec } from '../core/itemTypes'
+import { defineItemView, removeItemView } from '../render/itemViews'
+import { MountedView, type MountedItem } from '../render/items/custom'
 import { COLOR_VARS, keyMatches, parseKeys, parseSettings, showKeys, type Settings } from './settings'
 import './mold.css'
 
@@ -41,7 +44,29 @@ interface Loaded {
   version: string
   url: string
   commands: Map<string, Command>
+  /** Item types it added. */
+  types: Set<string>
   cleanup: (() => void) | null
+}
+
+/** What an extension passes to riff.addItemType. */
+export interface ItemTypeInput extends Omit<ItemTypeSpec, 'svg'> {
+  /**
+   * Draw one item into `el` (it is already sized and placed). Return update()
+   * to redraw when the item changes, editing(on) for when you double-click
+   * into it, and destroy() to clean up.
+   */
+  mount(el: HTMLElement, item: Item, ctx: ItemContext): MountedItem | void
+  svg?: ItemTypeSpec['svg']
+}
+
+/** What a mounted item can do to itself. */
+export interface ItemContext {
+  id: string
+  /** Change fields of the item's data (one undo step each, unless inside a command). */
+  setData(patch: Record<string, unknown>): void
+  /** The item as it is now. */
+  get(): Item | undefined
 }
 
 export type ExtensionStatus = { name: string; state: 'on' | 'off' | 'failed'; error?: string }
@@ -218,7 +243,7 @@ export class Mold {
 
   private async load(name: string, version: string, code: string): Promise<boolean> {
     const url = URL.createObjectURL(new Blob([`${code}\n//# sourceURL=riff-extension:///${name}`], { type: 'text/javascript' }))
-    const l: Loaded = { name, version, url, commands: new Map(), cleanup: null }
+    const l: Loaded = { name, version, url, commands: new Map(), types: new Set(), cleanup: null }
     this.loaded.set(name, l)
     try {
       const mod = await import(/* @vite-ignore */ url)
@@ -226,6 +251,14 @@ export class Mold {
       if (typeof init !== 'function') throw new Error('It should export a default function: export default function (riff) { … }')
       const ret = await init(this.api(l))
       if (typeof ret === 'function') l.cleanup = ret
+      // Switched off while loading (one of its items failed to draw).
+      await Promise.resolve()
+      if (this.loaded.get(name) !== l) {
+        try {
+          if (typeof ret === 'function') ret()
+        } catch {}
+        return false
+      }
       this.status.set(name, { name, state: 'on' })
       return true
     } catch (e) {
@@ -242,6 +275,11 @@ export class Mold {
     try {
       l.cleanup?.()
     } catch {}
+    // Its items stay on the board, as placeholders, until it is back.
+    for (const t of l.types) {
+      removeItemView(t)
+      removeItemType(t)
+    }
     URL.revokeObjectURL(l.url)
   }
 
@@ -258,6 +296,18 @@ export class Mold {
         },
       },
     ])
+  }
+
+  /** An item of this extension's type threw while drawing: switch the extension off. */
+  private drawFailed(l: Loaded, e: unknown) {
+    if (this.loaded.get(l.name) !== l) return
+    // After this frame: the renderer is in the middle of drawing.
+    queueMicrotask(() => {
+      if (this.loaded.get(l.name) !== l) return
+      this.unload(l.name)
+      this.fail(l.name, l.version, `an item failed to draw: ${message(e)}`)
+      this.refreshShortcutSheet()
+    })
   }
 
   /** An error nobody caught: if it came from an extension, switch that extension off. */
@@ -285,6 +335,47 @@ export class Mold {
         if (c.keys && !parseKeys(c.keys)) throw new Error(`"${c.keys}" isn't a key combination Riff understands. Try "Mod+Shift+K".`)
         for (const other of this.loaded.values()) if (other !== l && other.commands.has(c.id)) throw new Error(`The command id "${c.id}" is already used by ${other.name}.`)
         l.commands.set(c.id, { ...c })
+      },
+      addItemType: (input: ItemTypeInput) => {
+        if (!input || typeof input.mount !== 'function') throw new Error('addItemType needs { type, label, mount(el, item, ctx) }.')
+        const { mount, ...spec } = input
+        const owner = [...this.loaded.values()].find((o) => o !== l && o.types.has(spec.type))
+        if (owner) throw new Error(`The item type "${spec.type}" is already added by ${owner.name}.`)
+        defineItemType(spec as ItemTypeSpec)
+        l.types.add(spec.type)
+        defineItemView(spec.type, (item) => {
+          const ctx: ItemContext = {
+            id: item.id,
+            setData: (patch) => {
+              const cur = board.get(item.id)
+              if (cur?.type !== 'custom') return
+              const data: Record<string, unknown> = { ...cur.data }
+              for (const [k, v] of Object.entries(patch ?? {})) v === null || v === undefined ? delete data[k] : (data[k] = v)
+              // Each change from inside an item is its own undo step.
+              board.stopCapturing()
+              board.update(item.id, { data })
+              board.stopCapturing()
+            },
+            get: () => {
+              const it = board.get(item.id)
+              return it && plain(it)
+            },
+          }
+          return new MountedView(item, (el, it) => mount(el, it, ctx), (e) => this.drawFailed(l, e))
+        })
+        // A command to add one, in the menu and in search.
+        l.commands.set(`add-${spec.type}`, { id: `add-${spec.type}`, label: `Add ${spec.label.toLowerCase()}`, run: () => void app.addCustom(spec.type) })
+      },
+      add: (type: string, opts: { x?: number; y?: number; data?: Record<string, unknown> } = {}) => {
+        if (!itemTypeNamed(type)) throw new Error(`No item type "${type}". Add it first with riff.addItemType.`)
+        return app.addCustom(type, opts.data ?? {}, opts.x !== undefined && opts.y !== undefined ? { x: opts.x, y: opts.y } : undefined)
+      },
+      setData: (id: string, patch: Record<string, unknown>) => {
+        const cur = board.get(id)
+        if (cur?.type !== 'custom') throw new Error(`"${id}" isn't an extension's item.`)
+        const data: Record<string, unknown> = { ...cur.data }
+        for (const [k, v] of Object.entries(patch ?? {})) v === null || v === undefined ? delete data[k] : (data[k] = v)
+        board.update(id, { data })
       },
       items: (): Item[] => board.all().map(plain),
       selection: (): Item[] => app.selectedItems().map(plain),

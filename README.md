@@ -161,6 +161,8 @@ Riff reads your own settings and extensions from `~/.riff` (or `RIFF_HOME`) whil
 | `settings.json` | `theme` (light, dark), `colors` (background, dots, ink, panel, accent), `toolbar` (bottom, top, left, right), `defaults` for new items (color, stroke, fill, dash, textSize, shape, route), `shortcuts` (a key like `Mod+Shift+K` mapped to any command id, a right-click menu id such as `group`, or `tool:eraser`), and `disabled` extensions. Mistakes are named at the top of the board; the rest still applies |
 | `extensions/*.ts`, `*.js` | `export default function (riff) { riff.addCommand({ id, label, keys, run }) }`. Commands show in the right-click menu, in search (Cmd+K) and in the shortcut sheet, and get their key. Inside `run`: `riff.items()`, `selection()`, `get(id)`, `update(id, patch)`, `apply(ops)` (the agents' operations), `select(ids)`, `zoomToFit()`, `notify(text)`. Everything a command changes is one undo step. Version 0 of this interface: small on purpose |
 
+| `extensions/*` with `riff.addItemType` | A new kind of item: `{ type, label, size, data, editable, title, mount(el, item, ctx) }`. It gets an "Add …" command, shows in search and on the map, exports, and agents make one with `apply_ops` (`type: "custom", custom: "<name>", data`). Riff's own sticky note is defined through the same interface (`src/items/note.ts`, `src/render/items/note.ts`). Without its extension an item shows as a placeholder and keeps its data |
+
 When something breaks:
 
 - An extension that throws while loading, or later from a timer or promise, is switched off by itself and named at the top of the board. Fixing the file brings it back.

@@ -13,7 +13,10 @@ import { LiveInk } from './liveInk'
 import { DocView } from './items/doc'
 import { EmbedView } from './items/embed'
 import { InkView } from './items/ink'
-import { NoteView } from './items/note'
+import './items/note'
+import { PlaceholderView } from './items/custom'
+import { onItemViewsChange, viewFactory } from './itemViews'
+import { itemTypeOf, typeKey } from '../core/itemTypes'
 import { ShapeView } from './items/shape'
 import { ArrowView } from './items/arrow'
 import { TextView } from './items/text'
@@ -37,7 +40,9 @@ const LOD_FAR = 0.2
  * Semantic zoom: below these on-screen widths an item turns into a title
  * card, and whatever belongs to it is hidden until you zoom closer.
  */
-export const CARD_WIDTH: Partial<Record<Item['type'], number>> = { doc: 160, embed: 160, board: 200, note: 48, link: 140, file: 120, media: 140 }
+export const CARD_WIDTH: Partial<Record<Item['type'], number>> = { doc: 160, embed: 160, board: 200, link: 140, file: 120, media: 140 }
+/** Item types (the note, extensions' types) can set their own. */
+export const cardWidth = (it: Item): number | undefined => CARD_WIDTH[it.type] ?? itemTypeOf(it)?.cardWidth
 /** Grid spacing in world units. */
 export const GRID = 20
 const CARD_KIND: Partial<Record<Item['type'], string>> = { doc: 'Document', embed: 'Embed', link: 'Link', file: 'File', media: 'Video' }
@@ -90,6 +95,8 @@ export class Renderer {
 
     for (const item of board.all()) this.index.upsert(item.id, itemBox(item))
     this.disposers.push(board.onChange((c) => this.onBoardChange(c)))
+    // An item type came or went (an extension loaded or reloaded): redraw its items.
+    this.disposers.push(onItemViewsChange((type) => this.rebuildType(type)))
 
     this.disposers.push(
       effect(() => {
@@ -230,6 +237,9 @@ export class Renderer {
   }
 
   private createView(item: Item): ItemView {
+    // Item types defined through the item-type interface: the note, and extensions' types.
+    const make = viewFactory(typeKey(item))
+    if (make) return make(item, { board: this.board })
     switch (item.type) {
       case 'ink':
         return new InkView(item)
@@ -239,8 +249,10 @@ export class Renderer {
         return new ArrowView(item, this.board)
       case 'text':
         return new TextView(item, this.board)
+      case 'custom':
       case 'note':
-        return new NoteView(item, this.board)
+        // Its type isn't here (an extension that isn't loaded): keep it, say what it needs.
+        return new PlaceholderView(item)
       case 'embed':
         return new EmbedView(item)
       case 'doc':
@@ -258,6 +270,28 @@ export class Renderer {
       case 'link':
         return new LinkView(item)
     }
+  }
+
+  /** Throw away the views of one item type and draw them again with whatever view it has now. */
+  private rebuildType(type: string) {
+    // A list first: mounting adds new views to the map being walked.
+    const ids = [...this.views.keys()].filter((id) => {
+      const it = this.board.get(id)
+      return !!it && typeKey(it) === type
+    })
+    for (const id of ids) {
+      const v = this.views.get(id)!
+      const wasMounted = this.mounted.has(id)
+      v.destroy()
+      this.views.delete(id)
+      this.mounted.delete(id)
+      this.cards.delete(id)
+      if (wasMounted) this.mountNow(id)
+      // The editing effect only fires when the id changes, so hand the new view its state.
+      if (this.state.editing.peek() === id) this.views.get(id)?.setEditing?.(true)
+    }
+    this.cullDirty = true
+    this.schedule()
   }
 
   getView(id: string) {
@@ -398,7 +432,7 @@ export class Renderer {
 
   /** Is this item drawn as a title card at the current zoom? */
   isCard(it: Item) {
-    const min = CARD_WIDTH[it.type]
+    const min = cardWidth(it)
     return min !== undefined && it.w * this.camera.z < min && it.id !== this.state.focus.peek()
   }
 
@@ -419,13 +453,13 @@ export class Renderer {
   private updateCards() {
     for (const id of this.mounted) {
       const it = this.board.get(id)
-      if (!it || CARD_WIDTH[it.type] === undefined) continue
+      if (!it || cardWidth(it) === undefined) continue
       const on = this.isCard(it)
       if (on === this.cards.has(id)) continue
       const el = this.views.get(id)!.el
       if (on) {
         this.cards.add(id)
-        if (it.type !== 'note') {
+        if (itemTypeOf(it)?.cardFace !== false) {
           let face = el.querySelector(':scope > .riff-cardface') as HTMLDivElement | null
           if (!face) {
             face = document.createElement('div')
@@ -435,7 +469,7 @@ export class Renderer {
           const n = this.board.withDescendants([id]).length - 1
           face.innerHTML = `<b></b><span></span>`
           face.firstElementChild!.textContent = this.cardTitle(it)
-          face.lastElementChild!.textContent = it.type === 'board' ? `Board · ${n} item${n === 1 ? '' : 's'}` : CARD_KIND[it.type] ?? 'Embed'
+          face.lastElementChild!.textContent = it.type === 'board' ? `Board · ${n} item${n === 1 ? '' : 's'}` : CARD_KIND[it.type] ?? itemTypeOf(it)?.label ?? 'Embed'
         }
       } else this.cards.delete(id)
       el.classList.toggle('card', on)
@@ -444,7 +478,8 @@ export class Renderer {
 
   /** The colour around a full-screen item, so its edges disappear. */
   fullscreenBg(it?: Item): string {
-    if (it?.type === 'note') return it.color
+    const own = it && itemTypeOf(it)?.color?.(it)
+    if (own) return own
     if (it?.type === 'board') return `color-mix(in srgb, ${it.color} 6%, #fff)`
     if (it?.type === 'embed') return '#1c1c1e'
     if (it?.type === 'media') return '#000'
@@ -452,7 +487,8 @@ export class Renderer {
   }
 
   cardTitle(it: Item): string {
-    if (it.type === 'note') return it.text.split('\n').find((l) => l.trim())?.trim().slice(0, 40) || 'Note'
+    const spec = itemTypeOf(it)
+    if (spec?.title) return spec.title(it).slice(0, 40)
     if (it.type === 'board') return it.text || 'Untitled board'
     if (it.type === 'embed') return it.title || it.url
     if (it.type === 'link') return it.title || it.url

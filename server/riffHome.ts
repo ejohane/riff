@@ -107,6 +107,8 @@ export default function (riff) {
 
 The riff object (version 0, small on purpose):
 
+- addItemType({ type, label, mount, … }): a new kind of item (see below).
+
 - addCommand({ id, label, keys?, when?, run }): shows in the right-click menu,
   in search (Cmd+K) and in the shortcut sheet (?). when() can hide it.
 - items(), selection(), get(id): what is on the board (plain objects).
@@ -115,6 +117,37 @@ The riff object (version 0, small on purpose):
   update, delete, move, with "$name" references between new items.
 - select(ids), zoomToFit(), zoomToSelection().
 - notify(text): a short message at the top of the board.
+
+Item types: an extension can add a new kind of item. Riff's own sticky note is
+built with these same calls.
+
+\`\`\`ts
+export default function (riff) {
+  riff.addItemType({
+    type: 'counter',              // saved as { type: 'custom', custom: 'counter', data }
+    label: 'Counter',
+    size: { w: 200, h: 140 },
+    data: { n: 0 },               // a new one starts with this data
+    editable: true,               // double-click to use its buttons
+    title: (item) => 'Count: ' + item.data.n,   // search, map, title cards
+    mount(el, item, ctx) {
+      el.innerHTML = '<button>+1</button><b></b>'
+      const b = el.querySelector('b')
+      el.querySelector('button').onclick = () => ctx.setData({ n: ctx.get().data.n + 1 })
+      const draw = (it) => (b.textContent = it.data.n)
+      draw(item)
+      return { update: draw }
+    },
+  })
+}
+\`\`\`
+
+That also adds an "Add counter" command. riff.add('counter', { x, y, data })
+adds one from code, riff.setData(id, patch) changes one. Agents make them with
+apply_ops: { op: 'create', type: 'custom', custom: 'counter', x, y, data }.
+Optional fields: text(item) for search and agents, color(item) for the map,
+cardWidth, diveable, svg(item, kit) for exports. Without its extension a
+counter shows as a placeholder and keeps its data.
 
 The function may return a clean-up function; it runs before the file reloads.
 
@@ -185,7 +218,8 @@ export class RiffHome {
   async start() {
     mkdirSync(join(this.dir, 'extensions'), { recursive: true })
     const readme = join(this.dir, 'README.md')
-    if (!existsSync(readme)) writeFileSync(readme, README)
+    // Riff's own guide to the folder: kept up to date with this version of Riff.
+    if (!existsSync(readme) || readFileSync(readme, 'utf8') !== README) writeFileSync(readme, README)
     const ignore = join(this.dir, '.gitignore')
     if (!existsSync(ignore)) writeFileSync(ignore, 'hosts/\ncomments/\nbuddy/\n*.log\n.DS_Store\n')
     else if (!/^buddy\/$/m.test(readFileSync(ignore, 'utf8'))) writeFileSync(ignore, readFileSync(ignore, 'utf8').replace(/\n?$/, '\nbuddy/\n'))

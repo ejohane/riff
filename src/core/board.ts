@@ -2,8 +2,10 @@ import * as Y from 'yjs'
 import type { Box, Vec } from './geom'
 import { arrowFrame, arrowGeometry, resolveArrow, type ArrowHead, type ArrowRoute, type BindTarget, type ShapeKind } from './arrows'
 import { frameAABB } from './rotation'
+// Riff's own sticky note is defined like any extension's item type.
+import '../items/note'
 
-export type ItemType = 'ink' | 'shape' | 'arrow' | 'text' | 'note' | 'embed' | 'doc' | 'board' | 'image' | 'pdf' | 'media' | 'file' | 'link'
+export type ItemType = 'ink' | 'shape' | 'arrow' | 'text' | 'note' | 'embed' | 'doc' | 'board' | 'image' | 'pdf' | 'media' | 'file' | 'link' | 'custom'
 
 export interface ItemBase {
   id: string
@@ -188,13 +190,24 @@ export interface LinkItem extends ItemBase {
   embeddable?: boolean
 }
 
-export type Item = InkItem | ShapeItem | ArrowItem | TextItem | NoteItem | EmbedItem | DocItem | BoardItem | ImageItem | PdfItem | MediaItem | FileItem | LinkItem
+/**
+ * An item whose type comes from an extension in ~/.riff/extensions
+ * (see core/itemTypes.ts). Without the extension it shows as a placeholder
+ * and keeps its data.
+ */
+export interface CustomItem extends ItemBase {
+  type: 'custom'
+  /** The extension's item type name, e.g. "counter". */
+  custom: string
+  /** Whatever the type keeps: plain JSON. */
+  data: Record<string, unknown>
+}
+
+export type Item = InkItem | ShapeItem | ArrowItem | TextItem | NoteItem | EmbedItem | DocItem | BoardItem | ImageItem | PdfItem | MediaItem | FileItem | LinkItem | CustomItem
 
 /** What a nested board's type was called before "board" became the only noun. Read as 'board'. */
 export const LEGACY_BOARD_TYPE = 'frame'
 
-/** Items you can dive into. */
-export const DIVEABLE = new Set<ItemType>(['note', 'doc', 'embed', 'board', 'media'])
 
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never
 export type NewItem = DistributiveOmit<Item, 'id' | 'z'> & { id?: string; z?: number }

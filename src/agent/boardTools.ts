@@ -1,4 +1,5 @@
 import type { Board, Item, NewItem } from '../core/board'
+import { isCustomType, itemTypeNamed } from '../core/itemTypes'
 import { itemBox, LEGACY_BOARD_TYPE } from '../core/board'
 import { boxIntersects, boxUnion, type Box, type Vec } from '../core/geom'
 import { resolveEmbed } from '../core/embeds'
@@ -108,6 +109,9 @@ export const summarize = (board: Board, it: Item, opts: { docText?: boolean } = 
       break
     case 'note':
       Object.assign(out, { text: it.text, color: it.color })
+      break
+    case 'custom':
+      Object.assign(out, { custom: it.custom, data: it.data })
       break
     case 'embed':
       Object.assign(out, { url: it.url, title: it.title })
@@ -231,7 +235,11 @@ export type CreateOp = {
   op: 'create'
   /** A name for this new item, so later ops in the same call can refer to it as "$name". */
   ref?: string
-  type: 'shape' | 'text' | 'note' | 'arrow' | 'line' | 'board' | 'doc' | 'embed' | 'link' | 'ink'
+  type: 'shape' | 'text' | 'note' | 'arrow' | 'line' | 'board' | 'doc' | 'embed' | 'link' | 'ink' | 'custom'
+  /** For type "custom": the extension's item type name, e.g. "counter". */
+  custom?: string
+  /** For type "custom": the item's data (plain JSON). */
+  data?: Record<string, unknown>
   /** Put it inside this board, document or embed (coordinates become that item's own). */
   parent?: Ref
   x?: number
@@ -281,6 +289,8 @@ export type UpdateOp = {
   startHead?: string
   endHead?: string
   locked?: boolean
+  /** For custom items: fields to change in the item's data (null removes one). */
+  data?: Record<string, unknown>
 }
 export type MoveOp = { op: 'move'; ids: Ref[]; dx: number; dy: number }
 export type DeleteOp = { op: 'delete'; ids: Ref[] }
@@ -331,7 +341,15 @@ export const applyOps = (board: Board, ops: BoardOp[], origin: unknown = AGENT_O
     try {
       switch (op.op) {
         case 'create': {
-          check(['shape', 'text', 'note', 'arrow', 'line', 'board', 'doc', 'embed', 'link', 'ink'].includes(op.type), `unknown type "${op.type}"`)
+          check(
+            ['shape', 'text', 'note', 'arrow', 'line', 'board', 'doc', 'embed', 'link', 'ink', 'custom'].includes(op.type),
+            `unknown type "${op.type}". For an item type from an extension in ~/.riff, use type "custom" with custom: "<its name>".`,
+          )
+          if (op.type === 'custom') {
+            check(typeof op.custom === 'string' && /^[a-z][\w-]{0,39}$/i.test(op.custom), 'custom items need custom: "<item type name>"')
+            check(isCustomType(op.custom!), `"${op.custom}" is one of Riff's own item types; create it with type "${op.custom}" instead.`)
+            check(op.data === undefined || (typeof op.data === 'object' && op.data !== null && !Array.isArray(op.data)), 'data must be an object')
+          }
           if (op.parent) check(exists(op.parent), `parent "${op.parent}" not found`)
           if (op.type === 'arrow' || op.type === 'line') {
             check(op.from !== undefined && op.to !== undefined, 'arrows need "from" and "to" (an item id, "$ref", or {x, y})')
@@ -487,6 +505,13 @@ const create = (board: Board, op: CreateOp, resolve: (r: Ref) => string): string
     case 'note':
       item = { ...base, type: 'note', ...at(200, 200), s: k, text: op.text ?? '', color: colorOf(op.color, NOTE_COLORS.yellow, true) }
       break
+    case 'custom': {
+      // Size and data default to what the type says, when it is known here.
+      const spec = itemTypeNamed(op.custom!)
+      const size = spec?.size ?? { w: 240, h: 180 }
+      item = { ...base, type: 'custom', custom: op.custom!, ...at(size.w, size.h), s: k, data: { ...(spec?.data ?? {}), ...(op.data ?? {}) } }
+      break
+    }
     case 'board':
       item = { ...base, type: 'board', ...at(960, 600), s: k, text: op.title ?? op.text ?? 'Board', color: colorOf(op.color, NAMED_COLORS.blue) }
       break
@@ -578,6 +603,11 @@ const update = (board: Board, op: UpdateOp, resolve: (r: Ref) => string) => {
   if (op.startHead !== undefined) patch.startHead = op.startHead
   if (op.endHead !== undefined) patch.endHead = op.endHead
   if (op.locked !== undefined) patch.locked = op.locked
+  if (op.data !== undefined && it.type === 'custom') {
+    const data: Record<string, unknown> = { ...it.data }
+    for (const [key, v] of Object.entries(op.data)) v === null ? delete data[key] : (data[key] = v)
+    patch.data = data
+  }
   if (it.type === 'arrow') {
     for (const [key, e] of [['start', op.from], ['end', op.to]] as const) {
       if (e === undefined) continue

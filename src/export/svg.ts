@@ -1,5 +1,6 @@
 import type { Board, Item } from '../core/board'
 import { itemBox } from '../core/board'
+import { itemTypeOf, type SvgKit } from '../core/itemTypes'
 import { assetData, toBase64 } from '../core/assets'
 import { dashArray } from '../core/arrows'
 import { boxUnion } from '../core/geom'
@@ -8,7 +9,7 @@ import { frameCenter } from '../core/rotation'
 import { inkPath } from '../render/ink'
 import { arrowSvg } from '../render/items/arrow'
 import { docPlainText } from '../agent/docRead'
-import { NOTE_FONT, NOTE_LINE, NOTE_MIN_SCALE, NOTE_PAD } from '../render/items/fitText'
+import { NOTE_LINE, NOTE_MIN_SCALE } from '../render/items/fitText'
 
 const FONT = `ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`
 const BG = '#f7f7f5'
@@ -92,6 +93,12 @@ const textBlock = (
   return `<text font-family="${esc(FONT)}" font-size="${o.size}"${o.weight ? ` font-weight="${o.weight}"` : ''} fill="${o.color}" text-anchor="${o.align}" dominant-baseline="central" xml:space="preserve">${tspans}</text>`
 }
 
+const SVG_KIT: SvgKit = {
+  esc,
+  text: (text, box, o) => textBlock(text, box, { size: o.size, color: o.color ?? INK, align: o.align ?? 'start', valign: o.valign ?? 'top', wrap: o.wrap ?? true, weight: o.weight }),
+  fitFont: (text, w, h, full) => noteFontSize(text, w, h, full),
+}
+
 const rotateAttr = (it: Item) => {
   if (!it.rot) return ''
   const c = frameCenter(it)
@@ -103,6 +110,12 @@ const docText = (board: Board, id: string) => docPlainText(board.docContent(id))
 /** One item as SVG markup in world coordinates. */
 export const itemSvg = (board: Board, it: Item): string => {
   const r = rotateAttr(it)
+  // Item types with their own export: the note, and extensions' types.
+  const spec = itemTypeOf(it)
+  if (spec) {
+    if (spec.svg) return `<g${r}>${spec.svg(it, SVG_KIT)}</g>`
+    return `<g${r}><rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" rx="8" fill="#fff" stroke="#c8c8cc" stroke-dasharray="6 4"/>${textBlock(spec.title?.(it) ?? spec.label, it, { size: 14, color: INK, align: 'middle', valign: 'middle', wrap: true })}</g>`
+  }
   switch (it.type) {
     case 'ink': {
       const op = it.highlight ? ` opacity="0.4" style="mix-blend-mode:multiply"` : ''
@@ -139,15 +152,11 @@ export const itemSvg = (board: Board, it: Item): string => {
     }
     case 'text':
       return `<g${r}>${textBlock(it.text, it, { size: it.fontSize, color: it.color, align: it.align ?? 'start', valign: 'top', wrap: !!it.wrap, weight: 500 })}</g>`
-    case 'note': {
-      const s = it.s ?? 1
-      const pad = NOTE_PAD * s
-      const box = { x: it.x + pad, y: it.y + pad, w: it.w - pad * 2, h: it.h - pad * 2 }
-      return (
-        `<g${r}><rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" rx="${4 * s}" fill="${it.color}"/>` +
-        textBlock(it.text, box, { size: noteFontSize(it.text, box.w, box.h, NOTE_FONT * s), color: INK, align: 'start', valign: 'top', wrap: true }) +
-        `</g>`
-      )
+    case 'note':
+    case 'custom': {
+      // An item type that isn't loaded here: a labelled placeholder.
+      const name = it.type === 'custom' ? it.custom : it.type
+      return `<g${r}><rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" rx="8" fill="#fff" stroke="#c8c8cc" stroke-dasharray="6 4"/>${textBlock(name, it, { size: 14, color: INK, align: 'middle', valign: 'middle', wrap: true })}</g>`
     }
     case 'doc':
       return (

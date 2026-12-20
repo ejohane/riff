@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
-import { DIVEABLE, type Board, type Item } from '../core/board'
+import { type Board, type Item } from '../core/board'
+import { canDive, itemTypeOf } from '../core/itemTypes'
 
 /**
  * Search across a root board and every board nested in it, at any depth.
@@ -32,9 +33,11 @@ export const docPlainText = (fragment: Y.XmlFragment | undefined): string => {
 
 /** The name an item goes by: a board's title, a note's first line, a document's first line. */
 export const itemTitle = (board: Board, it: Item): string => {
+  const spec = itemTypeOf(it)
+  if (spec) return spec.title?.(it) || spec.label
   switch (it.type) {
-    case 'note':
-      return (it.text ?? '').split('\n').find((l) => l.trim())?.trim().slice(0, 60) || 'Note'
+    case 'custom':
+      return it.custom
     case 'board':
       return it.text || 'Untitled board'
     case 'embed':
@@ -70,12 +73,14 @@ export const TYPE_LABEL: Record<Item['type'], string> = {
   media: 'Video',
   file: 'File',
   link: 'Link',
+  custom: 'Item',
 }
 
 /** All searchable text of an item, or '' for items with none (ink). */
 export const itemText = (board: Board, it: Item): string => {
+  const spec = itemTypeOf(it)
+  if (spec) return spec.text?.(it) ?? spec.title?.(it) ?? ''
   switch (it.type) {
-    case 'note':
     case 'shape':
     case 'text':
     case 'arrow':
@@ -98,7 +103,7 @@ export const itemText = (board: Board, it: Item): string => {
 }
 
 /** The boards (and documents, notes, embeds) an item sits inside, outermost first. */
-export const itemPath = (board: Board, id: string): Item[] => board.ancestors(id).filter((a) => DIVEABLE.has(a.type)).reverse()
+export const itemPath = (board: Board, id: string): Item[] => board.ancestors(id).filter((a) => canDive(a)).reverse()
 
 /** Text pulled out of items, kept between keystrokes. Clear it when the board changes. */
 export type SearchCache = Map<string, { title: string; body: string; hay: string }>
