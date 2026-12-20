@@ -62,7 +62,12 @@ const specs = new Map<string, ItemTypeSpec<any>>()
 const listeners = new Set<(type: string) => void>()
 
 /** The name a spec is filed under: `type`, or `custom` for extension items. */
-export const typeKey = (it: Pick<Item, 'type'> & { custom?: string }): string => (it.type === 'custom' ? (it as CustomItem).custom : it.type)
+/** A custom item can never borrow a built-in type's spec or view: a reserved name becomes a key no spec has. */
+export const typeKey = (it: Pick<Item, 'type'> & { custom?: string }): string => {
+  if (it.type !== 'custom') return it.type
+  const name = (it as CustomItem).custom
+  return typeof name === 'string' && !BUILT_IN.has(name) ? name : 'custom:' + String(name)
+}
 
 /** Riff's own types are added through this too. */
 export const defineItemType = <I extends Item>(spec: ItemTypeSpec<I>, opts: { builtIn?: boolean } = {}) => {

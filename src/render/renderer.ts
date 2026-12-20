@@ -287,6 +287,8 @@ export class Renderer {
       this.mounted.delete(id)
       this.cards.delete(id)
       if (wasMounted) this.mountNow(id)
+      // The editing effect only fires when the id changes, so hand the new view its state.
+      if (this.state.editing.peek() === id) this.views.get(id)?.setEditing?.(true)
     }
     this.cullDirty = true
     this.schedule()

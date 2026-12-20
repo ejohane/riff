@@ -67,6 +67,15 @@ test('an extension adds an item type: add one, use it, undo, find it, and an age
   await expect(el.locator('.n')).toHaveText('3')
   expect((await items(page))[0].data).toEqual({ n: 3 })
 
+  // Saving the extension while you're using one of its items keeps you in it.
+  dev.write('extensions/counter.js', COUNTER({ color: '#ffe0b2' }))
+  await expect.poll(() => el.evaluate((e) => (e.firstElementChild as HTMLElement | null)?.style.background ?? e.getAttribute('style'))).toContain('255, 224, 178')
+  await expect(el).toHaveClass(/editing/)
+  await el.locator('.plus').click()
+  await expect(el.locator('.n')).toHaveText('4')
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(el.locator('.n')).toHaveText('3')
+
   // Undo goes back a click at a time, like any change.
   await page.keyboard.press('Escape')
   await page.keyboard.press('ControlOrMeta+z')

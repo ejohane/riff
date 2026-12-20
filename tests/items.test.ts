@@ -38,6 +38,11 @@ describe('item types', () => {
     expect(readBoard(b, {}).items[0]).toMatchObject({ type: 'custom', custom: 'counter', data: { n: 6 } })
     expect(() => applyOps(b, [{ op: 'create', type: 'counter' as 'custom', x: 0, y: 0 }])).toThrow(/use type "custom" with custom/)
     expect(() => applyOps(b, [{ op: 'create', type: 'custom', x: 0, y: 0 }])).toThrow(/custom items need custom/)
+    expect(() => applyOps(b, [{ op: 'create', type: 'custom', custom: 'note', x: 0, y: 0 }])).toThrow(/one of Riff's own item types/)
+    // A file that already holds one still never borrows the note's spec.
+    const odd = b.create({ type: 'custom', custom: 'note', x: 0, y: 0, w: 10, h: 10, data: {} } as any)
+    expect(itemTypeOf(b.get(odd)!)).toBeUndefined()
+    expect(() => itemTitle(b, b.get(odd)!)).not.toThrow()
     off()
     // Without its type (no extension here), it still reads, keeps its data and can be changed.
     expect(itemTitle(b, b.get(c.id)!)).toBe('counter')

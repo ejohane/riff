@@ -1,5 +1,5 @@
 import type { Board, Item, NewItem } from '../core/board'
-import { itemTypeNamed } from '../core/itemTypes'
+import { isCustomType, itemTypeNamed } from '../core/itemTypes'
 import { itemBox, LEGACY_BOARD_TYPE } from '../core/board'
 import { boxIntersects, boxUnion, type Box, type Vec } from '../core/geom'
 import { resolveEmbed } from '../core/embeds'
@@ -347,6 +347,7 @@ export const applyOps = (board: Board, ops: BoardOp[], origin: unknown = AGENT_O
           )
           if (op.type === 'custom') {
             check(typeof op.custom === 'string' && /^[a-z][\w-]{0,39}$/i.test(op.custom), 'custom items need custom: "<item type name>"')
+            check(isCustomType(op.custom!), `"${op.custom}" is one of Riff's own item types; create it with type "${op.custom}" instead.`)
             check(op.data === undefined || (typeof op.data === 'object' && op.data !== null && !Array.isArray(op.data)), 'data must be an object')
           }
           if (op.parent) check(exists(op.parent), `parent "${op.parent}" not found`)

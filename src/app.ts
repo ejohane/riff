@@ -1,6 +1,6 @@
 import { effect, signal } from '@preact/signals-core'
 import { IndexeddbPersistence } from 'y-indexeddb'
-import { canDive, itemTypeNamed, itemTypeOf } from './core/itemTypes'
+import { canDive, isCustomType, itemTypeNamed, itemTypeOf } from './core/itemTypes'
 import { Board } from './core/board'
 import { Camera, MAX_ZOOM, unitFor, type CameraState } from './core/camera'
 
@@ -375,6 +375,7 @@ export class App {
 
   /** A new item of an extension's type, in the middle of the view (or at a point). */
   addCustom(type: string, data: Record<string, unknown> = {}, at?: { x: number; y: number }) {
+    if (!isCustomType(type)) throw new Error(`"${type}" is one of Riff's own item types, not an extension's.`)
     const spec = itemTypeNamed(type)
     const size = spec?.size ?? { w: 240, h: 180 }
     const u = unitFor(this.camera.z)
