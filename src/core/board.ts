@@ -237,6 +237,9 @@ export interface BoardChange {
 
 export const LOCAL_ORIGIN = Symbol('riff-local')
 
+/** Room a nested board keeps around what belongs to it, in its own units (its title bar is 40 high). */
+const BOARD_PAD = 24
+const BOARD_PAD_TOP = 56
 const GEOMETRY_KEYS = new Set(['x', 'y', 'w', 'h', 'rot', 'kind', 'start', 'end', 'startBind', 'endBind', 'route', 'bend'])
 
 const randomId = () => {
@@ -404,6 +407,8 @@ export class Board {
   private depth = 0
   /** Items whose frame changed in the current transaction; arrows bound to them need re-resolving. */
   private moved = new Set<string>()
+  /** Items made, moved or adopted in the current transaction; the boards they belong to may need to grow. */
+  private placed = new Set<string>()
 
   transact(fn: () => void, origin: unknown = LOCAL_ORIGIN) {
     this.depth++
@@ -411,6 +416,7 @@ export class Board {
       this.doc.transact(() => {
         fn()
         if (this.depth === 1 && this.moved.size) this.flushArrows()
+        if (this.depth === 1 && this.placed.size) this.growBoards()
       }, origin)
     } finally {
       this.depth--
@@ -462,9 +468,52 @@ export class Board {
     for (const id of this.items.keys()) {
       const it = this.get(id)
       if (it?.type !== 'arrow') continue
-      if (moved.has(id) || (it.startBind && moved.has(it.startBind)) || (it.endBind && moved.has(it.endBind)))
+      if (moved.has(id) || (it.startBind && moved.has(it.startBind)) || (it.endBind && moved.has(it.endBind))) {
         this.resolveArrowItem(id)
+        this.placed.add(id)
+      }
     }
+  }
+
+  /**
+   * A nested board is infinite from the inside: whatever belongs to it stays
+   * inside its box, so when something is made or moved past its edge, the
+   * board (and every board around it) grows to hold it, in the same step.
+   */
+  private growBoards() {
+    const placed = this.placed
+    this.placed = new Set()
+    const grow = new Map<string, Box>()
+    for (const id of placed) {
+      const it = this.get(id)
+      if (!it?.parentId) continue
+      let inner = itemBox(it)
+      for (const a of this.ancestors(id)) {
+        if (a.type !== 'board') break
+        const k = a.s ?? 1
+        const cur = grow.get(a.id) ?? { x: a.x, y: a.y, w: a.w, h: a.h }
+        const pad = BOARD_PAD * k
+        // Only an edge something crosses moves, and then with room to spare, so its own coordinates rarely shift.
+        const x0 = inner.x < cur.x ? inner.x - pad : cur.x
+        const y0 = inner.y < cur.y ? inner.y - BOARD_PAD_TOP * k : cur.y
+        const x1 = inner.x + inner.w > cur.x + cur.w ? inner.x + inner.w + pad : cur.x + cur.w
+        const y1 = inner.y + inner.h > cur.y + cur.h ? inner.y + inner.h + pad : cur.y + cur.h
+        const next = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+        if (next.x === cur.x && next.y === cur.y && next.w === cur.w && next.h === cur.h) break
+        grow.set(a.id, next)
+        inner = next
+      }
+    }
+    for (const [id, b] of grow) {
+      const m = this.items.get(id)
+      if (!m) continue
+      for (const k of ['x', 'y', 'w', 'h'] as const) if (m.get(k) !== b[k]) m.set(k, b[k])
+      this.cache.delete(id)
+      this.moved.add(id)
+    }
+    // Arrows bound to a board that grew follow its new edge.
+    if (grow.size) this.flushArrows()
+    this.placed.clear()
   }
 
   /** Arrows attached to any of these items. */
@@ -490,6 +539,7 @@ export class Board {
       this.items.set(id, m)
       this.cache.delete(id)
       if (input.type === 'arrow') this.moved.add(id)
+      this.placed.add(id)
     })
     return id
   }
@@ -511,6 +561,7 @@ export class Board {
         if (m.get(k) !== v) {
           m.set(k, v)
           if (GEOMETRY_KEYS.has(k)) this.moved.add(id)
+          if (GEOMETRY_KEYS.has(k) || k === 'parentId' || k === 's') this.placed.add(id)
         }
       }
       this.cache.delete(id)

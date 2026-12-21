@@ -18,6 +18,7 @@ create  {op:"create", type, ref?, parent?, ...}
   app:    x, y, w?, h?, title, html, state?  (a small web app saved inside the board: kanban, timeline, poll, calculator… Write one self-contained HTML page with inline <style> and <script>; no network, no external files. It gets a global \`riff\`: riff.state (its saved JSON), riff.setState(patch) to save, riff.onState(fn) called now and on every change (its own setState, undo, your updates): render from state there. Keep all data in state so it is saved, synced and readable here.)
   custom: x, y, w?, h?, custom (the item type's name), data? (plain JSON)  (an item type added by an extension in ~/.riff/extensions; read_board shows existing ones with their custom name and data)
   parent: put the item inside a board, document or embed; x, y are then in that item's own units.
+  While the person is inside a nested board (get_view focus), items without parent belong to it and stay with it (x, y still in top-level coordinates, like the view); parent: null puts one on the top level. A nested board grows to hold whatever is placed past its edge.
   colors: black, red, blue, green, orange, purple, grey, white, or #rrggbb.
 update  {op:"update", id, ...any create field to change...}. Documents also take markdown (replace) or appendMarkdown. Arrows take new from/to. Custom items take data (merged in; null removes a field). Apps take html (replaces the app) and state (merged in; null removes a field).
 move    {op:"move", ids, dx, dy}  (contents and attached arrows come along)

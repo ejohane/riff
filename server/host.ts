@@ -715,7 +715,10 @@ export class RiffHost {
       case 'find_items':
         return out(findItems(board, input))
       case 'apply_ops': {
-        const r = applyOps(board, input.ops as BoardOp[])
+        // Made while the person is inside a nested board: it belongs to that board.
+        const ws = room.activeView()
+        const view = (ws && room.views.get(ws)) ?? room.lastView
+        const r = applyOps(board, input.ops as BoardOp[], AGENT_ORIGIN, { inside: view?.focus ?? null })
         this.buddy.action(describeOps(input.ops as BoardOp[]))
         const touched = [...Object.values(r.created), ...r.changed]
         if (input.show && touched.length) room.ask({ t: 'show', ids: touched }, url).catch(() => {})
@@ -729,6 +732,7 @@ export class RiffHost {
         return out({
           ...v,
           focus: focus ? summarize(board, focus, { docText: false }) : null,
+          ...(focus?.type === 'board' ? { note: `They are inside the nested board "${focus.id}": items you create without parent belong to it (x, y in the same top-level coordinates as visible). parent: null puts one on the top level.` } : {}),
           selection: v.selection.map((id) => board.get(id)).filter(Boolean).map((it) => summarize(board, it!)),
           updatedSecondsAgo: Math.round((Date.now() - v.at) / 1000),
         })
@@ -921,3 +925,4 @@ export const unfurl = async (url: string): Promise<Unfurl> => {
     return bareUnfurl(url)
   }
 }
+

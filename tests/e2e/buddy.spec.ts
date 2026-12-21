@@ -299,6 +299,35 @@ test('board changes by the agent: the companion goes to show them', async ({ pag
   await expect(page.getByTestId('buddy-log')).toContainText('Made 5 items on the board')
 })
 
+test('inside a nested board, what the agent makes belongs to that board, which grows to hold it', async ({ page }) => {
+  await open(page)
+  const nb = await page.evaluate(() => {
+    const app = (window as any).__riff.app
+    return app.board.create({ type: 'board', x: 0, y: 0, w: 600, h: 380, s: 1, text: 'Agentic Platform Designs', color: '#0b7cff' }) as string
+  })
+  await page.evaluate((id) => (window as any).__riff.app.diveInto(id), nb)
+  await page.waitForTimeout(700)
+  const before = await page.evaluate((id) => ({ ...(window as any).__riff.app.board.get(id) }), nb)
+  await page.mouse.move(400, 300, { steps: 4 })
+  await clickBuddy(page)
+  await say(page, 'make a flowchart of the steps')
+  const made = await page.evaluate(() => {
+    const b = (window as any).__riff.app.board
+    return b.all().filter((i: any) => i.type === 'shape' || i.type === 'arrow').map((i: any) => ({ parentId: i.parentId ?? null, x: i.x, y: i.y, w: i.w, h: i.h }))
+  })
+  expect(made).toHaveLength(5)
+  for (const m of made) expect(m.parentId).toBe(nb)
+  const after = await page.evaluate((id) => ({ ...(window as any).__riff.app.board.get(id) }), nb)
+  // It grew to hold them all.
+  expect(after.w * after.h).toBeGreaterThan(before.w * before.h)
+  for (const m of made) {
+    expect(m.x).toBeGreaterThanOrEqual(after.x)
+    expect(m.y).toBeGreaterThanOrEqual(after.y)
+    expect(m.x + m.w).toBeLessThanOrEqual(after.x + after.w)
+    expect(m.y + m.h).toBeLessThanOrEqual(after.y + after.h)
+  }
+})
+
 test('it can open the library and dive into a board for you', async ({ page }) => {
   await open(page)
   await page.evaluate(() => {

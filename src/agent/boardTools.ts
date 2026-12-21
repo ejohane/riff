@@ -247,8 +247,8 @@ export type CreateOp = {
   custom?: string
   /** For type "custom": the item's data (plain JSON). */
   data?: Record<string, unknown>
-  /** Put it inside this board, document or embed (coordinates become that item's own). */
-  parent?: Ref
+  /** Put it inside this board, document or embed (coordinates become that item's own). Left out while the person is inside a nested board: it goes in that board, with x, y in top-level coordinates. null: the top level. */
+  parent?: Ref | null
   x?: number
   y?: number
   w?: number
@@ -342,7 +342,14 @@ const check = (cond: unknown, msg: string) => {
  * Apply a list of operations as one transaction: one undo step, one sync
  * message. Everything is checked first, so a bad op changes nothing.
  */
-export const applyOps = (board: Board, ops: BoardOp[], origin: unknown = AGENT_ORIGIN): ApplyResult => {
+export const applyOps = (
+  board: Board,
+  ops: BoardOp[],
+  origin: unknown = AGENT_ORIGIN,
+  /** Where new items go when an op names no parent: the nested board the person is inside. */
+  opts: { inside?: string | null } = {},
+): ApplyResult => {
+  const inside = opts.inside && board.get(opts.inside)?.type === 'board' ? opts.inside : null
   check(Array.isArray(ops) && ops.length > 0, 'ops must be a non-empty list.')
   // Check pass: every reference resolves, every value is valid.
   const names = new Set<string>()
@@ -431,7 +438,7 @@ export const applyOps = (board: Board, ops: BoardOp[], origin: unknown = AGENT_O
     ops.forEach((op, i) => {
       switch (op.op) {
         case 'create': {
-          const newId = create(board, op, id)
+          const newId = create(board, op, id, inside)
           refs.set(op.ref ?? String(i), newId)
           result.created[op.ref ?? String(i)] = newId
           break
@@ -486,9 +493,12 @@ const endPoint = (board: Board, e: PointOrRef, sp: Space, resolve: (r: Ref) => s
   return { p: toWorld(sp, e), bind: null }
 }
 
-const create = (board: Board, op: CreateOp, resolve: (r: Ref) => string): string => {
-  const parentId = op.parent ? resolve(op.parent) : null
-  const sp = spaceOf(board, parentId)
+const create = (board: Board, op: CreateOp, resolve: (r: Ref) => string, inside: string | null = null): string => {
+  // No parent named while the person is inside a nested board: it belongs to that board. Its x, y stay in
+  // top-level coordinates, the ones the view and the pointer use. parent: null is the top level.
+  const adopt = op.parent === undefined && inside ? inside : null
+  const parentId = op.parent ? resolve(op.parent) : adopt
+  const sp = spaceOf(board, adopt ? null : parentId)
   const k = sp.k
   const base = { parentId }
   const at = (w: number, h: number) => {
