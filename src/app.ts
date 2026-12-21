@@ -17,7 +17,7 @@ import { ContextMenu, ShortcutSheet } from './ui/menu'
 import { Mold } from './mold/mold'
 import { perf } from './perf/monitor'
 import { PerfOverlay } from './perf/overlay'
-import { Renderer } from './render/renderer'
+import { BOARD_PAGE_LEAVE, Renderer } from './render/renderer'
 import { seedBench, seedDive, seedWelcome } from './seed'
 import { InputManager } from './tools/input'
 import { ArrowTool, DrawTool, EraserTool, HandTool, NoteTool, SelectTool, ShapeTool, TextTool, type ToolContext } from './tools/tools'
@@ -688,11 +688,12 @@ export class App {
       const f = this.state.focus.peek()
       const fi = f ? this.board.get(f) : undefined
       // A page sits at reading size, often narrower than the window, so it leaves by zoom instead.
-      const away = fi && (fi.type === 'doc' ? z < this.pageView(fi).z * 0.6 : fill(fi) < 0.5)
+      const away = fi && (fi.type === 'doc' ? z < this.pageView(fi).z * 0.6 : fill(fi) < BOARD_PAGE_LEAVE)
       if (fi && away) {
         this.diveStack = this.diveStack.filter((d) => d.id !== f)
         this.state.editing.value = null
-        const parent = this.board.ancestors(f!).find((a) => canDive(a))
+        // Zoomed out past more than one level at once: land on the first board that still fills the window.
+        const parent = this.board.ancestors(f!).find((a) => canDive(a) && (a.type !== 'board' || fill(a) >= BOARD_PAGE_LEAVE))
         this.state.focus.value = parent?.id ?? null
       }
       clearTimeout(timer)
@@ -1169,7 +1170,9 @@ export class App {
         this.redo()
       } else if (mod && k === 'a') {
         e.preventDefault()
-        this.state.select(this.board.ids())
+        // Inside a nested board, everything means everything on it.
+        const inside = this.renderer.focusedBoard()
+        this.state.select(inside ? this.board.ids().filter((i) => this.board.ancestors(i).some((a) => a.id === inside)) : this.board.ids())
       } else if (mod && (k === '=' || k === '+')) {
         e.preventDefault()
         this.zoomStep(1)

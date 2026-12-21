@@ -70,6 +70,7 @@ export class LinkBadges {
         tr.x > -40 && tr.y > -40 && tr.x - box.w * z < W + 40 && tr.y < H + 40 &&
         !app.renderer.hiddenByCard(it.id) &&
         !app.renderer.outsideFullscreen(it) &&
+        !app.renderer.outsidePage(it) &&
         app.state.editing.peek() !== it.id
       if (!show) {
         if (b) b.hidden = true

@@ -455,6 +455,23 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-lib-plus svg { width: 30px; height: 30px; }
 
 /*
+ * Inside a nested board, it becomes the board: no tint, edges or title bar
+ * (the breadcrumb names it), and the board around it fades away. --away runs
+ * from 0 (it fills the window) to 1 (zoomed out far enough to leave it), so
+ * zooming in and out reads as one world.
+ */
+.riff-viewport.board-page .riff-item.page-off { opacity: var(--away, 0); pointer-events: none !important; }
+.riff-viewport.board-page .riff-overlay-svg .focus { opacity: var(--away, 0); }
+.riff-viewport .riff-board.page-board {
+  background: color-mix(in srgb, color-mix(in srgb, var(--c) 6%, #fff) calc(var(--away, 0) * 100%), transparent);
+  border-color: color-mix(in srgb, color-mix(in srgb, var(--c) 35%, #fff) calc(var(--away, 0) * 100%), transparent);
+  box-shadow: none;
+}
+.riff-board.page-board > .riff-board-bar { opacity: var(--away, 0); }
+.riff-viewport.page-fx .riff-board { transition: background-color 260ms ease, border-color 260ms ease; }
+.riff-viewport.page-fx .riff-board-bar { transition: opacity 260ms ease; }
+
+/*
  * A document opened as a page: the document is the experience. The board
  * around it fades to the page's white, its card edges and ring go, and the
  * board's tools step aside for the document's. Zoom out and it all comes back.
