@@ -6,7 +6,7 @@ import { Board } from '../src/core/board'
 import { applyOps } from '../src/agent/boardTools'
 import { CommentStore } from '../src/comments/model'
 import { CONTEXT_LIMITS, commentContext, commentPrompt, contextSignature, followUpPrompt } from '../src/comments/prompt'
-import { AGENTS, agentById, agentLabel, agentList, chooseAgent, chooseModel, chosenModel, copilotModels, piModels, runAgent } from '../server/agents'
+import { AGENTS, MCP_OFF_BY_POLICY, agentById, toolsReady, agentLabel, agentList, chooseAgent, chooseModel, chosenModel, copilotModels, piModels, runAgent } from '../server/agents'
 import { CommentRunner } from '../server/comments'
 
 const flow = () => {
@@ -239,6 +239,29 @@ describe('agents', () => {
     }
   })
 
+  it('says so when an agent that should have the Riff tools answers without starting them', async () => {
+    const mcp = { command: 'node', args: ['riff-mcp.mjs', '--url', 'http://127.0.0.1:1'] }
+    let seen: string[] = []
+    // An agent that ignores the tools it's handed.
+    const ignores = { ...agentById('pi')!, call: (r: any) => ((seen = r.mcp?.args ?? []), { cmd: process.execPath, args: ['-e', 'console.log("drawn")'] }), read: (o: string) => ({ text: o.trim() }) }
+    const a = await runAgent(ignores, { ...req, mcp }).done
+    expect(seen.slice(-2)[0]).toBe('--run')
+    expect(a.text).toMatch(/answered without Riff's board tools/)
+    expect(a.text).toMatch(/drawn$/)
+    // One whose riff-mcp says hello gets no note.
+    const uses = { ...ignores, call: (r: any) => (toolsReady(r.mcp.args.at(-1)), { cmd: process.execPath, args: ['-e', 'console.log("drawn")'] }) }
+    expect((await runAgent(uses, { ...req, mcp }).done).text).toBe('drawn')
+    // No tools asked for: nothing to say.
+    expect((await runAgent(ignores, { ...req, mcp: null }).done).text).toBe('drawn')
+    expect(toolsReady('anything else')).toBe(false)
+  })
+
+  it("names Copilot's organization policy when that's why the tools are missing", () => {
+    expect(MCP_OFF_BY_POLICY.test("Third-party MCP servers are disabled by your organization's Copilot policy")).toBe(true)
+    const r = agentById('copilot')!.read('hi', "Warning: Third-party MCP servers are disabled by your organization's Copilot policy", 0, req)
+    expect(r.noTools).toMatch(/organization's Copilot policy turns MCP servers off/)
+  })
+
   it('reports an agent that is not installed in words', async () => {
     const fake = { ...agentById('pi')!, call: () => ({ cmd: 'riff-no-such-agent', args: [] }) }
     await expect(runAgent(fake, { ...req, mcp: null }).done).rejects.toThrow(/isn't installed/)
@@ -297,5 +320,33 @@ describe('comment runner', () => {
     await new Promise((r) => setTimeout(r, 300))
     expect(store.get(id)!.messages.length).toBe(1)
     runner.close()
+  })
+})
+
+describe('the riff command', () => {
+  it('gives Copilot a riff command for the run, allowed in its shell, and removes it after', async () => {
+    const mcp = { command: 'node', args: ['riff-mcp.mjs', '--url', 'http://127.0.0.1:1'] }
+    let seen: any = null
+    const copilot = agentById('copilot')!
+    const fake = {
+      ...copilot,
+      call: (r: any) => {
+        seen = { ...copilot.call(r), riffBin: r.riffBin, launcher: readFileSync(join(r.riffBin, 'riff'), 'utf8'), mcp: JSON.parse(readFileSync(join(r.riffBin, 'mcp.json'), 'utf8')) }
+        return { cmd: 'sh', args: ['-c', 'command -v riff'] }
+      },
+      read: (o: string) => ({ text: o.trim() }),
+    }
+    const reply = await runAgent(fake, { prompt: 'hi', cwd: tmpdir(), image: null, mcp }).done
+    // On PATH for the run...
+    expect(reply.text).toBe(join(seen.riffBin, 'riff'))
+    // ...allowed, explained, and pointed at this Riff and this run.
+    expect(seen.args[seen.args.indexOf('shell(riff:*)') - 1]).toBe('--allow-tool')
+    expect(seen.args[1]).toContain('`riff list`')
+    expect(seen.launcher).toContain('--mcp-file')
+    expect(seen.mcp.args).toEqual(expect.arrayContaining(['--url', 'http://127.0.0.1:1', '--run']))
+    // ...and gone afterwards.
+    expect(existsSync(seen.riffBin)).toBe(false)
+    // Claude Code has MCP, so it gets no command.
+    expect(agentById('claude')!.shellTools).toBeFalsy()
   })
 })

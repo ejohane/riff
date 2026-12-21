@@ -65,6 +65,7 @@ the folder can't do it, or when the person asks for a change to Riff itself.
 - `riff-mcp.ts`: the stdio MCP server agents install; it forwards to the running Riff, or starts its own.
 - `riffHome.ts`: watches `~/.riff`, compiles TypeScript with esbuild, streams changes over SSE, keeps the git history, and the agent file API.
 - `comments.ts` + `agents.ts`: answer comments by running Claude Code, Copilot, pi or any command in the background. The agent and a model per agent are picked in Riff and kept in `~/.riff/agent.json`; `/riff/agents/models` asks the agent's own command line for its models (`copilot help config`, `pi --list-models`; Claude Code gets its aliases).
+- Agents that can't use MCP (Copilot where an organization's policy turns it off) also get the tools as a `riff` shell command (`riff-tool.ts`): `runAgent` writes a launcher per run, puts it on PATH and allows it (`shell(riff:*)`). riff-mcp started with `--run` tells Riff it started (`tools_ready`); an MCP-only agent that answers without starting it gets a note saying it had no board tools.
 - `library.ts`, `boardFile.ts`: `.riff` files on disk.
 
 ## House rules

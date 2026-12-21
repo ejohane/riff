@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+// A stand-in for Copilot at a company whose Copilot policy turns MCP servers
+// off: it warns, ignores the MCP servers it's handed, and can only use the
+// shell, and only for commands an --allow-tool rule allows (as -p runs do).
+// Asked to draw, it uses Riff through the `riff` command, the way Copilot
+// would: reads the screen, then creates items with apply_ops.
+import { execSync } from 'node:child_process'
+import { appendFileSync } from 'node:fs'
+
+const argv = process.argv.slice(2)
+if (argv[0] === 'help') process.exit(0)
+const flag = (n) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : undefined)
+const allowed = argv.flatMap((a, i) => (argv[i - 1] === '--allow-tool' ? [a] : []))
+const prompt = flag('-p') ?? ''
+const log = (o) => process.env.RIFF_STANDIN_LOG && appendFileSync(process.env.RIFF_STANDIN_LOG, JSON.stringify({ agent: 'copilot-no-mcp', ...o }) + '\n')
+console.error("Warning: Third-party MCP servers are disabled by your organization's Copilot policy")
+const said = (prompt.split('\nThey said:\n')[1] ?? '').split('\n')[0].trim()
+const board = /Pass board "([^"]+)"/.exec(prompt)?.[1]
+const sh = (cmd, input) => {
+  if (!allowed.includes('shell(riff:*)')) throw new Error(`Permission denied: ${cmd}`)
+  log({ shell: cmd })
+  return execSync(cmd, { input, encoding: 'utf8', cwd: process.cwd() })
+}
+let reply
+try {
+  if (!/`riff`/.test(prompt)) reply = "I can't reach the board from here: the Riff tools aren't available."
+  else if (/draw|diagram/i.test(said)) {
+    const list = sh('riff list')
+    if (!/apply_ops/.test(list)) throw new Error('no apply_ops in riff list')
+    const view = sh(`riff get_view '${JSON.stringify({ board })}'`)
+    log({ view: view.slice(0, 300) })
+    let c = { x: 0, y: 0 }
+    try {
+      const v = JSON.parse(view)
+      const b = v.viewport ?? v.view ?? v.visible
+      if (b && typeof b.x === 'number') c = { x: b.x + (b.w ?? 0) / 2, y: b.y + (b.h ?? 0) / 2 }
+    } catch {}
+    const names = ['Tool Gateway', 'Harness', 'Durable Execution', 'Agent API']
+    const ops = names.map((text, i) => ({ op: 'create', ref: `n${i}`, type: 'shape', x: c.x - 520 + i * 270, y: c.y - 60, w: 220, h: 110, text }))
+    for (let i = 0; i < names.length - 1; i++) ops.push({ op: 'create', type: 'arrow', from: `$n${i}`, to: `$n${i + 1}` })
+    const out = sh(`riff apply_ops -`, JSON.stringify({ board, ops }))
+    log({ applied: out.slice(0, 200) })
+    reply = `Drew your platform as four boxes, **${names.join(' → ')}**, using the riff command (MCP is off here).`
+  } else reply = `Copilot here. You said "${said}".`
+} catch (e) {
+  reply = `Something went wrong: ${e.message}`
+}
+console.log(reply)
