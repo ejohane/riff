@@ -127,6 +127,8 @@ export interface EmbedItem extends ItemBase {
 export interface DocItem extends ItemBase {
   type: 'doc'
   /** Rich text lives in a Y.XmlFragment under the item's `content` key. */
+  /** The name given from the breadcrumb. Without one, a document goes by its first line. */
+  title?: string
 }
 
 /** A board inside the board: a titled area that holds its own items. */

@@ -554,6 +554,7 @@ export class Renderer {
     if (it.type === 'link') return it.title || it.url
     if (it.type === 'file' || it.type === 'media' || it.type === 'pdf' || it.type === 'image') return it.name
     if (it.type === 'doc') {
+      if (it.title) return it.title
       const f = this.board.docContent(it.id)
       const first = f?.toArray()[0]
       const t = first ? first.toString().replace(/<[^>]+>/g, '').trim() : ''
