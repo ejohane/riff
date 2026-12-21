@@ -572,9 +572,20 @@ export class Buddy {
     this.chat.style.transform = `translate(${Math.round(pick.x)}px, ${Math.round(y)}px)`
   }
 
+  /**
+   * The box you type in grows with what you write (up to 140px, then it
+   * scrolls). The chat grows upward from where it sits, so its bottom, the box
+   * and the send button stay on screen; the messages above give up room first.
+   */
   private autosize() {
+    const log = this.logEl
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40
+    const before = this.input.offsetHeight
     this.input.style.height = 'auto'
     this.input.style.height = Math.min(140, this.input.scrollHeight) + 'px'
+    if (this.input.offsetHeight === before) return
+    this.placeChat()
+    if (atBottom) log.scrollTop = log.scrollHeight
   }
 
   /** What you are looking at and pointing at, sent with what you say. */
