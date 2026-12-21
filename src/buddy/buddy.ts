@@ -45,6 +45,14 @@ const DWELL_MS = 220
 const HIDDEN_KEY = 'riff:buddy-hidden'
 /** Things it never sits on. The map it sits on top of; bars along the bottom it sits above. */
 const OBSTACLES = '.riff-toolbar, .riff-style, .riff-docbar, .riff-pagebar'
+/** Bars the open conversation never covers, top and bottom, plus the map and its own button. */
+const CHAT_AVOIDS = `${OBSTACLES}, .riff-topbar, .riff-boardchip, .riff-crumbs, .riff-live, .riff-minimap, .riff-buddy-dock`
+/** Space kept between the conversation and a bar. */
+const GAP = 8
+/** Less free height than this above the button and the conversation tries beside the map. */
+const ROOMY = 300
+/** Shorter than this and the conversation is hardly usable; it never goes below it. */
+const MIN_CHAT = 160
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
   const e = document.createElement(tag)
@@ -505,17 +513,53 @@ export class Buddy {
     if (document.activeElement === this.input) this.app.renderer.root.focus({ preventScroll: true })
   }
 
-  /** The conversation opens just above and to the left of home, like a speech bubble. */
+  /**
+   * The conversation opens just above and to the left of home, like a speech
+   * bubble. It never covers Riff's bars: it fits in the free space between them
+   * and gets shorter (its messages scroll) when space is tight. When a tall map
+   * or a short window leaves too little room above home, it opens to the left
+   * of the map instead.
+   */
   private placeChat() {
     if (this.chat.hidden) return
     const W = window.innerWidth
     const H = window.innerHeight
     const cw = Math.min(360, W - 20)
-    const ch = Math.min(this.chat.offsetHeight || 260, H - 40)
     const h = this.home
-    const x = Math.max(10, Math.min(W - cw - 10, h.x + DOCK / 2 - cw))
-    const y = Math.max(10, h.y - DOCK / 2 - 12 - ch)
-    this.chat.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
+    const bars: DOMRect[] = []
+    for (const e of this.container.querySelectorAll(CHAT_AVOIDS)) {
+      if (e === this.chat) continue
+      const b = e.getBoundingClientRect()
+      if (b.width > 0 && b.height > 0) bars.push(b)
+    }
+    /** The free stretch of a column that ends at or above `bottom`. */
+    const space = (x: number, bottom: number) => {
+      const across = bars.filter((b) => b.left < x + cw && b.right > x)
+      let bot = Math.min(bottom, H - 10)
+      for (let i = 0; i < 6; i++) {
+        const cut = across.find((b) => b.top - GAP < bot && b.bottom + GAP > bot)
+        if (!cut) break
+        bot = cut.top - GAP
+      }
+      let top = 10
+      for (const b of across) if (b.bottom <= bot) top = Math.max(top, b.bottom + GAP)
+      return { x, top, bottom: bot, room: bot - top }
+    }
+    const above = space(Math.max(10, Math.min(W - cw - 10, h.x + DOCK / 2 - cw)), h.y - DOCK / 2 - 12)
+    let pick = above
+    if (above.room < ROOMY) {
+      const map = this.container.querySelector('.riff-minimap')?.getBoundingClientRect()
+      const right = Math.min(h.x - DOCK / 2, map && map.width ? map.left : Infinity) - 12
+      if (right - cw >= 10) {
+        const beside = space(right - cw, H - 10)
+        if (beside.room > above.room) pick = beside
+      }
+    }
+    const room = Math.max(MIN_CHAT, pick.room)
+    this.chat.style.maxHeight = Math.min(520, room) + 'px'
+    const ch = Math.min(this.chat.offsetHeight || 260, room)
+    const y = Math.max(10, pick.bottom - ch)
+    this.chat.style.transform = `translate(${Math.round(pick.x)}px, ${Math.round(y)}px)`
   }
 
   private autosize() {
