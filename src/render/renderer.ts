@@ -457,6 +457,15 @@ export class Renderer {
     this.schedule()
   }
 
+  /**
+   * The item you are inside, and everything it sits in: the ground you are
+   * drawing on, not something to select, snap to or attach an arrow to.
+   */
+  aroundFocus(it: Item) {
+    const f = this.state.focus.peek()
+    return !!f && (it.id === f || this.board.ancestors(f).some((a) => a.id === it.id))
+  }
+
   /** Items outside the nested board you are in can't be picked, as in full screen. */
   outsidePage(it: Item) {
     const b = this.boardShown
@@ -610,7 +619,7 @@ export class Renderer {
     for (const id of ids) {
       if (id === exclude) continue
       const it = this.board.get(id)
-      if (!it || it.type === 'ink' || it.type === 'arrow' || this.outsideFullscreen(it) || this.outsidePage(it)) continue
+      if (!it || it.type === 'ink' || it.type === 'arrow' || this.outsideFullscreen(it) || this.outsidePage(it) || this.aroundFocus(it)) continue
       const l = toLocal(it, p)
       if (l.x < it.x || l.y < it.y || l.x > it.x + it.w || l.y > it.y + it.h) continue
       if (!best || it.z > best.z) best = it
@@ -623,7 +632,7 @@ export class Renderer {
     const out: string[] = []
     for (const id of this.index.query(box)) {
       const it = this.board.get(id)
-      if (!it || it.locked || this.outsideFullscreen(it) || this.outsidePage(it)) continue
+      if (!it || it.locked || this.outsideFullscreen(it) || this.outsidePage(it) || this.aroundFocus(it)) continue
       if (it.type === 'ink') {
         if (!inkIntersectsBox(it, box)) continue
       } else if (it.type === 'arrow') {

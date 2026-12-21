@@ -171,7 +171,7 @@ export class SelectTool implements Tool {
     for (const id of renderer.index.query(camera.viewportWorld())) {
       if (exclude.has(id)) continue
       const it = board.get(id)
-      if (!it || it.type === 'arrow' || it.type === 'ink') continue
+      if (!it || it.type === 'arrow' || it.type === 'ink' || renderer.aroundFocus(it) || renderer.outsidePage(it)) continue
       out.push(itemBox(it))
     }
     return out
@@ -479,7 +479,7 @@ export class ShapeTool implements Tool {
       const targets = [...renderer.index.query(camera.viewportWorld())]
         .filter((id) => id !== this.created)
         .map((id) => board.get(id))
-        .filter((i): i is Item => !!i && i.type !== 'arrow' && i.type !== 'ink')
+        .filter((i): i is Item => !!i && i.type !== 'arrow' && i.type !== 'ink' && !renderer.aroundFocus(i) && !renderer.outsidePage(i))
         .map(itemBox)
       const r = snapPoint(pt, targets, 6 / camera.z, state.grid.peek() ? GRID : 0)
       pt = r.p
