@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import type { Board } from '../src/core/board'
 import { CommentStore, type CommentThread } from '../src/comments/model'
 import { commentContext, commentPrompt, contextSignature, followUpPrompt, type SentContext } from '../src/comments/prompt'
-import { chosenAgent, riffMcpCommand, runAgent, type Agent, type Running } from './agents'
+import { agentLabel, chosenAgent, riffMcpCommand, runAgent, type Agent, type Running } from './agents'
 
 export interface RunnerHost {
   boardName: () => string
@@ -92,7 +92,7 @@ export class CommentRunner {
     // Claim the thread before anything slow, so a second change doesn't start a second run.
     const placeholder: Running = { done: Promise.resolve({ text: '' }), stop: () => {} }
     this.running.set(t.id, placeholder)
-    this.store.set(t.id, { status: 'thinking', agent: agent.name, error: undefined })
+    this.store.set(t.id, { status: 'thinking', agent: agentLabel(agent), error: undefined })
     await slot()
     let current: Running = placeholder
     try {
@@ -127,7 +127,7 @@ export class CommentRunner {
       const sent = contextSignature(commentContext(this.store, fresh, board))
       writeFileSync(join(cwd, 'prompt.txt'), prompt)
       const started = Date.now()
-      this.host.log(`comment ${t.id}: asking ${agent.name}${resume ? ' (follow-up)' : ''}`)
+      this.host.log(`comment ${t.id}: asking ${agentLabel(agent)}${resume ? ' (follow-up)' : ''}`)
       const req = { prompt, cwd, image, mcp, resume, sessionName: `riff-${t.id}` }
       current = runAgent(agent, req)
       this.running.set(t.id, current)
@@ -147,7 +147,7 @@ export class CommentRunner {
       if (this.running.get(t.id) !== current) return
       this.running.delete(t.id)
       writeFileSync(stateFile, JSON.stringify({ agent: agent.id, session: reply.session, sent }))
-      this.store.add(t.id, 'agent', reply.text, { by: agent.name })
+      this.store.add(t.id, 'agent', reply.text, { by: agentLabel(agent) })
       this.host.log(`comment ${t.id}: ${agent.name} answered in ${((Date.now() - started) / 1000).toFixed(1)} s`)
     } catch (e) {
       if (this.running.get(t.id) !== current) return

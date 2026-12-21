@@ -62,8 +62,16 @@
 .riff-buddy-head b { font-weight: 650; }
 .riff-buddy-head .who { color: #8a8a90; font-size: 12px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .riff-buddy-head .who:has(select:not([hidden])) { display: flex; align-items: center; gap: 2px; overflow: visible; }
+/* With both pickers (agent and model) the header gets a second line for them. */
+.riff-buddy-head:has(.riff-model:not([hidden])) { flex-wrap: wrap; row-gap: 2px; }
+.riff-buddy-head:has(.riff-model:not([hidden])) .who { order: 10; flex-basis: 100%; margin-left: 10px; }
+.riff-buddy-head:has(.riff-model:not([hidden])) .riff-buddy-dot + b { flex: 1; }
 .riff-buddy-head .riff-buddy-agent { flex: 0 1 auto; min-width: 0; font: inherit; color: #55555c; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 1px 2px; max-width: 150px; cursor: pointer; }
 .riff-buddy-head .riff-buddy-agent:hover, .riff-buddy-head .riff-buddy-agent:focus-visible { border-color: #d8d8de; background: #fff; }
+.riff-buddy-head .riff-model { display: inline-flex; min-width: 0; flex: 0 1 auto; }
+.riff-buddy-head .riff-model select { min-width: 0; font: inherit; color: #8a8a90; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 1px 2px; max-width: 200px; cursor: pointer; }
+.riff-buddy-head .riff-model select:hover, .riff-buddy-head .riff-model select:focus-visible { border-color: #d8d8de; background: #fff; color: #55555c; }
+.riff-buddy-head .riff-model input { font: inherit; width: 220px; border: 1px solid #d8d8de; border-radius: 6px; padding: 1px 4px; }
 .riff-buddy-head button { all: unset; cursor: pointer; padding: 4px 8px; border-radius: 8px; color: #555; font-size: 12px; }
 .riff-buddy-head button:hover { background: #f3f3f5; }
 .riff-buddy-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--buddy); box-shadow: 0 0 10px var(--buddy); flex: none; }
@@ -110,3 +118,6 @@
   background: var(--you, #2f6bff); color: #fff; font: 14px/1.35 system-ui, -apple-system, sans-serif;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 6px 18px rgba(20, 40, 120, 0.25);
 }
+.riff-model[hidden], .riff-model [hidden] { display: none !important; }
+.riff-buddy-head .riff-buddy-agent, .riff-buddy-head .riff-model select { field-sizing: content; }
+.riff-buddy-note { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -9,7 +9,7 @@ export default defineConfig({
     baseURL: 'http://localhost:4173',
     viewport: { width: 1400, height: 860 },
     trace: 'off',
-    video: process.env.RIFF_VIDEO ? 'on' : 'off',
+    video: process.env.RIFF_VIDEO ? { mode: 'on', size: { width: 1280, height: 800 } } : 'off',
   },
   webServer: {
     command: 'npm run build && npx vite preview --port 4173 --strictPort',

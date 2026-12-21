@@ -64,7 +64,7 @@ the folder can't do it, or when the person asks for a change to Riff itself.
 - `host.ts`: `RiffHost`, the HTTP and WebSocket side: `/riff/tool` (local programs only), `/riff/sync`, library, unfurl, agents, `/riff/home`.
 - `riff-mcp.ts`: the stdio MCP server agents install; it forwards to the running Riff, or starts its own.
 - `riffHome.ts`: watches `~/.riff`, compiles TypeScript with esbuild, streams changes over SSE, keeps the git history, and the agent file API.
-- `comments.ts` + `agents.ts`: answer comments by running Claude Code, Copilot, pi or any command in the background.
+- `comments.ts` + `agents.ts`: answer comments by running Claude Code, Copilot, pi or any command in the background. The agent and a model per agent are picked in Riff and kept in `~/.riff/agent.json`; `/riff/agents/models` asks the agent's own command line for its models (`copilot help config`, `pi --list-models`; Claude Code gets its aliases).
 - `library.ts`, `boardFile.ts`: `.riff` files on disk.
 
 ## House rules

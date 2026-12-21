@@ -3,6 +3,7 @@ import type { App } from '../app'
 import { itemBox } from '../core/board'
 import { boxUnion, type Box, type Vec } from '../core/geom'
 import { formatReply } from '../comments/format'
+import { ModelPicker, type AgentEntry } from '../ui/modelPicker'
 
 /**
  * Your agent in the app. Between jobs it rests as a small button in the
@@ -35,7 +36,7 @@ export interface BuddyState {
   /** Whether that agent can use the app (has the Riff tools). */
   tools?: boolean
   /** Who can answer, for the picker (from a Riff server that has one). */
-  agents?: { current: string; agents: { id: string; name: string; available: boolean }[] }
+  agents?: { current: string; agents: AgentEntry[] }
 }
 
 /** The button's size, in px. */
@@ -81,6 +82,7 @@ export class Buddy {
   private sendBtn: HTMLButtonElement
   private whoEl: HTMLSpanElement
   private pickEl: HTMLSelectElement
+  private modelPick!: ModelPicker
   private callBtn: HTMLButtonElement
   private offEl: HTMLDivElement
 
@@ -148,6 +150,14 @@ export class Buddy {
     this.pickEl.hidden = true
     this.pickEl.addEventListener('change', () => void this.chooseAgent(this.pickEl.value))
     this.whoEl.append(this.pickEl)
+    // And which model it uses (same file).
+    this.modelPick = new ModelPicker(
+      'buddy-model',
+      () => {
+        /* the server tells every tab (this one too) */
+      },
+      (m) => this.say(m, 'hint', 5000),
+    )
     const fresh = el('button', '', 'New chat')
     fresh.title = 'Start a new conversation'
     fresh.addEventListener('click', () => this.send?.({ t: 'buddy-new' }))
@@ -703,7 +713,8 @@ export class Buddy {
       }
       this.pickEl.value = c.current
       this.pickEl.hidden = false
-      this.whoEl.replaceChildren('· ', this.pickEl, note)
+      this.modelPick.update(c.agents.find((a) => a.id === c.current))
+      this.whoEl.replaceChildren('· ', this.pickEl, this.modelPick.el, el('span', 'riff-buddy-note', note))
       this.whoEl.title = s.agent ? `Answered by ${s.agent}${note}` : ''
     } else {
       this.pickEl.hidden = true

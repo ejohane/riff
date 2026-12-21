@@ -93,7 +93,7 @@ describe('companion', () => {
     process.env.RIFF_HOME = mkdtempSync(join(tmpdir(), 'riff-buddy-pick-'))
     const mk = (id: Agent['id'], name: string): Agent => ({ id, name, tools: false, resumes: false, call: () => ({ cmd: process.execPath, args: ['-e', 'console.log("hi from ' + name + '")'] }), read: (o) => ({ text: o.trim() }) })
     let picked = mk('copilot', 'GitHub Copilot')
-    const choice = () => ({ current: picked.id, agents: [{ id: 'claude' as const, name: 'Claude Code', available: true }, { id: 'copilot' as const, name: 'GitHub Copilot', available: true }] })
+    const choice = () => ({ current: picked.id, agents: [{ id: 'claude' as const, name: 'Claude Code', available: true, models: true, model: '' }, { id: 'copilot' as const, name: 'GitHub Copilot', available: true, models: true, model: '' }] })
     const states: BuddyState[] = []
     const host = { url: () => 'http://x', log: () => {}, broadcast: (s: BuddyState) => states.push(s) }
     const r = new BuddyRunner(host, () => picked, choice)

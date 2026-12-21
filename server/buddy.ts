@@ -16,7 +16,7 @@ import type { Board } from '../src/core/board'
 import { summarize } from '../src/agent/boardTools'
 import { LIBRARY_GUIDE } from '../src/agent/libraryTools'
 import { itemBox } from '../src/core/board'
-import { agentList, chosenAgent, riffMcpCommand, runAgent, type Agent, type AgentChoice, type Running } from './agents'
+import { agentLabel, agentList, chosenAgent, riffMcpCommand, runAgent, type Agent, type AgentChoice, type Running } from './agents'
 
 export type BuddyWho = 'person' | 'agent' | 'action' | 'error'
 export interface BuddyMessage {
@@ -117,7 +117,7 @@ export class BuddyRunner {
       /* none */
     }
     // The label follows the current pick, not the last agent that answered.
-    return { ...this.state, agent: agent?.name ?? this.state.agent, tools: agent ? agent.tools || agent.id === 'none' : undefined, agents }
+    return { ...this.state, agent: agent ? agentLabel(agent) : this.state.agent, tools: agent ? agent.tools || agent.id === 'none' : undefined, agents }
   }
 
   /** Someone picked another agent: show it in every tab, and don't carry the old agent's conversation on. */
@@ -175,7 +175,7 @@ export class BuddyRunner {
     const agent = this.pick()
     const history = this.state.messages.filter((m) => m.who === 'person' || m.who === 'agent').slice(-12)
     this.add('person', text)
-    this.state.agent = agent.name
+    this.state.agent = agentLabel(agent)
     this.state.status = agent.id === 'none' ? 'waiting' : 'thinking'
     this.changed()
     if (agent.id === 'none') return
@@ -198,7 +198,7 @@ export class BuddyRunner {
       const resume = agent.resumes && this.session?.agent === agent.id ? this.session.id : null
       const prompt = buddyPrompt(text, ctx, where, { image, tools: !!mcp, history: resume ? [] : history, followUp: !!resume })
       writeFileSync(join(cwd, 'prompt.txt'), prompt)
-      this.host.log(`buddy: asking ${agent.name}${resume ? ' (carrying on)' : ''}`)
+      this.host.log(`buddy: asking ${agentLabel(agent)}${resume ? ' (carrying on)' : ''}`)
       const req = { prompt, cwd, image, mcp, resume, sessionName: 'riff-buddy' }
       this.running = runAgent(agent, req)
       let reply
@@ -215,7 +215,7 @@ export class BuddyRunner {
       if (run !== this.runId) return
       this.running = null
       if (reply.session) this.session = { agent: agent.id, id: reply.session }
-      this.add('agent', reply.text, agent.name)
+      this.add('agent', reply.text, agentLabel(agent))
       this.state.status = 'idle'
       this.changed()
       this.host.log(`buddy: ${agent.name} answered in ${((Date.now() - started) / 1000).toFixed(1)} s`)
