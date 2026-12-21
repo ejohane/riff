@@ -1,7 +1,7 @@
 import type { Board, Item } from '../core/board'
 import { itemBox } from '../core/board'
 import { itemTypeOf, type SvgKit } from '../core/itemTypes'
-import { assetData, toBase64 } from '../core/assets'
+import { assetData, toBase64, urlMode } from '../core/assets'
 import { dashArray } from '../core/arrows'
 import { boxUnion } from '../core/geom'
 import { shapePath } from '../core/shapes'
@@ -225,7 +225,8 @@ export const exportSvg = (board: Board, items?: Item[], opts: { padding?: number
 export const svgToPng = async (svg: string, width: number, height: number, scale = 2): Promise<Blob> => {
   const max = 8192
   const s = Math.min(scale, max / width, max / height)
-  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+  const blobs = !urlMode.data
+  const url = blobs ? URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })) : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
   try {
     const img = new Image()
     img.decoding = 'async'
@@ -238,6 +239,6 @@ export const svgToPng = async (svg: string, width: number, height: number, scale
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
     return await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('PNG encode failed'))), 'image/png'))
   } finally {
-    URL.revokeObjectURL(url)
+    if (blobs) URL.revokeObjectURL(url)
   }
 }

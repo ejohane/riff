@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "riff": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${workspaceFolder}/dist-server/riff-mcp.mjs"]
+    }
+  }
+}

@@ -129,6 +129,17 @@ Then add it to your agent, once:
 | VS Code (Copilot) | `.vscode/mcp.json`: `{ "servers": { "riff": { "type": "stdio", "command": "node", "args": ["/path/to/riff/dist-server/riff-mcp.mjs"] } } }` |
 | Copilot CLI / Copilot app | `/mcp add` in the CLI (command `node`, the same args); the Copilot app picks up CLI servers |
 
+### The board inside Claude and Copilot
+
+In chat apps that show [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (Claude desktop and web, VS Code's Copilot chat, the GitHub Copilot app, ChatGPT), asking for the board shows the board itself in the conversation: the whole Riff, live and editable. You draw on it in the chat, the agent changes it with its tools, and the same board open in your browser follows along, both ways. **Full screen** gives it the whole chat window; **Open in browser** opens it in your Riff.
+
+- Nothing extra to set up: it is the same `riff-mcp` entry as above. Ask "show me the board" (the agent calls `open_board`). Claude asks once whether to show it.
+- `npm run build` (or `npm run dev`) also builds the view into `dist-mcp/board.html`, one self-contained file that `riff-mcp` hands to the chat app as `ui://riff/board.html`.
+- The view runs in the chat app's sandbox, which allows it no network, so it never connects to Riff directly: it calls `riff_link`, a tool only the view can use (never the model), and `riff-mcp` passes that to the running Riff, which treats the view like one more browser tab. So it works wherever `riff-mcp` runs on the same computer as Riff.
+- Claude Code and the Copilot CLI don't show MCP Apps: there it stays tools and a link.
+- Chat apps that only reach servers over the internet (claude.ai in a browser, ChatGPT) need `riff-mcp --http 3001` behind an HTTPS tunnel, added as a custom connector. The desktop apps and VS Code run `riff-mcp` themselves and need nothing more.
+- Not yet: PDFs show as cards in the chat (their renderer can't start in the sandbox), live websites inside the board need the chat app to allow framing them, and the view keeps no copy of its own (the board lives in your Riff).
+
 The pill in the top right of the board says **Live** while the tab is connected and flashes when the agent changes something.
 
 - **Which Riff:** the one with the board you used last, then any you started. `--url http://localhost:5173` pins it to one address. If none is running, `riff-mcp` brings one up itself, and moves over when you start yours.
@@ -139,7 +150,7 @@ The pill in the top right of the board says **Live** while the tab is connected 
 
 | Tool | What it does |
 | --- | --- |
-| `open_board` | The link to the live board (optionally opens your browser) |
+| `open_board` | Shows the live board: in the conversation, in chat apps that show MCP Apps; and the link to it (optionally opens your browser) |
 | `list_boards` | The boards in this Riff, and which are open |
 | `read_board` | Items as structured data: positions, text, colours, arrow ends, document text as markdown. Reads one level, or inside any board, document or embed in its own coordinates |
 | `find_items` | Search every depth by text or type |

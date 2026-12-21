@@ -31,6 +31,8 @@ export default defineConfig({
   plugins: [riffHost()],
   // Tests run several dev servers at once; each gets its own cache.
   cacheDir: process.env.RIFF_VITE_CACHE,
+  // Only the app's own page: dist-mcp/board.html is a build output, not an entry.
+  optimizeDeps: { entries: ['index.html'] },
   build: { target: 'es2022', sourcemap: true },
   test: { environment: 'node', include: ['tests/**/*.test.ts'] },
 } as any)

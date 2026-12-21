@@ -62,7 +62,8 @@ the folder can't do it, or when the person asks for a change to Riff itself.
 
 **Server** (`server/`)
 - `host.ts`: `RiffHost`, the HTTP and WebSocket side: `/riff/tool` (local programs only), `/riff/sync`, library, unfurl, agents, `/riff/home`.
-- `riff-mcp.ts`: the stdio MCP server agents install; it forwards to the running Riff, or starts its own.
+- `riff-mcp.ts`: the stdio MCP server agents install; it forwards to the running Riff, or starts its own. `--http <port>` serves MCP over HTTP instead (`mcpHttp.ts`).
+- `mcpView.ts` + `link.ts`, `src/mcp/`: the live board inside chat apps (MCP Apps). `open_board` carries `ui://riff/board.html`, which is `dist-mcp/board.html` (`npm run build:view`, `vite.view.config.ts`: the whole app in one file). The view has no network: it syncs through the app-only tool `riff_link`, a long poll that `link.ts` turns into a WebSocket look-alike, so to a `Room` it is one more tab. Proof recording: `scripts/record-chat.mjs` (MCP Apps reference host).
 - `riffHome.ts`: watches `~/.riff`, compiles TypeScript with esbuild, streams changes over SSE, keeps the git history, and the agent file API.
 - `comments.ts` + `agents.ts`: answer comments by running Claude Code, Copilot, pi or any command in the background.
 - `library.ts`, `boardFile.ts`: `.riff` files on disk.

@@ -37,6 +37,7 @@ import { boxUnion } from '../src/core/geom'
 import { copyItems } from '../src/agent/copyItems'
 import { itemLink, outlineBoard, searchLibrary, type LibraryBoard } from '../src/agent/libraryTools'
 import type { SearchCache } from '../src/nav/search'
+import { LINK_MAX_WAIT_MS, LinkSessions, type LinkFrame } from './link'
 
 export const boardsDir = () => resolve(process.env.RIFF_BOARDS ?? join(homedir(), 'boards'))
 export const hostsDir = () => join(process.env.RIFF_HOME ?? join(homedir(), '.riff'), 'hosts')
@@ -196,6 +197,8 @@ export class RiffHost {
   readonly buddy: BuddyRunner
   /** ~/.riff: settings and extensions, watched, with a history. */
   readonly home: RiffHome
+  /** Board views inside chat apps (MCP Apps), which reach Riff only through riff-mcp. */
+  private links = new LinkSessions()
 
   constructor(
     readonly kind: HostKind,
@@ -250,6 +253,7 @@ export class RiffHost {
     if (this.note) rmSync(this.note, { force: true })
     this.buddy.stop()
     this.home.close()
+    this.links.close()
     for (const r of this.rooms.values()) {
       r.comments?.close()
       r.file.close()
@@ -674,6 +678,7 @@ export class RiffHost {
         return json({ ...searchLibrary(this.libraryBoards(), { queries, boards: Array.isArray(args.boards) ? args.boards.map((b: unknown) => this.boardName(String(b))) : undefined, type: args.type, limit: args.limit }), ...LINK_HELP })
       }
       if (name === 'copy_items') return await this.copy(args)
+      if (name === 'riff_link') return await this.link(args)
       const { board: wanted, ...input } = args
       const target = wanted ? this.boardName(String(wanted)) : this.currentBoard()
       // Reading a board nobody has open doesn't open it: it is read from its file, as it is.
@@ -685,6 +690,32 @@ export class RiffHost {
     } catch (e) {
       return { isError: true, content: [{ type: 'text', text: (e as Error).message }] }
     }
+  }
+
+  /**
+   * A board view inside a chat app (see link.ts). `open` joins it to a board
+   * like a browser tab; after that it sends what it has (`send`) and picks up
+   * what is waiting for it, holding on up to `wait` ms for news.
+   */
+  private async link(args: Record<string, any>): Promise<ToolResult> {
+    if (args.open) {
+      const name = args.board ? this.boardName(String(args.board)) : this.currentBoard()
+      const room = this.room(name)
+      const sock = this.links.open()
+      room.join(sock as unknown as WebSocket)
+      this.log(`a chat app is showing board "${name}"`)
+      return json({ session: sock.id, board: name, url: this.boardUrl(name), frames: await sock.take(0) })
+    }
+    const sock = this.links.get(String(args.session ?? ''))
+    // Riff restarted, or the view was quiet too long: it opens again.
+    if (!sock) return { isError: true, content: [{ type: 'text', text: 'gone' }] }
+    if (args.close) {
+      sock.close()
+      return json({ closed: true })
+    }
+    if (Array.isArray(args.send)) sock.receive(args.send as LinkFrame[])
+    const wait = Math.max(0, Math.min(LINK_MAX_WAIT_MS, Number(args.wait) || 0))
+    return json({ frames: await sock.take(wait) })
   }
 
   private async boardTool(room: Room, name: string, input: Record<string, any>): Promise<ToolResult> {

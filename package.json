@@ -6,7 +6,9 @@
   "description": "Riff: an infinite canvas for thinking with an AI",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && npm run build:server",
+    "predev": "npm run build:view",
+    "build": "tsc --noEmit && vite build && npm run build:view && npm run build:server",
+    "build:view": "vite build -c vite.view.config.ts --logLevel warn",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -16,6 +18,7 @@
     "mcp": "node dist-server/riff-mcp.mjs"
   },
   "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.7.5",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@preact/signals-core": "^1.15.0",
     "@tiptap/core": "^3.35.3",

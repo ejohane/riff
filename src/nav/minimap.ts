@@ -250,7 +250,8 @@ export class Minimap {
     const H = this.H
     g.setTransform(1, 0, 0, 1, 0, 0)
     g.clearRect(0, 0, this.canvas.width, this.canvas.height)
-    g.drawImage(this.layer, 0, 0)
+    // A map with no room yet (a view still being sized) has an empty layer.
+    if (this.layer.width && this.layer.height) g.drawImage(this.layer, 0, 0)
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
     // Dim everything but what's on screen, then frame it.
     const v = this.viewRect()
