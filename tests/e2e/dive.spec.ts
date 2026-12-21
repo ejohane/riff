@@ -180,6 +180,71 @@ test.describe('semantic zoom and boards inside boards', () => {
     expect(await focus(page)).toBeNull()
   })
 
+  test('inside a nested board it becomes the board, as a document becomes a page; zoom out and the board around it comes back', async ({ page }) => {
+    await demo(page)
+    const launch = await byText(page, 'Launch plan')
+    const note = await byText(page, 'Zoom into any card: it opens up. Keep zooming and you are inside it.')
+    const look = () =>
+      page.evaluate(([b, n]) => {
+        const el = document.querySelector(`[data-id="${b}"]`) as HTMLElement
+        const cs = getComputedStyle(el)
+        return {
+          outside: Number(getComputedStyle(document.querySelector(`[data-id="${n}"]`)!).opacity),
+          bar: Number(getComputedStyle(el.querySelector('.riff-board-bar')!).opacity),
+          background: cs.backgroundColor,
+          border: cs.borderTopColor,
+        }
+      }, [launch, note])
+    const before = await look()
+    expect(before.outside).toBe(1)
+    expect(before.bar).toBe(1)
+    const b = await screenBox(page, launch)
+    await page.mouse.dblclick(b.x + b.w / 2, b.y + b.h * 0.03)
+    await page.waitForTimeout(900)
+    expect(await focus(page)).toBe(launch)
+    const inside = await look()
+    // The board around is gone, and so are this board's tint, edge and title bar.
+    expect(inside.outside).toBe(0)
+    expect(inside.bar).toBe(0)
+    expect(inside.background).toMatch(/(, 0\)|\/ 0\))$|transparent/)
+    expect(inside.border).toMatch(/(, 0\)|\/ 0\))$|transparent/)
+    await expect(page.locator('[data-testid=crumbs]')).toHaveText(/Board›Launch plan/)
+    // What is outside can't be picked, and Select all means everything on this board.
+    await page.evaluate((n) => {
+      const a = (window as any).__riff.app
+      const it = a.board.get(n)
+      ;(window as any).__hit = a.renderer.hitTest({ x: it.x + it.w / 2, y: it.y + it.h / 2 })?.id ?? null
+    }, note)
+    expect(await page.evaluate(() => (window as any).__hit)).toBeNull()
+    await page.keyboard.press('ControlOrMeta+a')
+    const sel: string[] = await page.evaluate(() => [...(window as any).__riff.app.state.selection.peek()])
+    const mine: string[] = await page.evaluate((id) => (window as any).__riff.app.board.withDescendants([id]).filter((i: string) => i !== id), launch)
+    expect(sel.sort()).toEqual(mine.sort())
+    await page.keyboard.press('Escape')
+    // Zooming out part way, the board around it starts to come back before you leave.
+    await page.evaluate((id) => {
+      const a = (window as any).__riff.app
+      const it = a.board.get(id)
+      const v = a.camera.viewport.peek()
+      const z = (0.62 * v.w) / it.w
+      a.camera.set({ x: v.w / 2 / z - (it.x + it.w / 2), y: v.h / 2 / z - (it.y + it.h / 2), z })
+    }, launch)
+    await page.waitForTimeout(400)
+    expect(await focus(page)).toBe(launch)
+    const half = await look()
+    expect(half.outside).toBeGreaterThan(0.2)
+    expect(half.outside).toBeLessThan(0.8)
+    await page.keyboard.down('Control')
+    for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 30)
+    await page.keyboard.up('Control')
+    await page.waitForTimeout(600)
+    expect(await focus(page)).toBeNull()
+    const after = await look()
+    expect(after.outside).toBe(1)
+    expect(after.bar).toBe(1)
+    expect(after.background).not.toMatch(/(, 0\)|\/ 0\))$|transparent/)
+  })
+
   test('duplicating a board copies everything inside it', async ({ page }) => {
     await demo(page)
     const launch = await byText(page, 'Launch plan')

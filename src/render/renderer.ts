@@ -46,6 +46,10 @@ export const CARD_WIDTH: Partial<Record<Item['type'], number>> = { doc: 160, emb
 export const cardWidth = (it: Item): number | undefined => CARD_WIDTH[it.type] ?? itemTypeOf(it)?.cardWidth
 /** Grid spacing in world units. */
 export const GRID = 20
+/** Inside a nested board: how much of the window it fills when the board around it has fully gone... */
+export const BOARD_PAGE_FULL = 0.75
+/** ...and when zooming out leaves it, with the board around it fully back. */
+export const BOARD_PAGE_LEAVE = 0.5
 const CARD_KIND: Partial<Record<Item['type'], string>> = { doc: 'Document', embed: 'Embed', link: 'Link', file: 'File', media: 'Video' }
 
 export class Renderer {
@@ -69,6 +73,8 @@ export class Renderer {
   private fsShown: string | null = null
   private pageShown: string | null = null
   private pageFxTimer = 0
+  /** The nested board drawn as the whole board right now (you dived into it). */
+  private boardShown: string | null = null
 
   constructor(
     container: HTMLElement,
@@ -130,6 +136,21 @@ export class Renderer {
       }),
     )
     this.disposers.push(effect(() => this.showPage(state.page.value, state.pageHeight.value)))
+    this.disposers.push(effect(() => this.showBoardPage(this.focusedBoard(state.focus.value))))
+    // How much of the board around a nested board you are in shows: none once
+    // it fills the window, all of it by the time zooming out leaves it.
+    this.disposers.push(
+      effect(() => {
+        const { z } = camera.state.value
+        const { w, h } = camera.viewport.value
+        const id = this.boardShown
+        const it = id ? board.get(id) : undefined
+        if (!it) return
+        const fill = Math.max((it.w * z) / w, (it.h * z) / h)
+        const away = Math.min(1, Math.max(0, (BOARD_PAGE_FULL - fill) / (BOARD_PAGE_FULL - BOARD_PAGE_LEAVE)))
+        this.root.style.setProperty('--away', away.toFixed(3))
+      }),
+    )
     let prevEditing: string | null = null
     this.disposers.push(
       effect(() => {
@@ -399,10 +420,47 @@ export class Renderer {
     this.updateLiveEmbeds()
   }
 
-  /** While a document is open as a page, everything but it and what belongs to it steps back. */
+  /**
+   * While a document is open as a page, or you are inside a nested board,
+   * everything but it and what belongs to it steps back.
+   */
   private offPage(id: string) {
-    const p = this.state.page.peek()
+    const p = this.state.page.peek() ?? this.boardShown
     return !!p && id !== p && !this.board.ancestors(id).some((a) => a.id === p)
+  }
+
+  /** The nested board you are inside, if the item you are in is one. */
+  focusedBoard(focus = this.state.focus.peek()): string | null {
+    return focus && this.board.get(focus)?.type === 'board' ? focus : null
+  }
+
+  /**
+   * Inside a nested board, it becomes the board: its edges, tint and title
+   * bar go and the board around it fades away, as a document becomes a page.
+   * Zoom out and the board around it comes back as you leave.
+   */
+  private showBoardPage(id: string | null) {
+    const prev = this.boardShown
+    if (prev === id) return
+    if (prev) this.views.get(prev)?.el.classList.remove('page-board')
+    this.boardShown = id
+    this.root.classList.toggle('board-page', !!id)
+    if (!id) this.root.style.removeProperty('--away')
+    this.root.classList.add('page-fx')
+    clearTimeout(this.pageFxTimer)
+    this.pageFxTimer = window.setTimeout(() => this.root.classList.remove('page-fx'), 450)
+    for (const m of this.mounted) this.views.get(m)?.el.classList.toggle('page-off', this.offPage(m))
+    if (id) {
+      this.mountNow(id)
+      this.views.get(id)?.el.classList.add('page-board')
+    }
+    this.schedule()
+  }
+
+  /** Items outside the nested board you are in can't be picked, as in full screen. */
+  outsidePage(it: Item) {
+    const b = this.boardShown
+    return !!b && !this.state.page.peek() && it.id !== b && !this.board.ancestors(it.id).some((a) => a.id === b)
   }
 
   /**
@@ -537,7 +595,7 @@ export class Renderer {
       // Inside a board you dived into, its empty space acts like the board around it.
       if (it.type === 'board' && it.id === this.state.focus.peek()) continue
       if (it.parentId && this.hiddenByCard(it.id)) continue
-      if (this.outsideFullscreen(it)) continue
+      if (this.outsideFullscreen(it) || this.outsidePage(it)) continue
       if (!itemHit(it, p, tol)) continue
       best = it
     }
@@ -551,7 +609,7 @@ export class Renderer {
     for (const id of ids) {
       if (id === exclude) continue
       const it = this.board.get(id)
-      if (!it || it.type === 'ink' || it.type === 'arrow' || this.outsideFullscreen(it)) continue
+      if (!it || it.type === 'ink' || it.type === 'arrow' || this.outsideFullscreen(it) || this.outsidePage(it)) continue
       const l = toLocal(it, p)
       if (l.x < it.x || l.y < it.y || l.x > it.x + it.w || l.y > it.y + it.h) continue
       if (!best || it.z > best.z) best = it
@@ -564,7 +622,7 @@ export class Renderer {
     const out: string[] = []
     for (const id of this.index.query(box)) {
       const it = this.board.get(id)
-      if (!it || it.locked || this.outsideFullscreen(it)) continue
+      if (!it || it.locked || this.outsideFullscreen(it) || this.outsidePage(it)) continue
       if (it.type === 'ink') {
         if (!inkIntersectsBox(it, box)) continue
       } else if (it.type === 'arrow') {
