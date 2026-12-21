@@ -22,6 +22,7 @@ import { appendDocMarkdown, docMarkdown, setDocMarkdown } from './docText'
 
 export { AGENT_ORIGIN } from './origin'
 import { AGENT_ORIGIN } from './origin'
+import { fromMarkdown, isFormatted, plainOf, runsOf, storedRuns, toMarkdown, type TextRun } from '../core/richText'
 
 export const NAMED_COLORS: Record<string, string> = {
   black: '#1d1d1f',
@@ -146,6 +147,11 @@ export const summarize = (board: Board, it: Item, opts: { docText?: boolean } = 
       Object.assign(out, { color: it.color, points: Math.floor(it.points.length / 3) })
       if (it.highlight) out.highlight = true
       break
+  }
+  // Formatted text: also as inline markdown (**bold**, _italic_ …), what update's `markdown` takes.
+  if ((it.type === 'shape' || it.type === 'arrow' || it.type === 'text' || it.type === 'note') && it.runs) {
+    const runs = runsOf(it)
+    if (isFormatted(runs)) out.markdown = toMarkdown(runs)
   }
   return out
 }
@@ -493,7 +499,17 @@ const endPoint = (board: Board, e: PointOrRef, sp: Space, resolve: (r: Ref) => s
   return { p: toWorld(sp, e), bind: null }
 }
 
+/** Item types whose text can carry formatting (written as inline markdown by agents). */
+const FORMATTED = new Set(['shape', 'text', 'note', 'arrow', 'line'])
+
 const create = (board: Board, op: CreateOp, resolve: (r: Ref) => string, inside: string | null = null): string => {
+  // Formatted text: `markdown` becomes the plain text plus its formatting.
+  let runs: TextRun[] | null = null
+  if (FORMATTED.has(op.type) && op.markdown !== undefined) {
+    const r = fromMarkdown(op.markdown)
+    runs = storedRuns(r)
+    op = { ...op, text: plainOf(r) }
+  }
   // No parent named while the person is inside a nested board: it belongs to that board. Its x, y stay in
   // top-level coordinates, the ones the view and the pointer use. parent: null is the top level.
   const adopt = op.parent === undefined && inside ? inside : null
@@ -599,6 +615,7 @@ const create = (board: Board, op: CreateOp, resolve: (r: Ref) => string, inside:
       break
     }
   }
+  if (runs) (item! as { runs?: TextRun[] }).runs = runs
   const newId = board.create(item!)
   if (op.type === 'doc' && op.markdown) setDocMarkdown(board.docContent(newId)!, op.markdown)
   return newId
@@ -623,6 +640,11 @@ const update = (board: Board, op: UpdateOp, resolve: (r: Ref) => string) => {
   if (op.h !== undefined) patch.h = op.h * k
   if (op.rot !== undefined) patch.rot = op.rot
   if (op.kind !== undefined) patch.kind = op.kind
+  if (FORMATTED.has(it.type) && op.markdown !== undefined) {
+    const r = fromMarkdown(op.markdown)
+    op = { ...op, text: plainOf(r) }
+    patch.runs = storedRuns(r)
+  } else if (op.text !== undefined && 'runs' in it && it.runs && op.text !== it.text) patch.runs = null
   if (op.text !== undefined) patch.text = op.text
   if (op.title !== undefined) patch[it.type === 'board' ? 'text' : 'title'] = op.title
   if (op.url !== undefined && it.type === 'embed') patch.url = op.url

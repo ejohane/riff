@@ -41,6 +41,8 @@ import { CommentTool } from './comments/tool'
 import { Buddy } from './buddy/buddy'
 import { Commands } from './buddy/commands'
 import { writeClipboardText } from './core/clipboard'
+import { markOn, runsOf, setMark, storedRuns, type Mark } from './core/richText'
+import { activeRich, shortcutMark } from './render/items/richEdit'
 
 const REOPEN_CHAT = 'riff:reopen-chat'
 
@@ -951,6 +953,41 @@ export class App {
     this.applyToSelection((it) => (it.type === 'shape' || it.type === 'text' ? { align } : null))
   }
 
+  /** Items whose text can be formatted, from the selection. */
+  private formattable(): (Item & { text: string })[] {
+    return this.selectedItems().filter((i): i is Item & { text: string } => (i.type === 'shape' || i.type === 'arrow' || i.type === 'text' || i.type === 'note') && !i.locked && !!i.text)
+  }
+
+  /**
+   * Bold, italic, underline, strikethrough, code or highlight. While typing it
+   * formats the selected words (or what you type next); otherwise it formats
+   * all the text of the selected items, off when all of it already has it.
+   */
+  toggleTextMark(mark: Mark): boolean {
+    const rich = activeRich.peek()
+    if (rich?.isEditing && rich.canFormat) {
+      rich.toggle(mark)
+      return true
+    }
+    const items = this.formattable()
+    if (!items.length) return false
+    const on = !this.textMarkOn(mark)
+    this.applyToSelection((it) => {
+      if (!items.includes(it as never)) return null
+      const runs = runsOf(it as never)
+      return { runs: storedRuns(setMark(runs, mark, on, 0, (it as { text: string }).text.length)) } as Partial<Item>
+    })
+    return true
+  }
+
+  /** Does all the selected text (or the text being typed in) have this mark? */
+  textMarkOn(mark: Mark): boolean {
+    const rich = activeRich.peek()
+    if (rich?.isEditing) return rich.isOn(mark)
+    const items = this.formattable()
+    return items.length > 0 && items.every((it) => markOn(runsOf(it), mark, 0, it.text.length))
+  }
+
   setRoute(route: ArrowRoute) {
     this.state.route.value = route
     this.applyToSelection((it) => (it.type === 'arrow' ? { route, bend: 0 } : null))
@@ -1202,6 +1239,12 @@ export class App {
       if (isTyping()) return
       // Your own keys (~/.riff) come before Riff's.
       if (this.mold?.handleKey(e)) return
+      // Cmd+B and friends format the selected items' text.
+      const fmt = shortcutMark(e)
+      if (fmt && this.toggleTextMark(fmt)) {
+        e.preventDefault()
+        return
+      }
       const mod = e.metaKey || e.ctrlKey
       const k = e.key.toLowerCase()
       const code = e.code

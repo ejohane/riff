@@ -211,6 +211,15 @@ const SHORTCUTS: [string, [string, string][]][] = [
     ],
   ],
   [
+    'Text (selected words, or whole items)',
+    [
+      ['Bold / Italic / Underline', `${MOD}B / I / U`],
+      ['Strikethrough', `${SHIFT}${MOD}S`],
+      ['Code', `${MOD}E`],
+      ['Highlight', `${SHIFT}${MOD}H`],
+    ],
+  ],
+  [
     'Arrange',
     [
       ['Group / Ungroup', `${MOD}G / ${SHIFT}${MOD}G`],

@@ -4,6 +4,8 @@ import { ARROW_LABEL_SIZES, INK_COLORS, LABEL_SIZES, STROKE_SIZES, TEXT_SIZES, t
 import { SHAPE_KINDS, shapePath, type ShapeKind } from '../core/shapes'
 import { arrowHeadSvg, type ArrowHead } from '../core/arrows'
 import type { Item } from '../core/board'
+import { MARK_NAMES, MARKS, type Mark } from '../core/richText'
+import { activeRich, richTick, SHORTCUTS } from '../render/items/richEdit'
 
 const svg = (body: string) =>
   `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
@@ -298,6 +300,29 @@ export class Toolbar {
       { v: 'middle', icon: 'alignMiddle', title: 'Centre text' },
       { v: 'end', icon: 'alignEnd', title: 'Align text right' },
     ] as const, (a) => app.setAlign(a))
+    // Bold, italic and the rest: for the words you've selected while typing,
+    // or for all the text of the selected items.
+    const MARK_FACES: Record<Mark, string> = {
+      b: '<b style="font-weight:800">B</b>',
+      i: '<i style="font-family:Georgia,serif;font-size:17px">I</i>',
+      u: '<span style="text-decoration:underline;text-underline-offset:2px">U</span>',
+      s: '<span style="text-decoration:line-through">S</span>',
+      code: svg('<path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/>'),
+      hl: svg('<path d="M4 20h7"/><path d="M14.5 4.5l5 5L12 17H7v-5z"/>'),
+    }
+    const format = document.createElement('div')
+    format.className = 'riff-group riff-format'
+    format.dataset.group = 'format'
+    const markBtns = MARKS.map((m) => {
+      const b = button('more', `${MARK_NAMES[m]} (${SHORTCUTS[m]})`, () => app.toggleTextMark(m), `format-${m}`)
+      b.innerHTML = MARK_FACES[m]
+      b.classList.add('riff-btn-text')
+      b.dataset.mark = m
+      // Keep the caret and the selected words where they are while typing.
+      b.addEventListener('mousedown', (e) => e.preventDefault())
+      format.append(b)
+      return b
+    })
     const routes = segment('route', [
       { v: 'straight', icon: 'straight', title: 'Straight' },
       { v: 'curve', icon: 'curve', title: 'Curved' },
@@ -345,6 +370,7 @@ export class Toolbar {
       ['heads', (() => { const d = document.createElement('div'); d.className = 'riff-group'; d.dataset.group = 'heads'; d.append(startHeads.el, endHeads.el); return d })()],
       ['text', textSizes.el],
       ['align', aligns.el],
+      ['format', format],
       ['arrange-align', alignBtns],
       ['arrange-dist', distBtns],
       ['arrange', arrange],
@@ -411,10 +437,10 @@ export class Toolbar {
     }
     const ITEM_GROUPS: Record<Item['type'], string[]> = {
       ink: ['color', 'stroke'],
-      shape: ['color', 'kind', 'fill', 'stroke', 'dash', 'text', 'align'],
-      arrow: ['color', 'stroke', 'dash', 'route', 'heads', 'text'],
-      text: ['color', 'text', 'align'],
-      note: [],
+      shape: ['color', 'kind', 'fill', 'stroke', 'dash', 'text', 'align', 'format'],
+      arrow: ['color', 'stroke', 'dash', 'route', 'heads', 'text', 'format'],
+      text: ['color', 'text', 'align', 'format'],
+      note: ['format'],
       custom: [],
       app: [],
       embed: [],
@@ -446,6 +472,9 @@ export class Toolbar {
         if (unlocked.length > 1) show.add('arrange-align')
         if (unlocked.length > 2) show.add('arrange-dist')
       } else for (const g of TOOL_GROUPS[t] ?? []) show.add(g)
+      // Typing in anything with rich text (an open sticky note too): the format buttons.
+      const rich = activeRich.value
+      if (rich?.isEditing && rich.canFormat) show.add('format')
       let any = false
       for (const [name, el] of sections) {
         const on = show.has(name)
@@ -482,6 +511,14 @@ export class Toolbar {
       groupBtn.classList.toggle('active', grouped)
       groupBtn.title = grouped ? 'Ungroup (Shift+Cmd+G)' : 'Group (Cmd+G)'
       lockBtn.classList.toggle('active', sel.length > 0 && sel.every((i) => i.locked))
+    })
+    // Which marks are on, for the words being typed or the selected items.
+    effect(() => {
+      void richTick.value
+      void activeRich.value
+      void boardTick.value
+      void app.state.selection.value
+      for (const b of markBtns) b.classList.toggle('active', app.textMarkOn(b.dataset.mark as Mark))
     })
     effect(() => {
       zoomLabel.textContent = Math.round(app.camera.state.value.z * 100) + '%'

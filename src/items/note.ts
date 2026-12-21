@@ -6,6 +6,7 @@
 import type { NoteItem } from '../core/board'
 import { defineItemType } from '../core/itemTypes'
 import { NOTE_FONT, NOTE_PAD } from '../render/items/fitText'
+import { runsOf } from '../core/richText'
 
 const firstLine = (text: string, n: number) => text.split('\n').find((l) => l.trim())?.trim().slice(0, n)
 
@@ -29,7 +30,7 @@ defineItemType<NoteItem>(
       const box = { x: n.x + pad, y: n.y + pad, w: n.w - pad * 2, h: n.h - pad * 2 }
       return (
         `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${4 * s}" fill="${kit.esc(n.color)}"/>` +
-        kit.text(n.text, box, { size: kit.fitFont(n.text, box.w, box.h, NOTE_FONT * s), align: 'start', valign: 'top', wrap: true })
+        kit.text(n.text, box, { size: kit.fitFont(n.text, box.w, box.h, NOTE_FONT * s), align: 'start', valign: 'top', wrap: true, runs: runsOf(n) })
       )
     },
     describe: 'note: a sticky note with text. Fields: text, color (yellow, pink, green, blue or hex).',

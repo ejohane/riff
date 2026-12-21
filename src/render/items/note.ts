@@ -2,6 +2,8 @@ import type { Board, Item, NoteItem } from '../../core/board'
 import { applyFrame, baseEl, type ItemView } from './types'
 import { fitNoteScale, NOTE_PAD } from './fitText'
 import { defineItemView } from '../itemViews'
+import { RichText } from './richEdit'
+import { isFormatted, runsOf, storedRuns, type TextRun } from '../../core/richText'
 
 // Notes measure in one batch after the DOM writes of a frame, so mounting a
 // board full of notes lays the page out once, not once per note.
@@ -15,6 +17,7 @@ const flush = () => {
 export class NoteView implements ItemView {
   readonly el: HTMLElement
   private text: HTMLDivElement
+  private rich: RichText
   private prev?: NoteItem
   private editing = false
   /** Current text scale: 1 is full size; smaller when the text is long. */
@@ -27,12 +30,19 @@ export class NoteView implements ItemView {
     this.el = baseEl(item)
     this.text = document.createElement('div')
     this.text.className = 'riff-note-text'
-    this.text.spellcheck = false
     this.el.append(this.text)
-    this.text.addEventListener('input', () => {
-      this.board.update(item.id, { text: this.text.innerText })
-      // Fit before the next paint, so typed text never spills out.
-      this.fitNow()
+    this.rich = new RichText(this.text, {
+      change: (text, runs) => {
+        this.board.update(item.id, { text, runs: storedRuns(runs) })
+        // Fit before the next paint, so typed text never spills out.
+        this.fitNow()
+      },
+      history: (redo) => {
+        redo ? this.board.undo.redo() : this.board.undo.undo()
+        const n = this.board.get(item.id) as NoteItem | undefined
+        queueMicrotask(() => this.fitNow())
+        return n ? runsOf(n) : null
+      },
     })
     this.update(item)
   }
@@ -48,8 +58,9 @@ export class NoteView implements ItemView {
     const n = this.prev
     if (!n) return
     const s = n.s ?? 1
-    const text = this.editing ? this.text.innerText : n.text
-    const k = fitNoteScale(text, n.w / s - NOTE_PAD * 2, n.h / s - NOTE_PAD * 2, this.el.parentElement)
+    const runs: TextRun[] = this.editing ? this.rich.runs : runsOf(n)
+    const text = this.editing ? this.rich.text : n.text
+    const k = fitNoteScale(text, n.w / s - NOTE_PAD * 2, n.h / s - NOTE_PAD * 2, this.el.parentElement, isFormatted(runs) ? runs : undefined)
     if (k === this.scale) return
     this.scale = k
     const st = this.text.style
@@ -67,21 +78,16 @@ export class NoteView implements ItemView {
     const p = this.prev
     applyFrame(this.el, n, p)
     if (!p || p.color !== n.color) this.el.style.setProperty('--c', n.color)
-    if (!this.editing && (!p || p.text !== n.text)) this.text.innerText = n.text
+    if (!this.editing && (!p || p.text !== n.text || p.runs !== n.runs)) this.rich.set(runsOf(n))
     this.prev = n
-    if (!p || p.text !== n.text || p.w !== n.w || p.h !== n.h || p.s !== n.s) this.queueFit()
+    if (!p || p.text !== n.text || p.runs !== n.runs || p.w !== n.w || p.h !== n.h || p.s !== n.s) this.queueFit()
   }
 
   setEditing(on: boolean) {
     this.editing = on
-    this.text.contentEditable = on ? 'plaintext-only' : 'false'
     this.el.classList.toggle('editing', on)
-    if (on) {
-      this.text.focus()
-      const sel = getSelection()
-      sel?.selectAllChildren(this.text)
-      sel?.collapseToEnd()
-    } else this.queueFit()
+    this.rich.setEditing(on, 'end')
+    if (!on) this.queueFit()
   }
 
   destroy() {

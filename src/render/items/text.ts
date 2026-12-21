@@ -2,6 +2,8 @@ import type { Board, Item, TextItem } from '../../core/board'
 import { applyFrame, baseEl, type ItemView } from './types'
 import { Label } from './label'
 
+const LAYOUT_ORIGIN = 'riff-layout'
+
 /** Free-standing text. Its frame grows and shrinks to fit what is typed. */
 export class TextView implements ItemView {
   readonly el: HTMLElement
@@ -21,12 +23,16 @@ export class TextView implements ItemView {
   }
 
   /** Measure the text at its natural size and store that as the item's frame. */
-  private fit() {
+  private fit(layoutOnly = false) {
     const p = this.prev
     if (!p) return
     const w = p.wrap ? p.w : Math.max(24, Math.ceil(this.label.el.offsetWidth))
     const h = Math.max(p.fontSize * 1.3, Math.ceil(this.label.el.offsetHeight))
-    if (Math.abs(w - p.w) > 0.5 || Math.abs(h - p.h) > 0.5) this.board.update(p.id, { w, h })
+    if (Math.abs(w - p.w) <= 0.5 && Math.abs(h - p.h) <= 0.5) return
+    // A size that follows from a change made elsewhere (formatting, an undo)
+    // isn't an edit of its own: keep it out of the undo history.
+    if (layoutOnly) this.board.transact(() => this.board.update(p.id, { w, h }), LAYOUT_ORIGIN)
+    else this.board.update(p.id, { w, h })
   }
 
   update(item: Item) {
@@ -43,7 +49,9 @@ export class TextView implements ItemView {
       this.label.el.style.width = t.wrap ? t.w + 'px' : ''
       if (this.prev) queueMicrotask(() => this.fit())
     }
-    this.label.set(t.text)
+    this.label.set(t)
+    // Bold is wider: refit when the formatting changes from outside the editor.
+    if (this.prev && this.prev.runs !== t.runs && !this.label.rich.isEditing) queueMicrotask(() => this.fit(true))
     this.prev = t
   }
 
