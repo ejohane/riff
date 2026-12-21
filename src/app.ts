@@ -44,6 +44,10 @@ import { writeClipboardText } from './core/clipboard'
 
 const REOPEN_CHAT = 'riff:reopen-chat'
 
+/** Which field holds the name of a thing you can be inside, when the breadcrumb can rename it. */
+const crumbNameKey = (it: Item): 'text' | 'title' | 'name' | null =>
+  it.type === 'board' ? 'text' : it.type === 'doc' || it.type === 'embed' ? 'title' : it.type === 'media' ? 'name' : null
+
 export interface AppOptions {
   boardName: string
   /** Sync with the Riff server that served this page, so agents can work on the board too. */
@@ -734,10 +738,14 @@ export class App {
     this.container.append(el)
     const tick = signal(0)
     this.board.onChange(() => tick.value++)
+    let renaming = false
     effect(() => {
       const f = this.state.focus.value
       const fs = this.state.fullscreen.value
       void tick.value
+      // Mid-rename, a change elsewhere (the agent, another tab) must not take the field away.
+      if (renaming && f && this.board.has(f) && el.querySelector('input')) return
+      renaming = false
       el.hidden = !f
       if (!f) return
       const it = this.board.get(f)
@@ -748,7 +756,21 @@ export class App {
         const b = document.createElement('button')
         b.textContent = label
         b.dataset.target = id ?? 'board'
+        // Where you are now: its name is a title you click to rename.
+        const key = id === f ? crumbNameKey(it) : null
+        if (key) {
+          b.className = 'riff-crumb-name'
+          b.dataset.testid = 'crumb-name'
+          b.title = `Rename ${it.type === 'board' ? 'board' : it.type === 'doc' ? 'document' : 'item'}`
+        }
         b.addEventListener('click', () => {
+          if (key) {
+            renaming = true
+            return this.renameCrumb(b, it.id, key, () => {
+              renaming = false
+              tick.value++
+            })
+          }
           this.exitFullscreen(false)
           id === f ? this.diveInto(f) : this.exitTo(id)
         })
@@ -769,6 +791,64 @@ export class App {
       t.addEventListener('click', () => this.toggleFullscreen())
       el.append(t)
     })
+  }
+
+  /**
+   * The current breadcrumb becomes a field holding the name, all of it
+   * selected. Enter or clicking away keeps it, Esc puts the old one back. A
+   * document left with no name goes back to being called by its first line.
+   */
+  private renameCrumb(btn: HTMLButtonElement, id: string, key: 'text' | 'title' | 'name', done: () => void) {
+    const it = this.board.get(id)
+    if (!it) return done()
+    const current = ((it as unknown as Record<string, unknown>)[key] as string | undefined) ?? ''
+    const input = document.createElement('input')
+    input.className = 'riff-crumb-input'
+    input.dataset.testid = 'crumb-name-input'
+    input.value = current || (it.type === 'doc' ? '' : btn.textContent ?? '')
+    input.placeholder = btn.textContent ?? ''
+    input.spellcheck = false
+    input.maxLength = 120
+    input.setAttribute('aria-label', it.type === 'board' ? 'Board name' : it.type === 'doc' ? 'Document name' : 'Name')
+    const fit = () => {
+      const probe = document.createElement('span')
+      probe.className = 'riff-crumb-probe'
+      probe.textContent = input.value || input.placeholder || ' '
+      input.parentElement?.append(probe)
+      input.style.width = `${Math.ceil(probe.getBoundingClientRect().width) + 22}px`
+      probe.remove()
+    }
+    let closed = false
+    const close = (keep: boolean) => {
+      if (closed) return
+      closed = true
+      const to = input.value.replace(/\s+/g, ' ').trim()
+      const live = this.board.get(id)
+      if (keep && live && to !== current && (to || it.type === 'doc')) {
+        this.board.stopCapturing()
+        this.board.update(id, { [key]: to } as Partial<Item>)
+        this.board.stopCapturing()
+      }
+      if (input.isConnected) input.replaceWith(btn)
+      done()
+      ;(document.querySelector('.riff-viewport') as HTMLElement | null)?.focus({ preventScroll: true })
+    }
+    input.addEventListener('input', fit)
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation()
+      if (e.key === 'Enter') {
+        e.preventDefault()
+        close(true)
+      } else if (e.key === 'Escape') {
+        e.preventDefault()
+        close(false)
+      }
+    })
+    input.addEventListener('blur', () => close(true))
+    btn.replaceWith(input)
+    fit()
+    input.focus({ preventScroll: true })
+    input.select()
   }
 
   undo() {

@@ -49,7 +49,7 @@ export const itemTitle = (board: Board, it: Item): string => {
     case 'file':
       return it.name || TYPE_LABEL[it.type]
     case 'doc':
-      return docPlainText(board.docContent(it.id)).split('\n')[0]?.slice(0, 60) || 'Untitled document'
+      return it.title || docPlainText(board.docContent(it.id)).split('\n')[0]?.slice(0, 60) || 'Untitled document'
     case 'shape':
     case 'text':
     case 'arrow':
@@ -97,7 +97,7 @@ export const itemText = (board: Board, it: Item): string => {
     case 'file':
       return it.name ?? ''
     case 'doc':
-      return docPlainText(board.docContent(it.id))
+      return (it.title ? it.title + '\n' : '') + docPlainText(board.docContent(it.id))
     default:
       return ''
   }

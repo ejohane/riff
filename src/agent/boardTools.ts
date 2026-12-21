@@ -138,7 +138,7 @@ export const summarize = (board: Board, it: Item, opts: { docText?: boolean } = 
     case 'doc': {
       const md = docMarkdown(board.docContent(it.id))
       const first = md.split('\n').find((l) => l.trim())
-      out.title = first?.replace(/^#+\s*/, '') ?? ''
+      out.title = it.title || (first?.replace(/^#+\s*/, '') ?? '')
       if (opts.docText !== false) out.markdown = md.length > 4000 ? md.slice(0, 4000) + '\n…(truncated)' : md
       break
     }
@@ -538,7 +538,7 @@ const create = (board: Board, op: CreateOp, resolve: (r: Ref) => string): string
       item = { ...base, type: 'board', ...at(960, 600), s: k, text: op.title ?? op.text ?? 'Board', color: colorOf(op.color, NAMED_COLORS.blue) }
       break
     case 'doc':
-      item = { ...base, type: 'doc', ...at(440, 320), s: k }
+      item = { ...base, type: 'doc', ...at(440, 320), s: k, ...(op.title ? { title: op.title } : {}) }
       break
     case 'embed': {
       const info = resolveEmbed(op.url!)!
