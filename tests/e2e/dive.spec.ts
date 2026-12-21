@@ -245,6 +245,61 @@ test.describe('semantic zoom and boards inside boards', () => {
     expect(after.background).not.toMatch(/(, 0\)|\/ 0\))$|transparent/)
   })
 
+  test('inside a nested board every drawing tool works, and arrows attach to what is on it, never to the board itself', async ({ page }) => {
+    await start(page)
+    const nb = await addItem(page, { type: 'board', x: 0, y: 0, w: 900, h: 560, s: 1, text: 'Nested', color: '#0b7cff' })
+    const box = await addItem(page, { type: 'shape', parentId: nb, kind: 'rect', x: 80, y: 220, w: 200, h: 100, color: '#000', fill: 'none', text: 'A' })
+    await page.evaluate(() => (window as any).__riff.app.zoomToFit())
+    await settle(page)
+    const b = await screenBox(page, nb)
+    await page.mouse.dblclick(b.x + b.w * 0.7, b.y + b.h * 0.6)
+    await page.waitForTimeout(900)
+    expect(await focus(page)).toBe(nb)
+    const latest = () =>
+      page.evaluate(() => {
+        const a = (window as any).__riff.app
+        const all = a.board.all()
+        return all.reduce((m: any, i: any) => (!m || i.z > m.z ? i : m), null)
+      })
+    const draw = async (key: string, from: [number, number], to: [number, number]) => {
+      // (Escape would back out of the board: just pick the next tool.)
+      await page.evaluate(() => (window as any).__riff.app.state.select([]))
+      await page.keyboard.press(key)
+      await drag(page, [{ x: from[0], y: from[1] }, { x: (from[0] + to[0]) / 2, y: (from[1] + to[1]) / 2 }, { x: to[0], y: to[1] }], 6)
+      await nextFrames(page, 2)
+      return latest()
+    }
+    // A free arrow: real length, bound to nothing, belongs to the board.
+    const free = await draw('a', [700, 250], [900, 400])
+    expect(free.type).toBe('arrow')
+    expect(free.parentId).toBe(nb)
+    expect(free.startBind).toBeNull()
+    expect(Math.hypot(free.b.x - free.a.x, free.b.y - free.a.y)).toBeGreaterThan(100)
+    // An arrow from the shape on it attaches to the shape.
+    const s = await screenBox(page, box)
+    const bound = await draw('a', [s.x + s.w / 2, s.y + s.h / 2], [s.x + s.w + 200, s.y - 60])
+    expect(bound.startBind).toBe(box)
+    expect(bound.endBind).toBeNull()
+    expect(Math.hypot(bound.b.x - bound.a.x, bound.b.y - bound.a.y)).toBeGreaterThan(100)
+    const line = await draw('l', [700, 500], [900, 520])
+    expect(line.type).toBe('arrow')
+    expect(line.startBind).toBeNull()
+    expect(line.parentId).toBe(nb)
+    const rect = await draw('r', [450, 450], [560, 540])
+    expect(rect).toMatchObject({ type: 'shape', parentId: nb })
+    const ink = await draw('d', [400, 300], [520, 360])
+    expect(ink).toMatchObject({ type: 'ink', parentId: nb })
+    // Brushing an empty area picks what's in it, never the board you are in.
+    await page.evaluate(() => (window as any).__riff.app.state.select([]))
+    await page.keyboard.press('v')
+    expect(await focus(page)).toBe(nb)
+    await drag(page, [{ x: 380, y: 280 }, { x: 600, y: 560 }], 8)
+    const sel: string[] = await page.evaluate(() => [...(window as any).__riff.app.state.selection.peek()])
+    expect(sel).not.toContain(nb)
+    expect(sel).toContain(ink.id)
+    expect(await get(page, nb)).toMatchObject({ x: 0, y: 0 })
+  })
+
   test('duplicating a board copies everything inside it', async ({ page }) => {
     await demo(page)
     const launch = await byText(page, 'Launch plan')
