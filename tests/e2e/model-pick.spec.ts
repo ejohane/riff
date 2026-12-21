@@ -93,6 +93,7 @@ test('pick the model each agent uses, from the agent chat and from a comment', a
   const c = await say(page, 'hello copilot')
   expect(c.text).toContain('**gpt-6.3-astra**')
   expect(c.by).toBe('GitHub Copilot · gpt-6.3-astra')
+  expect(b.text).not.toContain('without Riff')
   expect(calls().at(-1)).toMatchObject({ agent: 'copilot', model: 'gpt-6.3-astra' })
   await shot('md-03-copilot.png')
 

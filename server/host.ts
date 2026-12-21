@@ -28,7 +28,7 @@ import { BoardFile } from './boardFile'
 import { LibraryError, boardPath, createBoardFile, listSaved, renameBoardFile, restoreBoardFile, trashBoardFile } from './library'
 import { allowsFraming, bareUnfurl, parseUnfurl, type Unfurl } from '../src/core/unfurl'
 import { CommentRunner } from './comments'
-import { agentById, agentList, agentModels, chooseAgent, chooseModel } from './agents'
+import { agentById, agentList, agentModels, chooseAgent, chooseModel, toolsReady } from './agents'
 import { commentContext } from '../src/comments/prompt'
 import { CommentStore } from '../src/comments/model'
 import { BuddyRunner } from './buddy'
@@ -293,6 +293,8 @@ export class RiffHost {
       } catch {
         return send(400, { error: 'Bad JSON.' })
       }
+      // riff-mcp, started for one agent run, saying the agent has the tools.
+      if (msg.name === 'tools_ready') return send(200, { ok: toolsReady(String(msg.args?.run ?? '')) })
       void this.tool(msg.name, msg.args ?? {}).then((r) => send(200, r))
     })
     return true

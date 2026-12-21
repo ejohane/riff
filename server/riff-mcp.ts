@@ -28,6 +28,8 @@ const flag = (name: string) => {
 }
 const port = Number(flag('--port') ?? process.env.RIFF_PORT ?? 7717)
 const fixedUrl = flag('--url') ?? process.env.RIFF_URL
+/** Set when Riff started this for one agent run (see tools_ready below). */
+const run = flag('--run')
 const fileArg = args[0] ?? process.env.RIFF_BOARD
 // stdout is the MCP channel: everything human-readable goes to stderr.
 const log = (m: string) => console.error('[riff-mcp]', m)
@@ -395,3 +397,5 @@ mcp.registerTool(
 process.stdin.on('end', () => process.exit(0))
 await mcp.connect(new StdioServerTransport())
 log('ready')
+// Started by Riff for one agent run: tell Riff the agent really has its tools.
+if (run && fixedUrl) void fetch(`${fixedUrl}/riff/tool`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'tools_ready', args: { run } }) }).catch(() => {})

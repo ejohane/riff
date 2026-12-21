@@ -11,8 +11,8 @@
  * how to read its answer.
  */
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -32,10 +32,14 @@ export interface AgentRequest {
   sessionName?: string
   /** Which model the agent should use; empty or missing means the agent's own default. */
   model?: string | null
+  /** Set by runAgent for agents with shellTools: the folder holding the `riff` command. */
+  riffBin?: string | null
 }
 
 export interface AgentReply {
   text: string
+  /** Set when the agent should have had Riff's tools but ran without them (what to tell the person). */
+  noTools?: string
   /** Pass back as `resume` to carry the conversation on. */
   session?: string
 }
@@ -47,6 +51,12 @@ export interface Agent {
   bin?: string
   /** Whether it gets the Riff board tools (and may change the board). */
   tools: boolean
+  /**
+   * Whether it also gets them as a `riff` shell command, for when MCP servers
+   * are turned off for it (Copilot under an organization policy). The command
+   * is on PATH for the run and allowed; the prompt says how to use it.
+   */
+  shellTools?: boolean
   /** Whether it can carry a conversation on, so follow-ups send only what changed. */
   resumes: boolean
   /** How to call it. The prompt goes on stdin when `stdin` is set. */
@@ -72,6 +82,20 @@ export interface ModelOption {
 }
 
 const mcpJson = (req: AgentRequest) => JSON.stringify({ mcpServers: { riff: { type: 'stdio', command: req.mcp!.command, args: req.mcp!.args } } })
+
+/** What Copilot says when an organization's policy turns MCP servers off. */
+export const MCP_OFF_BY_POLICY = /MCP servers are disabled by your organi[sz]ation/i
+export const COPILOT_NO_TOOLS =
+  "_Copilot couldn't use Riff's board tools: your organization's Copilot policy turns MCP servers off, so it can talk but can't change the board. A Copilot admin can turn on \"MCP servers in Copilot\", or pick Claude Code in the agent menu._"
+
+/** What an agent with the `riff` command is told about it. */
+export const SHELL_TOOLS_HELP = [
+  "Riff's tools are also a shell command here, `riff`, in case the riff MCP tools aren't available to you (some setups turn MCP servers off). Use the MCP tools when you have them; otherwise every riff tool named above works through the command:",
+  '- `riff list` shows every tool and the JSON it takes; `riff help <tool>` shows one in full (read `riff help apply_ops` before changing the board).',
+  "- `riff <tool> '<json>'` runs one, e.g. `riff get_screen '{}'` or `riff read_board '{\"board\":\"plan\"}'`.",
+  "- For long input, `riff <tool> -` reads the JSON from stdin: `riff apply_ops - <<'JSON'` then the JSON, then `JSON`.",
+  '- Pictures (snapshot) are saved to a file; it prints the path.',
+].join('\n')
 
 const lastLines = (s: string, n = 4) => s.trim().split('\n').slice(-n).join('\n')
 
@@ -130,16 +154,18 @@ export const AGENTS: Agent[] = [
     name: 'GitHub Copilot',
     bin: 'copilot',
     tools: true,
+    shellTools: true,
     resumes: false,
     // Programmatic mode: https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference
     call: (req) => ({
       cmd: 'copilot',
       args: [
         '-p',
-        req.prompt,
+        req.riffBin ? `${req.prompt}\n\n${SHELL_TOOLS_HELP}\n- If \`riff\` isn't found, it is ${join(req.riffBin, 'riff')}.` : req.prompt,
         '-s',
         ...(req.image ? ['--attachment', join(req.cwd, req.image)] : []),
         ...(req.mcp ? ['--additional-mcp-config', mcpJson(req), '--allow-tool', 'riff'] : []),
+        ...(req.riffBin ? ['--allow-tool', 'shell(riff:*)'] : []),
         ...(req.model ? ['--model', req.model] : []),
       ],
     }),
@@ -148,10 +174,15 @@ export const AGENTS: Agent[] = [
       const out = await quietly('copilot', ['help', 'config'])
       return [{ id: 'auto', name: 'Auto (Copilot picks)' }, ...copilotModels(out).map((id) => ({ id }))]
     },
-    read: (o, e, c) => {
+    read: (o, e, c, req) => {
       try {
-        return plain('GitHub Copilot')(o, e, c)
+        const reply = plain('GitHub Copilot')(o, e, c)
+        // An organization can turn MCP servers off for Copilot; then it drops Riff's tools
+        // without failing, and can talk but not touch the board. Say so plainly.
+        if (req.mcp && !req.riffBin && MCP_OFF_BY_POLICY.test(`${e}\n${o}`)) reply.noTools = COPILOT_NO_TOOLS
+        return reply
       } catch (err) {
+        if (req.mcp && !req.riffBin && MCP_OFF_BY_POLICY.test(`${e}\n${o}`)) (err as Error).message += `\n${COPILOT_NO_TOOLS}`
         if (/unknown option/i.test((err as Error).message)) (err as Error).message += '\nYour Copilot command line may be older than Riff expects: run `copilot update` (or `brew upgrade copilot-cli`).'
         throw err
       }
@@ -384,6 +415,35 @@ export const riffMcpCommand = (url: string): AgentRequest['mcp'] => {
   return null
 }
 
+/** How to run the `riff` command (server/riff-tool.ts), built or from source. */
+export const riffToolCommand = (): { command: string; args: string[] } | null => {
+  const root = riffRoot()
+  if (!root) return null
+  const built = join(root, 'dist-server', 'riff-tool.mjs')
+  if (existsSync(built)) return { command: process.execPath, args: [built] }
+  const tsx = join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs')
+  if (existsSync(tsx)) return { command: process.execPath, args: [tsx, join(root, 'server', 'riff-tool.ts')] }
+  return null
+}
+
+const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+
+/** Write a `riff` command for one run into a fresh folder; null if the tool can't be found. */
+const writeRiffBin = (mcp: NonNullable<AgentRequest['mcp']>): string | null => {
+  const tool = riffToolCommand()
+  if (!tool) return null
+  const dir = mkdtempSync(join(tmpdir(), 'riff-bin-'))
+  const mcpFile = join(dir, 'mcp.json')
+  writeFileSync(mcpFile, JSON.stringify(mcp))
+  const argv = [tool.command, ...tool.args, '--mcp-file', mcpFile]
+  if (process.platform === 'win32') writeFileSync(join(dir, 'riff.cmd'), `@echo off\r\n${argv.map((a) => `"${a}"`).join(' ')} %*\r\n`)
+  else {
+    writeFileSync(join(dir, 'riff'), `#!/bin/sh\nexec ${argv.map(shq).join(' ')} "$@"\n`)
+    chmodSync(join(dir, 'riff'), 0o755)
+  }
+  return dir
+}
+
 export interface Running {
   done: Promise<AgentReply>
   stop: () => void
@@ -413,9 +473,27 @@ export const runAgent = (agent: Agent, req: AgentRequest, timeoutMs = 5 * 60_000
   }
 }
 
+/** Agent runs whose riff-mcp said it started (see riff-mcp --run). */
+const ready = new Set<string>()
+let runs = 0
+export const toolsReady = (run: string) => (run.startsWith('run-') ? (ready.add(run), true) : false)
+
+/** Said when an agent that should have Riff's tools answered without ever starting them. */
+export const noToolsNote = (name: string) =>
+  `_${name} answered without Riff's board tools, so it couldn't see or change the board. Its own setup didn't start them (an organization policy that turns MCP servers off does this). Claude Code in the agent menu has them._`
+
 const runOnce = (agent: Agent, req: AgentRequest, timeoutMs: number): Running => {
+  // Give riff-mcp a name for this run, so we can tell whether the agent really started it.
+  const run = req.mcp ? `run-${process.pid}-${++runs}-${Date.now()}` : null
+  if (req.mcp && run) req = { ...req, mcp: { ...req.mcp, args: [...req.mcp.args, '--run', run] } }
+  // And as a `riff` command, for agents that may have MCP turned off.
+  const riffBin = req.mcp && agent.shellTools ? writeRiffBin(req.mcp) : null
+  if (riffBin) req = { ...req, riffBin }
+  const cleanup = () => riffBin && rmSync(riffBin, { recursive: true, force: true })
   const c = agent.call(req)
-  const child = spawn(c.cmd, c.args, { cwd: req.cwd, shell: c.shell ?? false, env: { ...process.env, ...c.env }, stdio: ['pipe', 'pipe', 'pipe'] })
+  const env: NodeJS.ProcessEnv = { ...process.env, ...c.env }
+  if (riffBin) env.PATH = `${riffBin}${delimiter}${env.PATH ?? ''}`
+  const child = spawn(c.cmd, c.args, { cwd: req.cwd, shell: c.shell ?? false, env, stdio: ['pipe', 'pipe', 'pipe'] })
   let out = ''
   let err = ''
   let stopped = false
@@ -430,14 +508,25 @@ const runOnce = (agent: Agent, req: AgentRequest, timeoutMs: number): Running =>
   const done = new Promise<AgentReply>((resolve, reject) => {
     child.on('error', (e: NodeJS.ErrnoException) => {
       clearTimeout(timer)
+      cleanup()
       reject(new Error(e.code === 'ENOENT' ? `${agent.name} isn't installed on this computer (no \`${c.cmd}\` command).` : e.message))
     })
     child.on('close', (code) => {
       clearTimeout(timer)
+      cleanup()
       if (stopped) return reject(new Error(`${agent.name} took longer than ${Math.round(timeoutMs / 60000)} minutes and was stopped.`))
       try {
-        resolve(agent.read(out, err, code, req))
+        const reply = agent.read(out, err, code, req)
+        if (run && !ready.has(run)) {
+          // Only riff-mcp with --url says hello; when it never did, the agent had no tools.
+          // With the `riff` command it may simply not have needed the board, so only MCP-only agents get this.
+          if (!reply.noTools && !riffBin && req.mcp!.args.includes('--url')) reply.noTools = noToolsNote(agent.name)
+        }
+        if (run) ready.delete(run)
+        if (reply.noTools) reply.text = `${reply.noTools}\n\n${reply.text}`
+        resolve(reply)
       } catch (e) {
+        if (run) ready.delete(run)
         reject(e)
       }
     })
