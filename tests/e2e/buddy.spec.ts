@@ -565,3 +565,48 @@ test('the chat moves out of the way when the map grows while it is open', async 
   expect(await page.evaluate(() => (window as any).__riff.app.nav.minimap.H)).toBeGreaterThan(mapBefore)
   expect((await chatCovers(page)).covered).toEqual([])
 })
+
+for (const long of [false, true]) {
+  test(`typing a long message keeps the box and send button on screen (${long ? 'long' : 'short'} chat)`, async ({ page }) => {
+    const vp = { width: 1280, height: 720 }
+    await page.setViewportSize(vp)
+    await open(page)
+    await page.waitForTimeout(300)
+    await clickBuddy(page)
+    if (long) await tallBoardLongChat(page)
+    // Reading the newest message, as after a reply.
+    await page.getByTestId('buddy-log').evaluate((e) => (e.scrollTop = e.scrollHeight))
+    await page.waitForTimeout(300)
+    const before = await chatCovers(page)
+    const input = page.getByTestId('buddy-input')
+    await input.click()
+    for (let i = 0; i < 9; i++) {
+      await page.keyboard.type('Agentic Platform: establish and integrate the shared architecture needed to build and run agents.')
+      await page.keyboard.press('Shift+Enter')
+    }
+    await page.waitForTimeout(100)
+    const g = await chatCovers(page)
+    expect(g.covered).toEqual([])
+    // It grew upward: the bottom stayed put, the top moved up.
+    expect(Math.abs(g.bottom - before.bottom)).toBeLessThanOrEqual(1)
+    expect(g.top).toBeGreaterThanOrEqual(0)
+    expect(g.bottom).toBeLessThanOrEqual(vp.height)
+    const box = (await input.boundingBox())!
+    const send = (await page.getByTestId('buddy-send').boundingBox())!
+    expect(box.height).toBeGreaterThan(100)
+    for (const b of [box, send]) {
+      expect(b.y).toBeGreaterThanOrEqual(g.top)
+      expect(b.y + b.height).toBeLessThanOrEqual(g.bottom)
+    }
+    // The newest message still shows above the box.
+    if (long) {
+      const log = await page.getByTestId('buddy-log').evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight)
+      expect(log).toBeLessThan(2)
+    }
+    // Sending shrinks the box and the chat settles back.
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(100)
+    expect((await input.boundingBox())!.height).toBeLessThan(60)
+    expect((await chatCovers(page)).bottom).toBeLessThanOrEqual(vp.height)
+  })
+}
