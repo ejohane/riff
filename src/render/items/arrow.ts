@@ -63,7 +63,7 @@ export class ArrowView implements ItemView {
     this.label.el.style.top = mid.y - ar.y + 'px'
     this.label.el.style.color = ar.color
     this.label.el.style.fontSize = (ar.fontSize ?? 16) + 'px'
-    this.label.set(ar.text ?? '')
+    this.label.set(ar)
     this.prev = ar
   }
 

@@ -15,7 +15,7 @@ export class BoardView implements ItemView {
     this.el = baseEl(item)
     const bar = document.createElement('div')
     bar.className = 'riff-board-bar'
-    this.title = new Label(board, item.id, 'riff-board-title')
+    this.title = new Label(board, item.id, 'riff-board-title', undefined, true)
     bar.append(this.title.el)
     this.el.append(bar)
     this.update(item)
@@ -25,7 +25,7 @@ export class BoardView implements ItemView {
     const f = item as BoardItem
     applyFrame(this.el, f, this.prev)
     if (!this.prev || this.prev.color !== f.color) this.el.style.setProperty('--c', f.color)
-    this.title.set(f.text)
+    this.title.set({ text: f.text })
     this.prev = f
   }
 

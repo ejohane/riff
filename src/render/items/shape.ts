@@ -51,7 +51,7 @@ export class ShapeView implements ItemView {
     }
     if (!p || p.fontSize !== s.fontSize) this.label.el.style.fontSize = (s.fontSize ?? 18) + 'px'
     if (!p || p.align !== s.align) this.label.el.dataset.align = s.align ?? 'middle'
-    this.label.set(s.text)
+    this.label.set(s)
     this.prev = s
   }
 

@@ -10,6 +10,7 @@ import { inkPath } from '../render/ink'
 import { arrowSvg } from '../render/items/arrow'
 import { docPlainText } from '../agent/docRead'
 import { NOTE_LINE, NOTE_MIN_SCALE } from '../render/items/fitText'
+import { isFormatted, runsOf, type TextRun } from '../core/richText'
 
 const FONT = `ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`
 const BG = '#f7f7f5'
@@ -80,22 +81,56 @@ export const noteFontSize = (text: string, w: number, h: number, full: number) =
 const textBlock = (
   text: string,
   box: { x: number; y: number; w: number; h: number },
-  o: { size: number; color: string; align: 'start' | 'middle' | 'end'; valign: 'top' | 'middle'; wrap: boolean; weight?: number },
+  o: { size: number; color: string; align: 'start' | 'middle' | 'end'; valign: 'top' | 'middle'; wrap: boolean; weight?: number; runs?: readonly TextRun[] },
 ) => {
   if (!text.trim()) return ''
   const lh = o.size * 1.3
   const lines = wrapLines(text, o.size, o.wrap ? box.w : Infinity, o.weight)
   const tx = o.align === 'start' ? box.x : o.align === 'end' ? box.x + box.w : box.x + box.w / 2
   const top = o.valign === 'top' ? box.y : box.y + box.h / 2 - (lines.length * lh) / 2
+  const rich = o.runs && isFormatted(o.runs) ? o.runs : null
+  let at = 0
   const tspans = lines
-    .map((l, i) => `<tspan x="${tx}" y="${top + i * lh + lh / 2}">${esc(l) || ' '}</tspan>`)
+    .map((l, i) => {
+      let body = esc(l) || ' '
+      if (rich && l) {
+        // Lines are pieces of the text in order (wrapping only drops spaces).
+        const start = text.indexOf(l, at)
+        if (start >= 0) {
+          body = richLine(rich, start, start + l.length)
+          at = start + l.length
+        }
+      }
+      return `<tspan x="${tx}" y="${top + i * lh + lh / 2}">${body}</tspan>`
+    })
     .join('')
   return `<text font-family="${esc(FONT)}" font-size="${o.size}"${o.weight ? ` font-weight="${o.weight}"` : ''} fill="${o.color}" text-anchor="${o.align}" dominant-baseline="central" xml:space="preserve">${tspans}</text>`
 }
 
+/** The formatted pieces of text[start, end) as nested tspans. Highlight has no SVG equivalent and is left out. */
+const richLine = (runs: readonly TextRun[], start: number, end: number) => {
+  let pos = 0
+  let out = ''
+  for (const r of runs) {
+    const a = Math.max(start, pos)
+    const b = Math.min(end, pos + r.t.length)
+    pos += r.t.length
+    if (a >= b) continue
+    const t = esc(r.t.slice(a - (pos - r.t.length), b - (pos - r.t.length)))
+    const deco = [r.u && 'underline', r.s && 'line-through'].filter(Boolean).join(' ')
+    const attrs =
+      (r.b ? ' font-weight="700"' : '') +
+      (r.i ? ' font-style="italic"' : '') +
+      (deco ? ` text-decoration="${deco}"` : '') +
+      (r.code ? ` font-family="ui-monospace, Menlo, Consolas, monospace"` : '')
+    out += attrs ? `<tspan${attrs}>${t}</tspan>` : t
+  }
+  return out || ' '
+}
+
 const SVG_KIT: SvgKit = {
   esc,
-  text: (text, box, o) => textBlock(text, box, { size: o.size, color: o.color ?? INK, align: o.align ?? 'start', valign: o.valign ?? 'top', wrap: o.wrap ?? true, weight: o.weight }),
+  text: (text, box, o) => textBlock(text, box, { size: o.size, color: o.color ?? INK, align: o.align ?? 'start', valign: o.valign ?? 'top', wrap: o.wrap ?? true, weight: o.weight, runs: o.runs }),
   fitFont: (text, w, h, full) => noteFontSize(text, w, h, full),
 }
 
@@ -132,6 +167,7 @@ export const itemSvg = (board: Board, it: Item): string => {
         align: it.align ?? 'middle',
         valign: 'middle',
         wrap: true,
+        runs: runsOf(it),
       })
       return `<g${r}>${outline}${label}</g>`
     }
@@ -146,12 +182,12 @@ export const itemSvg = (board: Board, it: Item): string => {
         const h = lines.length * size * 1.3 + 4
         label =
           `<rect x="${mid.x - w / 2}" y="${mid.y - h / 2}" width="${w}" height="${h}" rx="4" fill="${BG}"/>` +
-          textBlock(it.text, { x: mid.x - w / 2, y: mid.y - h / 2, w, h }, { size, color: INK, align: 'middle', valign: 'middle', wrap: false })
+          textBlock(it.text, { x: mid.x - w / 2, y: mid.y - h / 2, w, h }, { size, color: INK, align: 'middle', valign: 'middle', wrap: false, runs: runsOf(it) })
       }
       return `<g stroke="${it.color}" stroke-width="${it.size}" stroke-linecap="round" stroke-linejoin="round" fill="none">${body}${heads}</g>${label}`
     }
     case 'text':
-      return `<g${r}>${textBlock(it.text, it, { size: it.fontSize, color: it.color, align: it.align ?? 'start', valign: 'top', wrap: !!it.wrap, weight: 500 })}</g>`
+      return `<g${r}>${textBlock(it.text, it, { size: it.fontSize, color: it.color, align: it.align ?? 'start', valign: 'top', wrap: !!it.wrap, weight: 500, runs: runsOf(it) })}</g>`
     case 'note':
     case 'app':
     case 'custom': {

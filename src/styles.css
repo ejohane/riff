@@ -64,6 +64,14 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 
 .riff-note { background: var(--c); border-radius: 4px; box-shadow: 0 1px 1px rgba(0,0,0,0.05), 0 4px 12px rgba(0,0,0,0.08); padding: 16px; overflow: hidden; }
 .riff-note-text { font-size: 18px; line-height: 1.35; white-space: pre-wrap; outline: none; height: 100%; overflow-wrap: break-word; transform-origin: 0 0; }
+/* Rich text on the board (labels, notes, text items): see core/richText. */
+.riff-rich { display: inline-block; max-width: 100%; min-width: 1ch; outline: none; vertical-align: top; }
+.riff-arrow-label .riff-rich, .riff-board-title .riff-rich { display: inline; }
+.riff-rich strong, .riff-note-text strong, .riff-note-measure strong { font-weight: 700; }
+.riff-rich code, .riff-note-text code, .riff-note-measure code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; background: color-mix(in srgb, currentColor 9%, transparent); border-radius: 0.25em; padding: 0 0.2em; }
+.riff-rich mark, .riff-note-text mark, .riff-note-measure mark { color: inherit; background: #ffd23f; mix-blend-mode: multiply; border-radius: 0.15em; padding: 0 0.05em; }
+/* On a solid shape the text is white: multiply would hide it. */
+.riff-shape[data-fill='solid'] .riff-rich mark { mix-blend-mode: normal; background: color-mix(in srgb, #ffd23f 45%, transparent); }
 /* Off-screen twin of a note's text, used to find the scale at which it fits. */
 .riff-note-measure { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; contain: layout style; font-size: 18px; line-height: 1.35; white-space: pre-wrap; overflow-wrap: normal; height: auto; }
 .riff-note.editing .riff-note-text { user-select: text; -webkit-user-select: text; cursor: text; }
@@ -222,7 +230,7 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 }
 .riff-toolbar { bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); max-width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none; }
 .riff-style { position: absolute; z-index: 10; left: 50%; transform: translateX(-50%); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 58px); display: flex; align-items: center; gap: 2px; padding: 5px 8px; background: var(--panel); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-radius: 14px; box-shadow: var(--shadow); max-width: calc(100vw - 16px); overflow-x: auto; }
-.riff-style[hidden], .riff-group[hidden] { display: none; }
+.riff-style[hidden], .riff-group[hidden], .riff-picker[hidden] { display: none; }
 .riff-group { display: flex; gap: 2px; }
 .riff-style .riff-btn { width: 32px; height: 32px; }
 .riff-topbar { top: 12px; right: 12px; }

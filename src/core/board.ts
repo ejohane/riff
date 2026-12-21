@@ -1,3 +1,4 @@
+import type { TextRun } from './richText'
 import * as Y from 'yjs'
 import type { Box, Vec } from './geom'
 import { arrowFrame, arrowGeometry, resolveArrow, type ArrowHead, type ArrowRoute, type BindTarget, type ShapeKind } from './arrows'
@@ -65,6 +66,8 @@ export interface ShapeItem extends ItemBase {
   fill: FillStyle
   /** Label inside the shape; wraps to the shape's width. */
   text: string
+  /** Formatting for `text` (bold, italic…); see core/richText. Ignored unless its characters are exactly `text`. */
+  runs?: TextRun[] | null
   /** Outline width. */
   size?: number
   dash?: Dash
@@ -93,6 +96,8 @@ export interface ArrowItem extends ItemBase {
   color: string
   size: number
   text: string
+  /** Formatting for `text` (bold, italic…); see core/richText. Ignored unless its characters are exactly `text`. */
+  runs?: TextRun[] | null
   route?: ArrowRoute
   /** Curve: sideways offset of the middle. Elbow: offset of the middle segment. */
   bend?: number
@@ -105,6 +110,8 @@ export interface ArrowItem extends ItemBase {
 export interface TextItem extends ItemBase {
   type: 'text'
   text: string
+  /** Formatting for `text` (bold, italic…); see core/richText. Ignored unless its characters are exactly `text`. */
+  runs?: TextRun[] | null
   color: string
   fontSize: number
   align?: Align
@@ -115,6 +122,8 @@ export interface TextItem extends ItemBase {
 export interface NoteItem extends ItemBase {
   type: 'note'
   text: string
+  /** Formatting for `text` (bold, italic…); see core/richText. Ignored unless its characters are exactly `text`. */
+  runs?: TextRun[] | null
   color: string
 }
 

@@ -1,3 +1,4 @@
+import type { TextRun } from './richText'
 /**
  * Item types you can add to Riff. A type says what an item is called, how big
  * it starts, what text it has for search and agents, how it looks from afar
@@ -53,7 +54,7 @@ export interface ItemTypeSpec<I extends Item = Item> {
 export interface SvgKit {
   esc(s: string): string
   /** A block of text in a box, wrapped and aligned like on the board. */
-  text(text: string, box: { x: number; y: number; w: number; h: number }, o: { size: number; color?: string; align?: 'start' | 'middle' | 'end'; valign?: 'top' | 'middle'; wrap?: boolean; weight?: number }): string
+  text(text: string, box: { x: number; y: number; w: number; h: number }, o: { size: number; color?: string; align?: 'start' | 'middle' | 'end'; valign?: 'top' | 'middle'; wrap?: boolean; weight?: number; runs?: readonly TextRun[] }): string
   /** The font size at which text fits a box, from `full` down. */
   fitFont(text: string, w: number, h: number, full: number): number
 }

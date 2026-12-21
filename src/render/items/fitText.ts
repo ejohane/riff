@@ -1,3 +1,6 @@
+import type { TextRun } from '../../core/richText'
+import { renderRuns } from './richEdit'
+
 /**
  * Sticky note text shrinks to fit its note. The text is laid out at the note's
  * normal size (18px) in a box 1/k times larger, then scaled by k, so the whole
@@ -70,18 +73,20 @@ const fits = (m: HTMLDivElement, w: number, h: number, k: number) => {
  * The scale (0..1] at which `text` fits a content box of w×h CSS pixels.
  * Results are cached, so re-rendering a board measures each note once.
  */
-export const fitNoteScale = (text: string, w: number, h: number, host: Element | null): number => {
+export const fitNoteScale = (text: string, w: number, h: number, host: Element | null, runs?: readonly TextRun[]): number => {
   if (!text || w <= 0 || h <= 0) return 1
-  const key = `${Math.round(w)}|${Math.round(h)}|${text}`
+  // Formatted text (bold is wider) is always measured for real.
+  const key = `${Math.round(w)}|${Math.round(h)}|${runs ? JSON.stringify(runs) : text}`
   const hit = cache.get(key)
   if (hit !== undefined) return hit
   const m = getMeasurer(host)
-  if (clearlyFits(text, w, h, m)) {
+  if (!runs && clearlyFits(text, w, h, m)) {
     cache.set(key, 1)
     return 1
   }
   // A trailing newline still makes a line while typing.
-  m.textContent = text.endsWith('\n') ? text + '\u200b' : text
+  if (runs) renderRuns(m, runs)
+  else m.textContent = text.endsWith('\n') ? text + '\u200b' : text
   let k = 1
   if (!fits(m, w, h, 1)) {
     let lo = NOTE_MIN_SCALE
