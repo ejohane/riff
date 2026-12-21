@@ -20,7 +20,7 @@ const said = (prompt.split('\nThey said:\n')[1] ?? '').split('\n')[0].trim()
 const board = /Pass board "([^"]+)"/.exec(prompt)?.[1]
 const image = /picture of what they see is in the file (\S+)\./.exec(prompt)?.[1]
 const calls = []
-log({ prompt, said, resume: flag('--resume') ?? null, image: image && existsSync(image) ? image : null })
+log({ prompt, said, resume: flag('--resume') ?? null, model: flag('--model') ?? null, image: image && existsSync(image) ? image : null })
 
 let client = null
 const cfg = flag('--mcp-config')
@@ -50,7 +50,8 @@ const phrasings = (t) => [t, ...(RELATED[t] ?? [t.endsWith('s') ? t.slice(0, -1)
 let reply
 try {
   const s = said.toLowerCase()
-  if (!client) reply = `I can see you're on "${board ?? 'a board'}", but I can't use the app in this setup.`
+  if (/which model/.test(s) || (!said && /which model/i.test(prompt))) reply = `I'm answering with the model **${flag('--model') ?? 'Claude Code picks by default'}**.`
+  else if (!client) reply = `I can see you're on "${board ?? 'a board'}", but I can't use the app in this setup.`
   else if (/what('s| is)? (this|that)|looking at/.test(s)) {
     const screen = await call('get_screen')
     const over = screen.personPointer?.over ?? screen.selection[0] ?? screen.inView[0]

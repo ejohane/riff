@@ -6,7 +6,7 @@ import { Board } from '../src/core/board'
 import { applyOps } from '../src/agent/boardTools'
 import { CommentStore } from '../src/comments/model'
 import { CONTEXT_LIMITS, commentContext, commentPrompt, contextSignature, followUpPrompt } from '../src/comments/prompt'
-import { AGENTS, agentById, runAgent } from '../server/agents'
+import { AGENTS, agentById, agentLabel, agentList, chooseAgent, chooseModel, chosenModel, copilotModels, piModels, runAgent } from '../server/agents'
 import { CommentRunner } from '../server/comments'
 
 const flow = () => {
@@ -162,6 +162,80 @@ describe('agents', () => {
       await expect(runAgent(agentById('copilot')!, { prompt: 'x', cwd, image: null, mcp: null }).done).rejects.toThrow(/copilot update/)
     } finally {
       process.env.PATH = was
+    }
+  })
+
+  it('passes the picked model to each agent, and leaves it out for the default', () => {
+    const claude = agentById('claude')!.call({ ...req, model: 'opus' })
+    expect(claude.args[claude.args.indexOf('--model') + 1]).toBe('opus')
+    expect(agentById('claude')!.call(req).args).not.toContain('--model')
+    const cp = agentById('copilot')!.call({ ...req, model: 'gpt-6.3-astra' })
+    expect(cp.args[cp.args.indexOf('--model') + 1]).toBe('gpt-6.3-astra')
+    const pi = agentById('pi')!.call({ ...req, model: 'anthropic/claude-opus-5-5' })
+    expect(pi.args[pi.args.indexOf('--model') + 1]).toBe('anthropic/claude-opus-5-5')
+    // The prompt stays last, after "--", so a model can never be read as the prompt.
+    expect(pi.args.slice(-2)).toEqual(['--', 'hi'])
+    expect(agentById('command')!.call({ ...req, model: 'm1' }).env!.RIFF_AGENT_MODEL).toBe('m1')
+  })
+
+  it('reads the model lists the real Copilot and pi command lines print', () => {
+    const fx = (f: string) => readFileSync(join(__dirname, 'fixtures', 'model-lists', f), 'utf8')
+    const cp = copilotModels(fx('copilot-1.0.129-help-config.txt'))
+    expect(cp).toContain('claude-opus-5.5')
+    expect(cp).toContain('gpt-6.3-astra')
+    expect(cp.length).toBeGreaterThan(20)
+    // Only the model list: nothing from the settings before or after it.
+    expect(cp.every((m) => /^[\w.\-]+$/.test(m))).toBe(true)
+    expect(cp).not.toContain('default')
+    expect(copilotModels('no such section')).toEqual([])
+    const pi = piModels(fx('pi-1.10.0-list-models.txt'))
+    expect(pi[0]).toEqual({ id: 'amazon-bedrock/amazon.nova-2-lite-v1:0', name: 'amazon.nova-2-lite-v1:0', group: 'amazon-bedrock' })
+    expect(pi.length).toBe(59)
+    expect(pi.some((m) => m.id === 'provider/model')).toBe(false)
+  })
+
+  it('keeps a model per agent in agent.json, next to the agent pick', () => {
+    const home = mkdtempSync(join(tmpdir(), 'riff-model-'))
+    const was = { home: process.env.RIFF_HOME, cmd: process.env.RIFF_AGENT_COMMAND }
+    process.env.RIFF_HOME = home
+    process.env.RIFF_AGENT_COMMAND = 'true'
+    try {
+      expect(chosenModel('claude')).toBe('')
+      chooseModel('claude', 'opus')
+      chooseModel('command', 'my-model')
+      chooseAgent('command')
+      // Picking an agent keeps the models picked for each.
+      expect(chosenModel('claude')).toBe('opus')
+      expect(JSON.parse(readFileSync(join(home, 'agent.json'), 'utf8'))).toEqual({ agent: 'command', models: { claude: 'opus', command: 'my-model' } })
+      expect(agentList().agents.find((a) => a.id === 'claude')).toMatchObject({ models: true, model: 'opus' })
+      expect(agentLabel(agentById('claude')!)).toBe('Claude Code · opus')
+      // Back to the default; nonsense and shell tricks are refused.
+      chooseModel('claude', '')
+      expect(chosenModel('claude')).toBe('')
+      expect(agentLabel(agentById('claude')!)).toBe('Claude Code')
+      expect(() => chooseModel('claude', 'opus; rm -rf ~')).toThrow(/doesn't look like a model/)
+      expect(() => chooseModel('none', 'x')).toThrow(/can't be given a model/)
+    } finally {
+      process.env.RIFF_HOME = was.home
+      if (was.cmd === undefined) delete process.env.RIFF_AGENT_COMMAND
+      else process.env.RIFF_AGENT_COMMAND = was.cmd
+      if (was.home === undefined) delete process.env.RIFF_HOME
+    }
+  })
+
+  it('runs the agent with the model picked in Riff', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'riff-model-run-'))
+    const was = process.env.RIFF_HOME
+    process.env.RIFF_HOME = home
+    try {
+      chooseModel('pi', 'openai/gpt-6.2-sol')
+      const fake = { ...agentById('pi')!, call: (r: any) => ({ cmd: process.execPath, args: ['-e', 'console.log(process.argv.at(-1))', String(r.model)] }), read: (o: string) => ({ text: o.trim() }) }
+      expect((await runAgent(fake, { ...req, mcp: null }).done).text).toBe('openai/gpt-6.2-sol')
+      // A caller can still say otherwise.
+      expect((await runAgent(fake, { ...req, mcp: null, model: 'x' }).done).text).toBe('x')
+    } finally {
+      if (was === undefined) delete process.env.RIFF_HOME
+      else process.env.RIFF_HOME = was
     }
   })
 

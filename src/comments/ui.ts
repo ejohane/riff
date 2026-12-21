@@ -6,6 +6,7 @@ import type { Box, Vec } from '../core/geom'
 import { itemTitle } from '../nav/search'
 import { CommentStore, type CommentAnchor, type CommentThread, type UiTarget } from './model'
 import { formatReply } from './format'
+import { ModelPicker, type AgentEntry } from '../ui/modelPicker'
 
 const ICON = {
   bubble: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 016.5 3h11A2.5 2.5 0 0120 5.5v8a2.5 2.5 0 01-2.5 2.5H10l-4.5 4v-4h0A1.5 1.5 0 014 14.5z"/><path d="M8.5 8.5h7M8.5 11.5h4.5"/></svg>`,
@@ -68,7 +69,7 @@ export const describeUi = (target: Element): { el: Element; ui: UiTarget } | nul
 
 interface AgentChoice {
   current: string
-  agents: { id: string; name: string; available: boolean }[]
+  agents: AgentEntry[]
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
@@ -105,6 +106,14 @@ export class CommentLayer {
   private raf = 0
   private tick = 0
   private agentChoice: AgentChoice | null = null
+  /** Which model the agent uses; one menu, moved into whichever comment is open. */
+  private modelPick = new ModelPicker(
+    'comment-model',
+    (c) => {
+      this.agentChoice = c as AgentChoice
+    },
+    (m) => this.app.nav.toast(m),
+  )
   /** Text typed into each thread's reply box, kept while it re-renders. */
   private typed = new Map<string, string>()
   /** The ring around a part of Riff you could comment on. */
@@ -586,7 +595,8 @@ export class CommentLayer {
       }
       sel.value = this.agentChoice.current
       sel.addEventListener('change', () => void this.chooseAgent(sel.value))
-      foot.append(sel)
+      this.modelPick.update(this.agentChoice.agents.find((a) => a.id === this.agentChoice!.current))
+      foot.append(sel, this.modelPick.el)
     }
     this.panel.append(foot)
     this.schedule()

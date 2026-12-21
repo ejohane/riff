@@ -11,7 +11,7 @@
  * how to read its answer.
  */
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,6 +30,8 @@ export interface AgentRequest {
   resume?: string | null
   /** A stable name for this comment's conversation, for agents that let us pick one. */
   sessionName?: string
+  /** Which model the agent should use; empty or missing means the agent's own default. */
+  model?: string | null
 }
 
 export interface AgentReply {
@@ -53,6 +55,20 @@ export interface Agent {
   read(stdout: string, stderr: string, code: number | null, req: AgentRequest): AgentReply
   /** After a failure: another way to ask once more (e.g. for an older version), or null to give up. */
   retry?(err: Error, req: AgentRequest): AgentRequest | null
+  /**
+   * The models it offers, for the picker. Asked of the agent's own command line
+   * where it can say (Copilot, pi), else a short list it is known to accept.
+   * Missing: the agent can't be told a model (Riff doesn't offer a picker).
+   */
+  models?(): Promise<ModelOption[]>
+}
+
+export interface ModelOption {
+  id: string
+  /** What the picker shows, when it differs from the id. */
+  name?: string
+  /** The heading it sits under in the picker (pi: the provider). */
+  group?: string
 }
 
 const mcpJson = (req: AgentRequest) => JSON.stringify({ mcpServers: { riff: { type: 'stdio', command: req.mcp!.command, args: req.mcp!.args } } })
@@ -82,9 +98,18 @@ export const AGENTS: Agent[] = [
         // Only the Riff tools, whatever else is set up, plus reading the picture.
         ...(req.mcp ? ['--strict-mcp-config', '--mcp-config', mcpJson(req), '--allowedTools', 'Read,mcp__riff'] : ['--allowedTools', 'Read']),
         ...(req.resume ? ['--resume', req.resume] : []),
+        ...(req.model ? ['--model', req.model] : []),
       ],
       stdin: req.prompt,
     }),
+    // Claude Code has no command that lists models; these aliases always mean
+    // the latest of each, and any full model name typed in works too.
+    models: async () => [
+      { id: 'fable', name: 'Fable (latest)' },
+      { id: 'opus', name: 'Opus (latest)' },
+      { id: 'sonnet', name: 'Sonnet (latest)' },
+      { id: 'haiku', name: 'Haiku (latest)' },
+    ],
     read: (stdout, stderr, code) => {
       let r: any
       try {
@@ -115,8 +140,14 @@ export const AGENTS: Agent[] = [
         '-s',
         ...(req.image ? ['--attachment', join(req.cwd, req.image)] : []),
         ...(req.mcp ? ['--additional-mcp-config', mcpJson(req), '--allow-tool', 'riff'] : []),
+        ...(req.model ? ['--model', req.model] : []),
       ],
     }),
+    // `copilot help config` lists the models this Copilot accepts for `model`.
+    models: async () => {
+      const out = await quietly('copilot', ['help', 'config'])
+      return [{ id: 'auto', name: 'Auto (Copilot picks)' }, ...copilotModels(out).map((id) => ({ id }))]
+    },
     read: (o, e, c) => {
       try {
         return plain('GitHub Copilot')(o, e, c)
@@ -139,8 +170,13 @@ export const AGENTS: Agent[] = [
     tools: false,
     resumes: true,
     // Print mode: https://pi.dev/docs/latest/cli. One named session per comment.
-    call: (req) => ({ cmd: 'pi', args: ['--print', '--session-id', req.resume ?? req.sessionName ?? 'riff', '--tools', 'read', ...(req.image ? [`@${req.image}`] : []), '--', req.prompt] }),
+    call: (req) => ({
+      cmd: 'pi',
+      args: ['--print', '--session-id', req.resume ?? req.sessionName ?? 'riff', '--tools', 'read', ...(req.model ? ['--model', req.model] : []), ...(req.image ? [`@${req.image}`] : []), '--', req.prompt],
+    }),
     read: (o, e, c, req) => ({ ...plain('pi')(o, e, c), session: req.resume ?? req.sessionName }),
+    // `pi --list-models` prints a table of the models pi can use (provider, model, ...).
+    models: async () => piModels(await quietly('pi', ['--list-models'])),
   },
   {
     id: 'command',
@@ -160,7 +196,7 @@ export const AGENTS: Agent[] = [
       args: [],
       shell: true,
       stdin: req.prompt,
-      env: { RIFF_COMMENT_IMAGE: req.image ? join(req.cwd, req.image) : '', RIFF_RESUME: req.resume ?? '', RIFF_SESSION: req.sessionName ?? '', ...(req.mcp ? { RIFF_MCP: JSON.stringify(req.mcp) } : {}) },
+      env: { RIFF_COMMENT_IMAGE: req.image ? join(req.cwd, req.image) : '', RIFF_RESUME: req.resume ?? '', RIFF_SESSION: req.sessionName ?? '', RIFF_AGENT_MODEL: req.model ?? '', ...(req.mcp ? { RIFF_MCP: JSON.stringify(req.mcp) } : {}) },
     }),
     read: (o, e, c, req) => ({ ...plain(process.env.RIFF_AGENT_NAME || 'Your agent')(o, e, c), session: process.env.RIFF_AGENT_RESUMES ? (req.resume ?? req.sessionName) : undefined }),
   },
@@ -178,6 +214,63 @@ export const AGENTS: Agent[] = [
 
 export const agentById = (id: string) => AGENTS.find((a) => a.id === id)
 
+/** Run a command line quietly and give back what it printed ('' if it failed or took too long). */
+const quietly = (cmd: string, args: string[], timeoutMs = 15_000) =>
+  new Promise<string>((resolve) => {
+    let out = ''
+    let child: ReturnType<typeof spawn>
+    try {
+      child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, NO_COLOR: '1' } })
+    } catch {
+      return resolve('')
+    }
+    const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs)
+    child.stdout!.on('data', (d) => (out = (out + d).slice(0, 500_000)))
+    child.on('error', () => (clearTimeout(timer), resolve('')))
+    child.on('close', () => (clearTimeout(timer), resolve(out)))
+  })
+
+/** The model ids under `model` in `copilot help config` (a list of quoted names). */
+export const copilotModels = (help: string): string[] => {
+  const lines = help.split('\n')
+  const start = lines.findIndex((l) => /^\s*`model`:/.test(l))
+  if (start < 0) return []
+  const ids: string[] = []
+  for (const l of lines.slice(start + 1)) {
+    const m = /^\s*-\s*"([^"]+)"\s*$/.exec(l)
+    if (m) ids.push(m[1])
+    else if (ids.length || /^\s*`/.test(l)) break
+  }
+  return [...new Set(ids)].filter(validModel)
+}
+
+/** The models in `pi --list-models`: a table with provider and model columns. */
+export const piModels = (table: string): ModelOption[] => {
+  const out: ModelOption[] = []
+  for (const l of table.split('\n')) {
+    const [provider, model] = l.trim().split(/\s+/)
+    if (!provider || !model || provider === 'provider') continue
+    const id = `${provider}/${model}`
+    if (validModel(id)) out.push({ id, name: model, group: provider })
+  }
+  return out
+}
+
+/** A model name Riff will pass on: letters, digits and . _ - / : @ +, nothing a shell could read. */
+export const validModel = (m: string) => /^[\w.\-/:@+]{1,160}$/.test(m)
+
+const modelCache = new Map<AgentId, { at: number; models: Promise<ModelOption[]> }>()
+
+/** The models an agent offers (asked of it at most every ten minutes). */
+export const agentModels = (a: Agent): Promise<ModelOption[]> => {
+  if (!a.models || !available(a)) return Promise.resolve([])
+  const hit = modelCache.get(a.id)
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.models
+  const models = a.models().catch(() => [])
+  modelCache.set(a.id, { at: Date.now(), models })
+  return models
+}
+
 /** Whether a program is on PATH. */
 export const onPath = (bin: string, path = process.env.PATH ?? '') => {
   const exts = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : ['']
@@ -189,17 +282,36 @@ export const available = (a: Agent) => (a.id === 'none' ? true : a.id === 'comma
 const riffHome = () => process.env.RIFF_HOME ?? join(homedir(), '.riff')
 const settingsFile = () => join(riffHome(), 'agent.json')
 
+interface AgentSettings {
+  agent?: string
+  /** The model picked for each agent; missing means that agent's own default. */
+  models?: Record<string, string>
+}
+
+const readSettings = (): AgentSettings => {
+  try {
+    const s = JSON.parse(readFileSync(settingsFile(), 'utf8'))
+    return s && typeof s === 'object' ? s : {}
+  } catch {
+    return {}
+  }
+}
+
+const writeSettings = (s: AgentSettings) => {
+  mkdirSync(riffHome(), { recursive: true })
+  // Whole or not at all, so nobody reads half a file.
+  const tmp = `${settingsFile()}.${process.pid}.tmp`
+  writeFileSync(tmp, JSON.stringify(s, null, 2))
+  renameSync(tmp, settingsFile())
+}
+
 /**
  * Which agent answers comments: the one picked in Riff, else RIFF_AGENT, else
  * the first one installed (Claude Code, then Copilot, then pi), else none.
  */
 export const chosenAgent = (): Agent => {
-  try {
-    const a = agentById(JSON.parse(readFileSync(settingsFile(), 'utf8')).agent)
-    if (a && available(a)) return a
-  } catch {
-    /* not picked yet */
-  }
+  const a = agentById(readSettings().agent ?? '')
+  if (a && available(a)) return a
   const env = process.env.RIFF_AGENT && agentById(process.env.RIFF_AGENT)
   if (env && available(env)) return env
   return AGENTS.find((a) => a.id !== 'none' && available(a)) ?? agentById('none')!
@@ -209,19 +321,46 @@ export const chooseAgent = (id: string) => {
   const a = agentById(id)
   if (!a) throw new Error(`Unknown agent "${id}".`)
   if (!available(a)) throw new Error(`${a.name} isn't installed on this computer.`)
-  mkdirSync(riffHome(), { recursive: true })
-  writeFileSync(settingsFile(), JSON.stringify({ agent: a.id }))
+  writeSettings({ ...readSettings(), agent: a.id })
   return a
 }
 
+/** The model picked in Riff for an agent, or '' for the agent's own default. */
+export const chosenModel = (id: AgentId): string => {
+  const m = readSettings().models?.[id]
+  if (typeof m === 'string' && validModel(m)) return m
+  return ''
+}
+
+/** Pick the model an agent uses; '' goes back to the agent's own default. */
+export const chooseModel = (id: string, model: string) => {
+  const a = agentById(id)
+  if (!a) throw new Error(`Unknown agent "${id}".`)
+  if (!a.models && a.id !== 'command') throw new Error(`${a.name} can't be given a model.`)
+  model = model.trim()
+  if (model && !validModel(model)) throw new Error(`"${model}" doesn't look like a model name.`)
+  const s = readSettings()
+  const models = { ...s.models }
+  if (model) models[a.id] = model
+  else delete models[a.id]
+  writeSettings({ ...s, models })
+  return a
+}
+
+/** How an agent is named in answers: "Claude Code", or "Claude Code · opus" when a model is picked. */
+export const agentLabel = (a: Agent, model = chosenModel(a.id)) => (model ? `${a.name} · ${model}` : a.name)
+
 export interface AgentChoice {
   current: AgentId
-  agents: { id: AgentId; name: string; available: boolean }[]
+  agents: { id: AgentId; name: string; available: boolean; /** Whether a model can be picked. */ models: boolean; /** The picked model, '' for the default. */ model: string }[]
 }
 
 export const agentList = (): AgentChoice => {
   const cur = chosenAgent()
-  return { current: cur.id, agents: AGENTS.filter((a) => a.id !== 'command' || available(a)).map((a) => ({ id: a.id, name: a.name, available: available(a) })) }
+  return {
+    current: cur.id,
+    agents: AGENTS.filter((a) => a.id !== 'command' || available(a)).map((a) => ({ id: a.id, name: a.name, available: available(a), models: !!a.models || a.id === 'command', model: chosenModel(a.id) })),
+  }
 }
 
 /** The Riff folder (where package.json is), from this file's place in server/ or dist-server/. */
@@ -255,6 +394,8 @@ export interface Running {
  * When it fails and the agent knows another way to ask (`retry`), it asks once more that way.
  */
 export const runAgent = (agent: Agent, req: AgentRequest, timeoutMs = 5 * 60_000): Running => {
+  // The model picked in Riff, unless the caller said otherwise.
+  if (req.model === undefined) req = { ...req, model: chosenModel(agent.id) || null }
   let stopped = false
   let cur = runOnce(agent, req, timeoutMs)
   const done = cur.done.catch((e: Error) => {

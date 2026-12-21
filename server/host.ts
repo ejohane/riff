@@ -8,7 +8,8 @@
  * - /riff/tool             runs a board tool for an agent
  * - /riff/library          lists, creates, renames and deletes boards (for Riff's own pages)
  * - /riff/unfurl?url=      a link card's title, summary and picture, for the page
- * - /riff/agents           which agent answers comments (for Riff's own pages)
+ * - /riff/agents           which agent answers comments, and with which model (for Riff's own pages)
+ * - /riff/agents/models    the models an agent offers (?agent=claude)
  * - /riff/home             your ~/.riff settings and extensions, live, and their history
  *
  * Boards are files in one folder (~/boards unless RIFF_BOARDS says otherwise).
@@ -27,7 +28,7 @@ import { BoardFile } from './boardFile'
 import { LibraryError, boardPath, createBoardFile, listSaved, renameBoardFile, restoreBoardFile, trashBoardFile } from './library'
 import { allowsFraming, bareUnfurl, parseUnfurl, type Unfurl } from '../src/core/unfurl'
 import { CommentRunner } from './comments'
-import { agentList, chooseAgent } from './agents'
+import { agentById, agentList, agentModels, chooseAgent, chooseModel } from './agents'
 import { commentContext } from '../src/comments/prompt'
 import { CommentStore } from '../src/comments/model'
 import { BuddyRunner } from './buddy'
@@ -261,7 +262,7 @@ export class RiffHost {
   handle(req: IncomingMessage, res: ServerResponse): boolean {
     const path = (req.url ?? '').split('?')[0]
     if (path === '/riff/library' || path === '/riff/library/board') return this.library(req, res, path), true
-    if (path === '/riff/agents') return this.agents(req, res), true
+    if (path === '/riff/agents' || path === '/riff/agents/models') return this.agents(req, res, path), true
     if (path === '/riff/home' || path.startsWith('/riff/home/')) return this.home.handle(req, res, path, isSafeName, hostname), true
     if (path === '/riff/unfurl') {
       this.unfurlRequest(req, res)
@@ -450,20 +451,32 @@ export class RiffHost {
   }
 
   /** Which agent answers comments. Like the library, only for pages this server served. */
-  private agents(req: IncomingMessage, res: ServerResponse) {
+  private agents(req: IncomingMessage, res: ServerResponse, path: string) {
     const send = (code: number, body: unknown) => void res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
     const { origin, host } = req.headers
     const site = req.headers['sec-fetch-site']
     const ok = isSafeName(hostname(host)) && (!origin || origin === `http://${host}` || origin === `https://${host}`) && (!site || site === 'same-origin' || site === 'none')
     if (!ok || this.closed) return send(403, { error: 'Only for Riff itself.' })
+    if (path === '/riff/agents/models') {
+      const a = agentById(new URL(req.url ?? '', 'http://x').searchParams.get('agent') ?? '')
+      if (!a) return send(404, { error: 'Unknown agent.' })
+      return void agentModels(a).then((models) => send(200, { agent: a.id, models }))
+    }
     if (req.method === 'GET') return send(200, agentList())
     if (req.method !== 'POST' || !req.headers['content-type']?.startsWith('application/json')) return send(405, { error: 'POST JSON.' })
     const chunks: Buffer[] = []
     req.on('data', (c) => chunks.push(c))
     req.on('end', () => {
       try {
-        const a = chooseAgent(JSON.parse(Buffer.concat(chunks).toString('utf8')).agent)
-        this.log(`comments and your companion are answered by ${a.name}`)
+        const msg = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        // { agent } picks who answers; { agent, model } picks that agent's model ('' = its default).
+        if (typeof msg.model === 'string') {
+          const a = chooseModel(msg.agent ?? agentList().current, msg.model)
+          this.log(`${a.name} now uses ${msg.model.trim() || 'its default model'}`)
+        } else {
+          const a = chooseAgent(msg.agent)
+          this.log(`comments and your companion are answered by ${a.name}`)
+        }
         this.buddy.agentChanged()
         send(200, agentList())
       } catch (e) {

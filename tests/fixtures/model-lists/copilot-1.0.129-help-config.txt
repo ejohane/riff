@@ -1,0 +1,43 @@
+Configuration Settings:
+
+  Change these settings with `copilot config`, using dot notation for nested keys:
+  `logLevel`: log level for CLI; defaults to "default". Set to "all" for debug logging.
+    - Change it in the /settings dialog or by editing settings.json; `copilot config` and `/settings logLevel <value>` do not accept it
+    - For one run, pass --log-level
+
+  `model`: AI model to use for Copilot CLI, including custom and local models; can be changed with /model command or --model flag option. Refer to `copilot help providers`.
+    - "claude-sonnet-5.5"
+    - "claude-sonnet-5"
+    - "claude-fable-5.2"
+    - "claude-fable-5.1"
+    - "claude-opus-5.5"
+    - "claude-opus-4.8"
+    - "claude-sonnet-4.6"
+    - "claude-haiku-5.5"
+    - "claude-haiku-4.5"
+    - "gpt-6.3-astra"
+    - "gpt-6.2-sol"
+    - "gpt-6.2-astra"
+    - "gpt-6.1-sol"
+    - "gpt-6.1-terra"
+    - "gpt-6-sol"
+    - "gpt-6-luna"
+    - "gpt-6-astra"
+    - "gpt-5.6-sol"
+    - "gpt-5.6-luna"
+    - "gpt-5.3-codex"
+    - "mai-code-2"
+    - "mai-code-2-flash"
+    - "mai-code-1.1-flash"
+    - "gemini-4-neon"
+    - "gemini-4-hydrogen"
+    - "gemini-4-carbon"
+    - "grok-4.7"
+    - "kimi-k3.1-pro"
+    - "kimi-k3"
+    - "claude-mythos-5"
+    - "claude-mythos-5.1"
+    - "claude-mythos-5.2"
+
+  `contextTier`: context window tier for tiered-pricing models (e.g., "default" or "long_context").
+    - When unset, a model starts on the tier its catalog entry prefers, else "default"

@@ -1,0 +1,21 @@
+#!/usr/bin/env node
+// A stand-in for the `pi` command line: `pi --list-models` prints its table of
+// models, and --print answers with the model it was told to use.
+import { appendFileSync } from 'node:fs'
+
+const argv = process.argv.slice(2)
+if (argv.includes('--list-models')) {
+  console.log(`provider        model                     context  max-out  thinking  images
+anthropic       claude-opus-5-5           1M       128K     yes       yes
+anthropic       claude-sonnet-5-5         1M       128K     yes       yes
+github-copilot  gpt-6.3-astra             400K     128K     yes       yes
+openai          gpt-6.2-sol               400K     128K     yes       yes`)
+  process.exit(0)
+}
+const flag = (n) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : undefined)
+const model = flag('--model') ?? null
+const prompt = argv[argv.length - 1] ?? ''
+if (process.env.RIFF_STANDIN_LOG) appendFileSync(process.env.RIFF_STANDIN_LOG, JSON.stringify({ agent: 'pi', model }) + '\n')
+const said = (prompt.split('\nThey said:\n')[1] ?? '').split('\n')[0].trim()
+await new Promise((r) => setTimeout(r, 400 * Number(process.env.RIFF_STANDIN_PACE ?? 1)))
+console.log(`pi here, answering with **${model ?? 'its default model'}**.${said ? ` You said "${said}".` : ''}`)

@@ -1,0 +1,30 @@
+#!/usr/bin/env node
+// A stand-in for a current `copilot` command line. `copilot help config` lists
+// the models it accepts (the same shape as Copilot CLI 1.0's help), and in
+// print mode it answers with the model it was told to use.
+import { appendFileSync } from 'node:fs'
+
+const argv = process.argv.slice(2)
+if (argv[0] === 'help' && argv[1] === 'config') {
+  console.log(`Configuration Settings:
+
+  \`logLevel\`: log level for CLI; defaults to "default".
+
+  \`model\`: AI model to use for Copilot CLI, including custom and local models; can be changed with /model command or --model flag option. Refer to \`copilot help providers\`.
+    - "claude-sonnet-5.5"
+    - "claude-opus-5.5"
+    - "claude-haiku-5.5"
+    - "gpt-6.3-astra"
+    - "gpt-5.6-sol"
+    - "gemini-4-neon"
+
+  \`contextTier\`: context window tier for tiered-pricing models (e.g., "default" or "long_context").`)
+  process.exit(0)
+}
+const flag = (n) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : undefined)
+const prompt = flag('-p') ?? ''
+const model = flag('--model') ?? null
+if (process.env.RIFF_STANDIN_LOG) appendFileSync(process.env.RIFF_STANDIN_LOG, JSON.stringify({ agent: 'copilot', model, args: argv.filter((a) => a !== prompt) }) + '\n')
+const said = (prompt.split('\nThey said:\n')[1] ?? '').split('\n')[0].trim()
+await new Promise((r) => setTimeout(r, 400 * Number(process.env.RIFF_STANDIN_PACE ?? 1)))
+console.log(`Copilot here, answering with **${model ?? 'its default model'}**.${said ? ` You said "${said}".` : ''}`)
