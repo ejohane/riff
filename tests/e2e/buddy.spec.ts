@@ -467,3 +467,72 @@ test('a board that could not be deleted is reported as a failure', async ({ page
   )
   expect(r).toContain("Couldn't delete")
 })
+
+/** Where the open conversation is, and which of Riff's bars it covers. */
+const chatCovers = (page: Page) =>
+  page.evaluate(() => {
+    const box = (e: Element) => e.getBoundingClientRect()
+    const chat = box(document.querySelector('[data-testid=buddy-chat]')!)
+    const covered: string[] = []
+    for (const sel of ['.riff-topbar', '.riff-boardchip', '.riff-live', '.riff-minimap', '.riff-toolbar', '.riff-buddy-dock']) {
+      const e = document.querySelector(sel)
+      if (!e) continue
+      const b = box(e)
+      if (!b.width || !b.height) continue
+      if (chat.left < b.right && chat.right > b.left && chat.top < b.bottom && chat.bottom > b.top) covered.push(sel)
+    }
+    return { covered, top: chat.top, bottom: chat.bottom, left: chat.left, right: chat.right, height: chat.height }
+  })
+
+/** A board much taller than wide (the map grows to its tallest) and a long conversation (the chat grows to its tallest). */
+const tallBoardLongChat = async (page: Page) => {
+  await page.evaluate(() => {
+    const app = (window as any).__riff.app
+    app.board.createMany(Array.from({ length: 12 }, (_, i) => ({ type: 'note', x: 0, y: i * 400, w: 200, h: 200, text: 'Step ' + (i + 1), parent: null })))
+    const bd = app.buddy
+    const messages = []
+    for (let i = 0; i < 8; i++) {
+      messages.push({ id: 'p' + i, who: 'person', text: 'Can you tidy the steps on the left and line them up?', at: Date.now() })
+      messages.push({ id: 'a' + i, who: 'agent', text: 'Done. I lined up the twelve steps in one column and spaced them evenly, then grouped the related ones.', at: Date.now() })
+    }
+    bd.state = { ...bd.state, messages }
+    bd.render()
+  })
+  await page.waitForTimeout(250)
+}
+
+for (const vp of [
+  { width: 1400, height: 860 },
+  { width: 1280, height: 640 },
+  { width: 1280, height: 560 },
+  { width: 1200, height: 480 },
+  { width: 390, height: 760 },
+]) {
+  test(`the open chat never covers the top bar, the map or the toolbar (${vp.width}x${vp.height}, tall map, long chat)`, async ({ page }) => {
+    await page.setViewportSize(vp)
+    await open(page)
+    await page.waitForTimeout(300)
+    await clickBuddy(page)
+    await tallBoardLongChat(page)
+    const g = await chatCovers(page)
+    expect(g.covered).toEqual([])
+    expect(g.top).toBeGreaterThanOrEqual(0)
+    expect(g.bottom).toBeLessThanOrEqual(vp.height)
+    // Still a usable conversation: the box to type in shows in full.
+    const input = (await page.getByTestId('buddy-input').boundingBox())!
+    expect(input.y).toBeGreaterThanOrEqual(g.top)
+    expect(input.y + input.height).toBeLessThanOrEqual(g.bottom)
+  })
+}
+
+test('the chat moves out of the way when the map grows while it is open', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 640 })
+  await open(page)
+  await page.waitForTimeout(300)
+  await clickBuddy(page)
+  const mapBefore = await page.evaluate(() => (window as any).__riff.app.nav.minimap.H)
+  await tallBoardLongChat(page)
+  await page.waitForTimeout(300)
+  expect(await page.evaluate(() => (window as any).__riff.app.nav.minimap.H)).toBeGreaterThan(mapBefore)
+  expect((await chatCovers(page)).covered).toEqual([])
+})
