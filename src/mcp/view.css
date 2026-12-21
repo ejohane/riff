@@ -1,0 +1,14 @@
+/* Riff inside a chat app: a slim bar over the board, sized by the host. */
+html, body.riff-in-chat { height: 100%; }
+body.riff-in-chat { display: flex; flex-direction: column; }
+body.riff-in-chat #app { flex: 1; height: auto; min-height: 0; }
+.riff-chatbar { flex: none; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 8px 0 10px; background: #fff; border-bottom: 1px solid rgba(0,0,0,0.08); font: 13px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; color: #222; user-select: none; }
+.riff-chatbar-logo { width: 20px; height: 20px; flex: none; background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20100%20100%22%20role%3D%22img%22%20aria-label%3D%22Riff%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2222%22%20fill%3D%22%232F6BFF%22/%3E%3Cg%20transform%3D%22translate%288%208%29%20scale%28.84%29%22%3E%3Cpath%20d%3D%22M22%2014H78A10%2010%200%200%201%2088%2024V62A10%2010%200%200%201%2078%2072H42L24%2088V72H22A10%2010%200%200%201%2012%2062V24A10%2010%200%200%201%2022%2014Z%22%20fill%3D%22%23F6F4EF%22/%3E%3Cpath%20d%3D%22M26%2050C32%2032%2040%2030%2044%2044C48%2058%2056%2058%2062%2038C64%2032%2070%2028%2074%2032%22%20fill%3D%22none%22%20stroke%3D%22%23FF6A3D%22%20stroke-width%3D%2210%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%3C/g%3E%3C/svg%3E%0A") center/contain no-repeat; }
+.riff-chatbar-board { color: #666; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.riff-chatbar-board:not(:empty)::before { content: '·'; margin-right: 8px; color: #aaa; }
+.riff-chatbar-gap { flex: 1; }
+.riff-chatbar button { font: inherit; font-size: 12px; padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(0,0,0,0.12); background: #fff; color: #222; cursor: pointer; }
+.riff-chatbar button:hover { background: #f2f2ef; }
+.riff-chatnote { position: absolute; inset: 0; display: grid; place-items: center; font: 14px system-ui, sans-serif; color: #666; padding: 16px; text-align: center; }
+/* The chat around it is where you talk to the agent: no second chat, and no library of this page's own. */
+body.riff-in-chat .riff-buddy-dock, body.riff-in-chat .riff-boardchip { display: none !important; }

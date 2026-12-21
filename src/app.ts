@@ -30,7 +30,7 @@ import { PageBar } from './ui/pageBar'
 import { DocBar } from './ui/docBar'
 import { docMarkdown } from './agent/docRead'
 import { docKeysUsed, loadDocEditor } from './doc/shared'
-import { LiveSync } from './sync/live'
+import { LiveSync, type OpenSocket } from './sync/live'
 import { Library, boardUrl, libraryUrl, onLibraryEvent, touchBoard } from './library/store'
 import { LibraryScreen } from './ui/library'
 import { BoardChip } from './ui/boardChip'
@@ -53,6 +53,13 @@ export interface AppOptions {
   bench?: { n: number; embeds: number; embedUrl: string }
   /** Where the boards are, for the library screen. */
   library?: Library
+  /** How to reach Riff's server (default: a WebSocket to the server that served the page). */
+  openSocket?: OpenSocket
+  /**
+   * Shown inside a chat app (an MCP App view): the board lives on the person's
+   * Riff, so there's no copy in this page's storage, and no library here.
+   */
+  inChat?: boolean
 }
 
 export class App {
@@ -79,6 +86,8 @@ export class App {
   commands?: Commands
   /** Your settings and extensions, from ~/.riff. */
   mold!: Mold
+  /** Called with what the agent just changed (ids), after it arrives over sync. */
+  onAgentChange?: (ids: string[]) => void
   /** ms from navigation start until the board was on screen and taking input. */
   openMs = 0
   library?: LibraryScreen
@@ -95,11 +104,13 @@ export class App {
     const docEditor = loadDocEditor()
     // The browser always keeps its own copy: it opens at once, and work done
     // while the server is away isn't lost.
-    this.persistence = new IndexeddbPersistence(`riff:${this.opts.boardName}`, this.board.doc)
-    await this.persistence.whenSynced
+    if (!this.opts.inChat) {
+      this.persistence = new IndexeddbPersistence(`riff:${this.opts.boardName}`, this.board.doc)
+      await this.persistence.whenSynced
+    }
     let synced = true
     if (this.opts.live) {
-      this.live = new LiveSync(this, this.opts.boardName)
+      this.live = new LiveSync(this, this.opts.boardName, this.opts.openSocket)
       // Nothing here yet: wait for the server's copy, or carry on without it.
       if (this.board.size === 0) synced = await Promise.race([this.live.ready.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 3000))])
     }

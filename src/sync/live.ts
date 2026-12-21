@@ -10,6 +10,25 @@ import { AGENT_ORIGIN } from '../agent/origin'
 const MSG_UPDATE = 0
 const MSG_AGENT_UPDATE = 1
 const REMOTE = 'riff-remote'
+const OPEN = 1
+
+/**
+ * What LiveSync needs from a connection: a WebSocket, or something that acts
+ * like one (the board view inside a chat app talks through its host instead,
+ * see src/mcp/toolSocket.ts).
+ */
+export interface SyncSocket {
+  readonly readyState: number
+  binaryType: string
+  onopen: ((e?: unknown) => void) | null
+  onmessage: ((e: { data: unknown }) => void) | null
+  onclose: ((e?: unknown) => void) | null
+  send(data: Uint8Array | string): void
+  close(): void
+}
+
+/** How to reach Riff's server for a board. Default: a WebSocket to the server that served the page. */
+export type OpenSocket = (board: string) => SyncSocket
 
 /**
  * Keeps a browser tab in sync with the Riff server that served the page, which
@@ -21,7 +40,7 @@ const REMOTE = 'riff-remote'
  * Cmd+Z takes back what the agent just did.
  */
 export class LiveSync {
-  private ws: WebSocket | null = null
+  private ws: SyncSocket | null = null
   private retry = 0
   private viewTimer = 0
   readonly ready: Promise<void>
@@ -37,6 +56,7 @@ export class LiveSync {
   constructor(
     private app: App,
     private boardName: string,
+    private open: OpenSocket = (board) => new WebSocket(LiveSync.url(board)) as unknown as SyncSocket,
   ) {
     this.ready = new Promise((r) => (this.resolveReady = r))
     app.board.undo.trackedOrigins.add(AGENT_ORIGIN)
@@ -51,14 +71,14 @@ export class LiveSync {
     this.connect()
   }
 
-  private url() {
+  static url(board: string) {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    return `${proto}//${location.host}/riff/sync?board=${encodeURIComponent(this.boardName)}`
+    return `${proto}//${location.host}/riff/sync?board=${encodeURIComponent(board)}`
   }
 
   private connect() {
     if (this.stopped) return
-    const ws = new WebSocket(this.url())
+    const ws = this.open(this.boardName)
     ws.binaryType = 'arraybuffer'
     this.ws = ws
     ws.onopen = () => {
@@ -92,6 +112,7 @@ export class LiveSync {
         if (origin === AGENT_ORIGIN) {
           this.flash('Agent changed the board')
           if (touched.size) this.app.buddy?.agentChanged([...touched], added.size)
+          if (touched.size) this.app.onAgentChange?.([...touched])
         }
         return
       }
@@ -141,7 +162,7 @@ export class LiveSync {
   }
 
   private send(kind: number, update: Uint8Array) {
-    if (this.ws?.readyState !== WebSocket.OPEN) return
+    if (this.ws?.readyState !== OPEN) return
     const out = new Uint8Array(update.length + 1)
     out[0] = kind
     out.set(update, 1)
@@ -150,7 +171,7 @@ export class LiveSync {
 
   /** For the companion's conversation, which lives on Riff's server. */
   sendJson(msg: unknown) {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg))
+    if (this.ws?.readyState === OPEN) this.ws.send(JSON.stringify(msg))
   }
 
   /** Report the camera, focus and selection (throttled) once the app is running. */

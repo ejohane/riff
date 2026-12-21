@@ -83,13 +83,23 @@ export const formatBytes = (n: number) => {
 // Object URLs, made once per asset per page, for <img>, <video> and downloads.
 const urls = new Map<string, string>()
 
+/**
+ * Pages that may not load blob: URLs (a board shown inside a chat app, whose
+ * sandbox allows only data: pictures) use data: URLs instead.
+ */
+export const urlMode = { data: false }
+
+/** A data: URL for bytes, for pages where blob: URLs are not allowed. */
+export const dataUrl = (bytes: Uint8Array, mime: string) => `data:${mime};base64,${toBase64(bytes)}`
+
 /** A URL the page can load the asset from, or undefined while its bytes haven't arrived yet. */
 export const assetUrl = (board: Board, id: string): string | undefined => {
   const hit = urls.get(id)
   if (hit) return hit
   const data = assetData(board, id)
   if (!data) return undefined
-  const url = URL.createObjectURL(new Blob([data as BlobPart], { type: assetInfo(board, id)?.mime || 'application/octet-stream' }))
+  const mime = assetInfo(board, id)?.mime || 'application/octet-stream'
+  const url = urlMode.data ? dataUrl(data, mime) : URL.createObjectURL(new Blob([data as BlobPart], { type: mime }))
   urls.set(id, url)
   return url
 }
