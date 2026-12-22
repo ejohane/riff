@@ -13,6 +13,7 @@
 import * as Y from 'yjs'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import { Board } from '../core/board'
+import { byRelevance, searchOtherBoards, type BoardHit, type OtherBoard } from '../nav/everywhere'
 import { checkBoardName } from './names'
 
 export const IDB_PREFIX = 'riff:'
@@ -153,8 +154,8 @@ export class LibraryStoreError extends Error {}
 export class Library {
   constructor(readonly hosted: boolean) {}
 
-  private async server<T>(body?: Record<string, unknown>): Promise<T> {
-    const r = await fetch('/riff/library', body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' })
+  private async server<T>(body?: Record<string, unknown>, path = ''): Promise<T> {
+    const r = await fetch(`/riff/library${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' })
     const out = await r.json().catch(() => ({ error: `Riff answered ${r.status}.` }))
     if (!r.ok) throw new LibraryStoreError(out.error ?? `Riff answered ${r.status}.`)
     return out as T
@@ -185,6 +186,47 @@ export class Library {
       if (r.ok) return new Uint8Array(await r.arrayBuffer())
     }
     return readLocal(name)
+  }
+
+  /** Boards read from this browser's own copies while a search is open. */
+  private copies = new Map<string, Promise<OtherBoard | null>>()
+
+  private copy(name: string) {
+    let c = this.copies.get(name)
+    if (!c) {
+      c = readLocal(name)
+        .then((bytes) => {
+          if (!bytes) return null
+          const board = new Board()
+          board.load(bytes)
+          return { name, board, modified: readRecent()[name]?.edited ?? 0, cache: new Map() }
+        })
+        .catch(() => null)
+      this.copies.set(name, c)
+    }
+    return c
+  }
+
+  /**
+   * Search every board except the one you are on. With nothing to search for
+   * it only gets the boards ready, and says how many there are.
+   */
+  async search(query: string, except: string): Promise<{ boards: number; hits: BoardHit[] }> {
+    // Riff stopped: the browser's own copies can still be searched.
+    const there = this.hosted
+      ? await this.server<{ boards: string[]; hits: BoardHit[] }>(undefined, `/search?${new URLSearchParams({ q: query, except })}`).catch(() => null)
+      : null
+    const known = new Set([except, ...(there?.boards ?? [])])
+    const here = (await Promise.all((await localNames()).filter((n) => !known.has(n)).map((n) => this.copy(n)))).filter((b) => b !== null)
+    return {
+      boards: (there?.boards.length ?? 0) + here.length,
+      hits: [...(there?.hits ?? []), ...searchOtherBoards(here, query)].sort(byRelevance).slice(0, 30),
+    }
+  }
+
+  /** The search closed: let go of the boards it read, so the next one reads them fresh. */
+  searchDone() {
+    this.copies.clear()
   }
 
   private async taken(name: string, except?: string) {

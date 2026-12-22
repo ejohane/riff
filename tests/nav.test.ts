@@ -5,6 +5,7 @@ import { seedDive } from '../src/seed'
 import { Bookmarks, BOOKMARK_LINK } from '../src/nav/bookmarks'
 import { flight } from '../src/nav/flight'
 import { docPlainText, itemTitle, queryTerms, searchBoard } from '../src/nav/search'
+import { searchNearby, searchOtherBoards } from '../src/nav/everywhere'
 import { markdownToNodes } from '../src/agent/docText'
 
 const diveBoard = () => {
@@ -82,6 +83,44 @@ describe('search', () => {
     expect(hits.length).toBeGreaterThan(0)
     console.log(`search over 5,000 items: ${ms.toFixed(1)} ms`)
     expect(ms).toBeLessThan(100)
+  })
+})
+
+describe('search from where you are outwards', () => {
+  const note = (b: Board, text: string, x: number, parentId?: string) => b.create({ type: 'note', x, y: 0, w: 100, h: 100, color: '#fff', text, ...(parentId ? { parentId } : {}) })
+  const nested = (b: Board, text: string, x: number, parentId?: string) => b.create({ type: 'board', x, y: 0, w: 1000, h: 800, color: '#000', text, ...(parentId ? { parentId } : {}) })
+
+  it('puts what you are inside first, then the board around it, then the rest, even over better matches', () => {
+    const b = new Board()
+    const outer = nested(b, 'Outer', 0)
+    const inner = nested(b, 'Inner', 100, outer)
+    const far = note(b, 'pricing', 5000)
+    const mid = note(b, 'our pricing', 700, outer)
+    const near = note(b, 'Notes\nsome pricing ideas', 200, inner)
+    const r = searchNearby(b, 'pricing', { focus: inner, x: 0, y: 0 })
+    expect(r.inside.map((h) => h.id)).toEqual([near])
+    expect(r.rest.map((h) => h.id)).toEqual([mid, far])
+    const top = searchNearby(b, 'pricing', { focus: null, x: 0, y: 0 })
+    expect(top.inside).toEqual([])
+    expect(top.rest.map((h) => h.id)).toEqual([far, mid, near])
+  })
+
+  it('between equal matches, the one closest to what is on screen comes first', () => {
+    const b = new Board()
+    const left = note(b, 'pricing', 0)
+    const right = note(b, 'pricing', 9000)
+    expect(searchNearby(b, 'pricing', { focus: null, x: 9000, y: 0 }).rest.map((h) => h.id)).toEqual([right, left])
+    expect(searchNearby(b, 'pricing', { focus: null, x: 0, y: 0 }).rest.map((h) => h.id)).toEqual([left, right])
+  })
+
+  it('finds other boards by name and by what is on them, the latest first among equals', () => {
+    const old = new Board()
+    const a = note(old, 'pricing', 0)
+    const recent = new Board()
+    const c = note(recent, 'pricing', 0)
+    const hits = searchOtherBoards([{ name: 'Old', board: old, modified: 1 }, { name: 'Recent', board: recent, modified: 2 }, { name: 'Pricing', board: new Board(), modified: 0 }], 'pricing')
+    expect(hits.map((h) => [h.board, h.id])).toEqual([['Pricing', ''], ['Recent', c], ['Old', a]])
+    expect(searchOtherBoards([{ name: 'Old', board: old, modified: 1 }], '')).toEqual([])
   })
 })
 

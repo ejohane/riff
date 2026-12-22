@@ -3,7 +3,11 @@ import { MARK_SVG } from '../buddy/buddy'
 import { BOOKMARK_LINK, type Bookmark } from './bookmarks'
 import type { Navigator } from './navigator'
 import { NAV_ICONS } from './navigator'
-import { TYPE_LABEL, itemPath, itemTitle, marksFor, matchesQuery, queryTerms, searchBoard, type SearchCache, type SearchHit } from './search'
+import { TYPE_LABEL, itemPath, itemTitle, marksFor, matchesQuery, queryTerms, type SearchCache, type SearchHit } from './search'
+import { searchNearby, type BoardHit } from './everywhere'
+
+/** Matches on this board shown before "Show more", when other boards have some too. */
+const NEAR_FIRST = 8
 
 export type FinderMode = 'go' | 'places' | 'link'
 
@@ -41,9 +45,9 @@ const marked = (text: string, marks: [number, number][]) => {
 }
 
 /**
- * One place to find your way: type to search the board and every board inside
- * it; with nothing typed it lists your bookmarks. The same panel picks where
- * an item links to.
+ * One place to find your way: type to search all your boards, nearest first;
+ * with nothing typed it lists your bookmarks. The same panel picks where an
+ * item links to, on this board.
  */
 export class Finder {
   readonly el: HTMLDivElement
@@ -58,6 +62,17 @@ export class Finder {
   isOpen = false
   mode: FinderMode = 'go'
   private cache: SearchCache = new Map()
+  /** What other boards had for `othersFor`. While a search for newer words is under way the two differ. */
+  private others: BoardHit[] = []
+  private othersFor = ''
+  /** How many other boards there are, once known. */
+  private otherBoards = 0
+  private asked = 0
+  /** Enter was pressed before the other boards answered, with nothing here to go to. */
+  private enterWaits = false
+  /** The person moved the highlight themselves: keep it where they put it. */
+  private picked = false
+  private showAllHere = false
   /** ms the last search took, for the proof page. */
   lastSearchMs = 0
 
@@ -98,8 +113,7 @@ export class Finder {
     })
     this.el.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true })
     this.input.addEventListener('input', () => {
-      this.active = 0
-      this.render()
+      this.typed()
     })
     this.panel.addEventListener('keydown', (e) => {
       // Nothing typed here reaches the board's shortcuts.
@@ -114,17 +128,19 @@ export class Finder {
         } else this.close()
       } else if (e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) {
         e.preventDefault()
-        this.setActive(this.active + 1)
+        this.pick(this.active + 1)
       } else if (e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey)) {
         e.preventDefault()
-        this.setActive(this.active - 1)
+        this.pick(this.active - 1)
       } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && this.mode === 'go' && this.nav.app.buddy) {
         // Cmd+Enter: whatever you typed goes to your companion.
         e.preventDefault()
         this.askBuddy()
       } else if (e.key === 'Enter') {
         e.preventDefault()
-        this.rows[this.active]?.run()
+        // Nothing here yet, but another board may have it: go when they answer.
+        if (this.waiting() && !this.picked && !this.rows.some((r) => r.id !== 'ask-buddy')) this.enterWaits = true
+        else this.rows[this.active]?.run()
       }
     })
     nav.bookmarks.onChange(() => this.isOpen && !this.renaming && this.render())
@@ -142,8 +158,9 @@ export class Finder {
     this.el.dataset.mode = mode
     this.input.value = opts.query ?? ''
     this.renaming = opts.rename ?? null
-    this.active = 0
-    this.render()
+    this.others = []
+    this.othersFor = ''
+    this.typed()
     if (!this.renaming) {
       this.input.focus({ preventScroll: true })
       this.input.select()
@@ -156,12 +173,55 @@ export class Finder {
     this.renaming = null
     this.el.hidden = true
     this.input.blur()
+    this.asked++
+    this.nav.app.boards?.searchDone()
     this.nav.app.renderer.root.focus({ preventScroll: true })
   }
 
   toggle(mode: FinderMode) {
     if (this.isOpen && this.mode === mode) this.close()
     else this.open(mode)
+  }
+
+  /** The words changed: search here at once, and ask the other boards. */
+  private typed() {
+    this.active = 0
+    this.picked = this.enterWaits = this.showAllHere = false
+    this.render()
+    void this.askOthers()
+  }
+
+  private async askOthers() {
+    const { boards, boardName } = this.nav.app
+    if (!boards || this.mode === 'link') return
+    const q = this.input.value.trim()
+    const n = ++this.asked
+    const r = await boards.search(q, boardName).catch(() => null)
+    if (n !== this.asked || !this.isOpen) return
+    this.others = r?.hits ?? []
+    this.othersFor = q
+    if (r) this.otherBoards = r.boards
+    if (this.renaming) return
+    const at = this.picked ? this.rows[this.active] : undefined
+    this.active = 0
+    this.render()
+    const i = at ? this.rows.findIndex((x) => x.kind === at.kind && x.id === at.id) : -1
+    if (i >= 0) this.setActive(i)
+    if (this.enterWaits) {
+      this.enterWaits = false
+      this.rows[this.active]?.run()
+    }
+  }
+
+  /** Other boards haven't answered for what is typed now. */
+  private waiting() {
+    return !!this.nav.app.boards && this.mode !== 'link' && this.othersFor !== this.input.value.trim()
+  }
+
+  private pick(i: number) {
+    this.picked = true
+    this.enterWaits = false
+    this.setActive(i)
   }
 
   private setActive(i: number) {
@@ -199,7 +259,7 @@ export class Finder {
     el.setAttribute('role', 'option')
     build(el)
     const i = this.rows.length
-    el.addEventListener('pointermove', () => i !== this.active && this.setActive(i))
+    el.addEventListener('pointermove', () => i !== this.active && this.pick(i))
     el.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).closest('button, input')) return
       run()
@@ -208,11 +268,12 @@ export class Finder {
     this.list.append(el)
   }
 
-  private itemRow(h: SearchHit) {
+  private itemRow(h: SearchHit, board?: string) {
     this.addRow(
       'item',
-      h.id,
+      board === undefined ? h.id : `${board}/${h.id}`,
       (el) => {
+        if (board !== undefined) el.dataset.board = board
         const g = document.createElement('i')
         g.className = 'riff-finder-glyph'
         g.dataset.type = h.type
@@ -230,11 +291,38 @@ export class Finder {
         const where = document.createElement('div')
         where.className = 'riff-finder-path'
         where.dataset.testid = 'finder-path'
-        where.textContent = [TYPE_LABEL[h.type], ['Board', ...h.path].join(' › ')].join(' · in ')
+        where.textContent = board !== undefined && !h.id ? 'Board · in your library' : [TYPE_LABEL[h.type], [board ?? 'Board', ...h.path].join(' › ')].join(' · in ')
         body.append(where)
         el.append(g, body)
       },
-      () => this.choose(h.id),
+      () => {
+        if (board === undefined) return this.choose(h.id)
+        this.close()
+        this.nav.goToBoard(board, h.id || undefined)
+      },
+    )
+  }
+
+  /** The rest of the matches on this board, held back so your other boards aren't pushed out of sight. */
+  private moreRow(n: number) {
+    this.addRow(
+      'action',
+      'more-here',
+      (el) => {
+        el.dataset.testid = 'finder-more'
+        const g = Object.assign(document.createElement('i'), { className: 'riff-finder-glyph', textContent: '⋯' })
+        const body = document.createElement('div')
+        body.className = 'riff-finder-body'
+        body.append(Object.assign(document.createElement('span'), { className: 'riff-finder-title', textContent: `Show ${n} more on this board` }))
+        el.append(g, body)
+      },
+      () => {
+        const at = this.active
+        this.showAllHere = true
+        this.render()
+        this.pick(at)
+        this.input.focus({ preventScroll: true })
+      },
     )
   }
 
@@ -375,7 +463,12 @@ export class Finder {
       this.input.placeholder = 'Search for an item, board or bookmark'
     } else {
       this.heading.textContent = ''
-      this.input.placeholder = boards ? `Search ${n} items on this board and ${boards} board${boards === 1 ? '' : 's'} inside it` : `Search ${n} items on this board`
+      const m = this.otherBoards
+      this.input.placeholder = m
+        ? `Search this board and your ${m === 1 ? 'other board' : `${m} other boards`}`
+        : boards
+          ? `Search ${n} items on this board and ${boards} board${boards === 1 ? '' : 's'} inside it`
+          : `Search ${n} items on this board`
     }
     this.heading.hidden = !this.heading.textContent
 
@@ -412,11 +505,29 @@ export class Finder {
           this.itemRow({ id: b.id, type: 'board', title: itemTitle(app.board, b), snippet: '', path: itemPath(app.board, b.id).map((p) => itemTitle(app.board, p)), pathIds: [], score: 0, titleMarks: [], snippetMarks: [] })
       }
     } else {
-      const hits = searchBoard(app.board, q, 50, this.cache).filter((h) => !(this.mode === 'link' && selIds.has(h.id)))
+      const focus = app.state.focus.peek()
+      const near = searchNearby(app.board, q, { focus, ...app.viewportCenter() }, this.cache)
+      const linkable = (h: SearchHit) => !(this.mode === 'link' && selIds.has(h.id))
+      const inside = near.inside.filter(linkable)
+      const rest = near.rest.filter(linkable)
+      // Until the others answer for these words, keep what still matches from their last answer, so the list doesn't flicker.
+      const waiting = this.waiting()
+      const others = this.mode === 'link' ? [] : waiting ? this.others.filter((h) => matchesQuery(`${h.title}\n${h.snippet}`, q)) : this.others
       if (bms.length) this.section('Bookmarks')
       for (const b of bms) this.bookmarkRow(b, q)
-      if (hits.length) this.section(hits.length === 50 ? 'Top 50 matches' : `${hits.length} match${hits.length === 1 ? '' : 'es'}`)
-      for (const h of hits) this.itemRow(h)
+      // Nearest first: what you're inside, the rest of this board, then your other boards.
+      const total = inside.length + rest.length
+      const max = others.length && !this.showAllHere ? NEAR_FIRST : 50
+      const f = focus ? app.board.get(focus) : undefined
+      const shownInside = inside.slice(0, max)
+      const shownRest = rest.slice(0, max - shownInside.length)
+      if (shownInside.length) this.section(`In ${f ? itemTitle(app.board, f) : 'here'} · ${inside.length}`)
+      for (const h of shownInside) this.itemRow(h)
+      if (shownRest.length) this.section(`${f ? 'Elsewhere on this board' : 'On this board'} · ${rest.length}`)
+      for (const h of shownRest) this.itemRow(h)
+      if (max === NEAR_FIRST && total > max) this.moreRow(Math.min(total, 50) - max)
+      if (others.length) this.section('On your other boards')
+      for (const h of others) this.itemRow(h, h.board)
       // Commands, yours from ~/.riff included: run them from here too.
       const cmds = this.mode === 'go' ? (app.mold?.findCommands(q) ?? []) : []
       if (cmds.length) this.section('Commands')
@@ -439,12 +550,16 @@ export class Finder {
             c.run()
           },
         )
-      const nothing = !hits.length && !bms.length && !cmds.length
+      const nothing = !total && !others.length && !bms.length && !cmds.length
       if (nothing) {
         const none = document.createElement('div')
         none.className = 'riff-finder-empty'
         none.dataset.testid = 'finder-empty'
-        none.textContent = `Nothing on this board or inside it matches “${q}”.`
+        none.textContent = waiting
+          ? 'Searching your other boards…'
+          : this.mode === 'link' || !app.boards
+            ? `Nothing on this board or inside it matches “${q}”.`
+            : `Nothing on any of your boards matches “${q}”.`
         this.list.append(none)
       }
       // Or ask your companion. With nothing else matching, Enter asks it.

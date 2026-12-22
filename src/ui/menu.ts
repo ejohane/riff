@@ -272,7 +272,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
   [
     'Find your way',
     [
-      ['Search this board and the boards in it', `${MOD}K or /`],
+      ['Search all your boards', `${MOD}K or /`],
       ['Bookmark this view', 'B'],
       ['Jump to bookmark 1 to 9', '1 … 9'],
       ['Back to where you were', `${ALT}←`],

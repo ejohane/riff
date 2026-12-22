@@ -237,7 +237,7 @@ export class App {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
     this.openMs = performance.now()
     // A link to an item or bookmark in the address: go straight there.
-    if (this.nav.openFromHash()) await new Promise((r) => setTimeout(r, this.nav.lastFlightMs + 50))
+    if (this.nav.arrive() || this.nav.openFromHash()) await new Promise((r) => setTimeout(r, this.nav.lastFlightMs + 50))
     document.body.dataset.ready = 'true'
   }
 
@@ -394,6 +394,16 @@ export class App {
     if (vw >= 640) return u
     while (u > 1 / 64 && (w * u * z > vw * 0.92 || h * u * z > vh * 0.8)) u /= 2
     return u
+  }
+
+  /** The name of the board this tab shows. */
+  get boardName() {
+    return this.opts.boardName
+  }
+
+  /** Where all your boards are, when there is more than this one. */
+  get boards() {
+    return this.opts.library
   }
 
   viewportCenter() {
