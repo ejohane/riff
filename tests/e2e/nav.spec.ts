@@ -117,7 +117,7 @@ test.describe('search', () => {
 })
 
 test.describe('bookmarks', () => {
-  test('B bookmarks the view, 1 flies back to it, and it is still there after a reload', async ({ page }) => {
+  test('B bookmarks the view, Alt+1 flies back to it, and it is still there after a reload', async ({ page }) => {
     const name = await demo(page)
     // Go somewhere deep, and bookmark it.
     await page.keyboard.press('Control+k')
@@ -134,11 +134,11 @@ test.describe('bookmarks', () => {
     await expect(page.locator('[data-testid=finder-row][data-kind=bookmark]')).toContainText('Interviews')
     await page.keyboard.press('Escape')
 
-    // Back out to the root board, then press 1.
+    // Back out to the root board, then press Alt+1. (Plain 1 is the Select tool.)
     await page.locator('[data-testid=crumbs] button[data-target=board]').click()
     await landed(page)
     expect(await focusTitle(page)).toBeNull()
-    await page.keyboard.press('1')
+    await page.keyboard.press('Alt+1')
     await landed(page)
     expect(await focusTitle(page)).toBe('Research')
     const back = await camera(page)

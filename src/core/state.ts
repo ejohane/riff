@@ -5,6 +5,9 @@ import type { FillStyle } from './board'
 
 export type ToolId = 'select' | 'draw' | 'highlight' | 'eraser' | 'hand' | 'shape' | 'arrow' | 'line' | 'text' | 'note' | 'comment'
 
+/** The tools on keys 1 to 9 and 0, in the order they sit on the toolbar. */
+export const NUMBERED_TOOLS: ToolId[] = ['select', 'hand', 'draw', 'highlight', 'eraser', 'shape', 'arrow', 'line', 'text', 'note']
+
 export type TextSize = 'S' | 'M' | 'L' | 'XL'
 export const STROKE_SIZES = { S: 1.5, M: 2.5, L: 4, XL: 7 } as const
 export const LABEL_SIZES: Record<TextSize, number> = { S: 14, M: 18, L: 24, XL: 34 }

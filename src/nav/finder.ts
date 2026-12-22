@@ -372,8 +372,8 @@ export class Finder {
           body.append(where)
           if (n <= 9) {
             const k = document.createElement('kbd')
-            k.textContent = String(n)
-            k.title = `Press ${n} to jump here`
+            k.textContent = showKeys(`Alt+${n}`)
+            k.title = `Press ${showKeys(`Alt+${n}`)} to jump here`
             el.append(k)
           }
         }
@@ -494,7 +494,7 @@ export class Finder {
       if (!bms.length && this.mode !== 'link') {
         const hint = document.createElement('div')
         hint.className = 'riff-finder-empty'
-        hint.textContent = 'No bookmarks yet. Press B anywhere to bookmark what you are looking at; 1 to 9 jump back.'
+        hint.textContent = `No bookmarks yet. Press B anywhere to bookmark what you are looking at; ${showKeys('Alt+1')} to 9 jump back.`
         this.list.append(hint)
       }
       if (this.mode === 'link') {

@@ -237,6 +237,10 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-btn { all: unset; width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; cursor: pointer; color: #3a3a3c; transition: background 80ms; }
 .riff-btn:hover { background: rgba(0,0,0,0.06); }
 .riff-btn.active { background: var(--accent); color: #fff; }
+/* The number key that picks the tool, small in the corner. */
+.riff-toolbar .riff-btn { position: relative; }
+.riff-tool-num { position: absolute; right: 4px; bottom: 2px; font-size: 9px; line-height: 1; font-weight: 500; font-variant-numeric: tabular-nums; opacity: 0.55; pointer-events: none; }
+.riff-btn.active .riff-tool-num { opacity: 0.85; }
 .riff-zoom { width: auto; padding: 0 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .riff-sep { width: 1px; height: 22px; background: rgba(0,0,0,0.1); margin: 0 4px; }
 .riff-swatches { display: flex; gap: 4px; padding: 0 4px; }
@@ -561,7 +565,7 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 
 /* Fingers, no keyboard: shortcut hints are noise. */
 @media (hover: none) and (pointer: coarse) {
-  .riff-menu-item kbd, .riff-finder kbd, .riff-finder .riff-finder-footer { display: none; }
+  .riff-tool-num, .riff-menu-item kbd, .riff-finder kbd, .riff-finder .riff-finder-footer { display: none; }
   /* Below 16px Safari zooms the whole page in when a field gets focus, and leaves it there. */
   input, textarea, select { font-size: 16px !important; }
   .riff-menu-item { padding: 11px 12px; font-size: 15px; }
@@ -571,6 +575,7 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 
 @media (max-width: 640px) {
   .riff-topbar .riff-wide { display: none; }
+  .riff-tool-num { display: none; }
   .riff-topbar { left: auto; gap: 0; }
   .riff-toolbar { gap: 0; padding: 4px; left: 8px; right: 8px; transform: none; justify-content: space-between; }
   .riff-toolbar > .riff-sep { display: none; }
