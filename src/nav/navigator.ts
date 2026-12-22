@@ -211,7 +211,8 @@ export class Navigator {
     const pad = Math.max(80, Math.min(this.W, this.H) * 0.18)
     let z = this.app.camera.fitState(box, pad, 1.6 / this.contentScale(it)).z
     // Close enough that the board it's in fills the screen, so you are inside it.
-    if (ctx) z = Math.max(z, 0.6 / Math.max(ctx.w / this.W, ctx.h / this.H))
+    const around = ctx && this.app.renderer.viewBox(ctx)
+    if (around) z = Math.max(z, 0.6 / Math.max(around.w / this.W, around.h / this.H))
     z = clamp(z, MIN_ZOOM, MAX_ZOOM)
     return this.camOf({ cx: box.x + box.w / 2, cy: box.y + box.h / 2, w: this.W / z })
   }

@@ -9,7 +9,7 @@ const PAGE_TEXT_SCALE = 1.1
 import { resolveEmbed } from './core/embeds'
 import { ARROW_LABEL_SIZES, AppState, LABEL_SIZES, NUMBERED_TOOLS, TEXT_SIZES, type TextSize, type ToolId } from './core/state'
 import { alignPatches, distributePatches, type AlignKind } from './core/arrange'
-import { boxUnion } from './core/geom'
+import { boxIntersects, boxUnion } from './core/geom'
 import { movePatches } from './core/transform'
 import { itemBox, type Align, type ArrowHead, type ArrowRoute, type Dash } from './core/board'
 import { exportSvg, svgToPng } from './export/svg'
@@ -362,7 +362,13 @@ export class App {
     if (!this.library?.isOpen) location.replace(to ? boardUrl(to) : libraryUrl())
   }
 
+  /** Everything on the board you are in: the nested board you are inside, or the root board. */
   zoomToFit() {
+    const inside = this.renderer.focusedBoard()
+    if (inside) {
+      this.camera.animateTo(this.diveView(this.board.get(inside)!), 420)
+      return
+    }
     const b = this.renderer.contentBounds()
     if (b) this.camera.animateTo(this.camera.fitState(b, 80, 1))
   }
@@ -501,12 +507,12 @@ export class App {
     if (it.type !== 'board' && this.state.tool.peek() === 'select') this.state.editing.value = id
   }
 
-  /** Camera for being inside an item: room around documents for notes in the margin; boards fill the screen. */
+  /** Camera for being inside an item: room around documents for notes in the margin; boards fill the screen with everything on them. */
   diveView(it: Item) {
     if (it.type === 'doc') return this.pageView(it)
     const { w, h } = this.camera.viewport.peek()
     const pad = it.type === 'board' ? Math.max(56, Math.min(w, h) * 0.06) : Math.max(56, Math.min(w, h) * 0.1)
-    return this.camera.fitState(itemBox(it), pad, MAX_ZOOM)
+    return this.camera.fitState(this.renderer.viewBox(it), pad, MAX_ZOOM)
   }
 
   /**
@@ -580,7 +586,7 @@ export class App {
   private fullscreenView(it: Item) {
     if (it.type === 'doc') return this.pageView(it)
     const cap = itemTypeOf(it)?.maxZoom?.(it) ?? MAX_ZOOM
-    return this.camera.fitState(itemBox(it), 0, cap)
+    return this.camera.fitState(this.renderer.viewBox(it), 0, cap)
   }
 
   /**
@@ -670,7 +676,7 @@ export class App {
     if (!animate) return
     if (top) this.camera.animateTo(top.cam, 420)
     else {
-      const b = parent ? itemBox(parent) : this.renderer.contentBounds()
+      const b = parent ? this.renderer.viewBox(parent) : this.renderer.contentBounds()
       if (b) this.camera.animateTo(this.camera.fitState(b, 60, MAX_ZOOM), 420)
     }
   }
@@ -680,7 +686,7 @@ export class App {
     while (this.state.focus.peek() && this.state.focus.peek() !== id) this.exitFocus(false)
     if (id) {
       const it = this.board.get(id)
-      if (it) this.camera.animateTo(this.camera.fitState(itemBox(it), 40, MAX_ZOOM), 420)
+      if (it) this.camera.animateTo(this.camera.fitState(this.renderer.viewBox(it), 40, MAX_ZOOM), 420)
     } else this.zoomToFit()
   }
 
@@ -699,18 +705,25 @@ export class App {
       lastZ = z
       if (this.camera.isAnimating) return
       const { w, h } = this.camera.viewport.peek()
-      const fill = (it: Item) => Math.max((it.w * z) / w, (it.h * z) / h)
+      const fillOf = (b: { w: number; h: number }) => Math.max((b.w * z) / w, (b.h * z) / h)
+      // Going in, what counts is the size it has here; once inside, everything on it.
+      const fill = (it: Item) => fillOf(it)
+      const fillInside = (it: Item) => fillOf(this.renderer.viewBox(it))
       // Leaving: the item you are in has shrunk well below the screen.
       const f = this.state.focus.peek()
       const fi = f ? this.board.get(f) : undefined
       // A page sits at reading size, often narrower than the window, so it leaves by zoom instead.
-      const away = fi && (fi.type === 'doc' ? z < this.pageView(fi).z * 0.6 : fill(fi) < BOARD_PAGE_LEAVE)
+      const away = fi && (fi.type === 'doc' ? z < this.pageView(fi).z * 0.6 : fillInside(fi) < BOARD_PAGE_LEAVE)
       if (fi && away) {
         this.diveStack = this.diveStack.filter((d) => d.id !== f)
         this.state.editing.value = null
         // Zoomed out past more than one level at once: land on the first board that still fills the window.
-        const parent = this.board.ancestors(f!).find((a) => canDive(a) && (a.type !== 'board' || fill(a) >= BOARD_PAGE_LEAVE))
+        const parent = this.board.ancestors(f!).find((a) => canDive(a) && (a.type !== 'board' || fillInside(a) >= BOARD_PAGE_LEAVE))
         this.state.focus.value = parent?.id ?? null
+        // What was picked past the board's edge is out of sight from here.
+        const sel = this.state.selection.peek()
+        const seen = [...sel].filter((id) => fi.type !== 'board' || !this.board.ancestors(id).some((a) => a.id === f) || boxIntersects(itemBox(this.board.get(id)!), itemBox(fi)))
+        if (seen.length !== sel.size) this.state.select(seen)
       }
       clearTimeout(timer)
       if (!zoomedIn) return
@@ -728,7 +741,7 @@ export class App {
           if (!it || !canDive(it) || it.id === this.state.focus.peek()) continue
           // Already inside it: the board around the open item is not somewhere to dive.
           if (inside.has(it.id)) continue
-          if (this.renderer.hiddenByCard(it.id)) continue
+          if (this.renderer.hidden(it.id) || !this.renderer.showsAt(it.id, c)) continue
           const b = itemBox(it)
           if (c.x < b.x || c.y < b.y || c.x > b.x + b.w || c.y > b.y + b.h) continue
           if (!best || it.z > best.z) best = it
@@ -1081,7 +1094,10 @@ export class App {
   /** The selection, or the whole board when nothing is selected, as an SVG document. */
   exportSvg(scope: 'auto' | 'all' = 'auto') {
     const sel = scope === 'all' ? [] : this.selectedItems()
-    return exportSvg(this.board, sel.length ? sel : undefined)
+    // Picked items come out whole, even when the board they are in shows only part of them from outside.
+    const picked = new Set(sel.map((i) => i.id))
+    const inside = new Set(sel.flatMap((i) => this.board.ancestors(i.id).map((a) => a.id)).filter((id) => !picked.has(id)))
+    return exportSvg(this.board, sel.length ? sel : undefined, { inside })
   }
 
   async exportImage(format: 'svg' | 'png', scope: 'auto' | 'all' = 'auto') {

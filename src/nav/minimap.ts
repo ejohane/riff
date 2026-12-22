@@ -1,7 +1,8 @@
 import { effect } from '@preact/signals-core'
 import { itemTypeOf } from '../core/itemTypes'
+import { holders } from '../core/nested'
 import { itemBox, type Item } from '../core/board'
-import type { Box } from '../core/geom'
+import { boxContainsBox, boxIntersects, type Box } from '../core/geom'
 import type { Navigator } from './navigator'
 import { itemTitle } from './search'
 
@@ -116,7 +117,7 @@ export class Minimap {
     let bounds: Box | null
     if (fi) {
       items = app.board.withDescendants([fi.id]).filter((id) => id !== fi.id).map((id) => app.board.get(id)!).filter(Boolean)
-      bounds = itemBox(fi)
+      bounds = app.renderer.viewBox(fi)
     } else {
       items = app.board.all()
       bounds = app.renderer.contentBounds()
@@ -143,8 +144,24 @@ export class Minimap {
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
     g.clearRect(0, 0, W, H)
     const r = (b: Box) => [b.x * k + ox, b.y * k + oy, Math.max(1, b.w * k), Math.max(1, b.h * k)] as const
+    // As on the board: what is in a nested board you are not in shows only within its frame.
+    const inside = new Set(this.scope!.focus ? [this.scope!.focus, ...this.nav.app.board.ancestors(this.scope!.focus).map((a) => a.id)] : [])
+    let framed = false
     for (const it of items) {
+      if (framed) g.restore()
+      framed = false
       const b = itemBox(it)
+      const frames = holders(this.nav.app.board, it.id).filter((a) => !inside.has(a.id)).map(itemBox).filter((f) => !boxContainsBox(f, b))
+      if (frames.length) {
+        if (frames.some((f) => !boxIntersects(f, b))) continue
+        framed = true
+        g.save()
+        for (const f of frames) {
+          g.beginPath()
+          g.rect(...r(f))
+          g.clip()
+        }
+      }
       const [x, y, w, h] = r(b)
       if (x > W || y > H || x + w < 0 || y + h < 0) continue
       // Item types that give their own colour: the note, extensions' types.
@@ -206,6 +223,7 @@ export class Minimap {
           break
       }
     }
+    if (framed) g.restore()
     // Bookmarks made at this level, as small markers.
     for (const bm of this.nav.bookmarks.list()) {
       if ((bm.focus ?? null) !== this.scope!.focus) continue

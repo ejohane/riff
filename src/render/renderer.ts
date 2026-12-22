@@ -8,6 +8,7 @@ import { frameCenter, frameCorners, toLocal, toWorld } from '../core/rotation'
 import { pointInShape } from '../core/shapes'
 import { Overlay } from './overlay'
 import { SpatialIndex } from '../core/spatial'
+import { boardExtent, clipItem, holders, windowBox, windowHas, windowOf, type Window } from '../core/nested'
 import type { AppState } from '../core/state'
 import { LiveInk } from './liveInk'
 import { DocView } from './items/doc'
@@ -50,6 +51,8 @@ export const GRID = 20
 export const BOARD_PAGE_FULL = 0.75
 /** ...and when zooming out leaves it, with the board around it fully back. */
 export const BOARD_PAGE_LEAVE = 0.5
+/** How long a nested board takes to open up to everything on it as you go in, and to close to its frame as you leave. */
+const OPEN_MS = 260
 const CARD_KIND: Partial<Record<Item['type'], string>> = { doc: 'Document', embed: 'Embed', link: 'Link', file: 'File', media: 'Video' }
 
 export class Renderer {
@@ -75,6 +78,16 @@ export class Renderer {
   private pageFxTimer = 0
   /** The nested board drawn as the whole board right now (you dived into it). */
   private boardShown: string | null = null
+  /** How far open each nested board is: 0 shows only what is in its frame, 1 everything on it. */
+  private open = new Map<string, number>()
+  private openAt = 0
+  /** What shows of each item that sits in a nested board. Worked out once, until something moves. */
+  private clips = new Map<string, ReturnType<typeof clipItem>>()
+  private clipCss = new Map<string, string>()
+  private clipsDirty = false
+  private extents = new Map<string, Box>()
+  /** Items being dragged: they show whole, over the edges of the boards they are in. */
+  private lifted: ReadonlySet<string> = new Set()
 
   constructor(
     container: HTMLElement,
@@ -141,14 +154,9 @@ export class Renderer {
     // it fills the window, all of it by the time zooming out leaves it.
     this.disposers.push(
       effect(() => {
-        const { z } = camera.state.value
-        const { w, h } = camera.viewport.value
-        const id = this.boardShown
-        const it = id ? board.get(id) : undefined
-        if (!it) return
-        const fill = Math.max((it.w * z) / w, (it.h * z) / h)
-        const away = Math.min(1, Math.max(0, (BOARD_PAGE_FULL - fill) / (BOARD_PAGE_FULL - BOARD_PAGE_LEAVE)))
-        this.root.style.setProperty('--away', away.toFixed(3))
+        void camera.state.value
+        void camera.viewport.value
+        this.showAway()
       }),
     )
     let prevEditing: string | null = null
@@ -193,6 +201,7 @@ export class Renderer {
 
   /** Apply pending work now. Normally runs once per animation frame. */
   flush() {
+    this.stepOpen()
     if (this.cullDirty) this.cull()
     this.overlayLayer.draw()
   }
@@ -233,11 +242,14 @@ export class Renderer {
   }
 
   private onBoardChange(c: BoardChange) {
+    this.staleClips()
+    this.extents.clear()
     for (const id of c.removed) {
       this.index.remove(id)
       const v = this.views.get(id)
       v?.destroy()
       this.views.delete(id)
+      this.clipCss.delete(id)
       this.mounted.delete(id)
       this.liveEmbeds.delete(id)
     }
@@ -252,6 +264,8 @@ export class Renderer {
     // committed ink replaces the live ink without a flicker.
     if (c.local) for (const id of c.added) if (this.isInOverscan(id)) this.mountNow(id)
     if (c.removed.size || changed.length) {
+      // What is on the nested board you are in may reach further (or less far) now.
+      this.showAway()
       this.cullDirty = true
       this.overlayLayer.invalidate()
       this.schedule()
@@ -307,6 +321,7 @@ export class Renderer {
       const wasMounted = this.mounted.has(id)
       v.destroy()
       this.views.delete(id)
+      this.clipCss.delete(id)
       this.mounted.delete(id)
       this.cards.delete(id)
       if (wasMounted) this.mountNow(id)
@@ -338,6 +353,7 @@ export class Renderer {
     else v.el.style.display = ''
     v.el.classList.toggle('page-off', this.offPage(id))
     this.mounted.add(id)
+    this.applyClip(id)
     if (v instanceof DocView) v.ensureEditor()
   }
 
@@ -374,7 +390,7 @@ export class Renderer {
     const visible = this.index.query(this.overscanBox())
     const editing = this.state.editing.peek()
     if (editing) visible.add(editing)
-    for (const id of visible) if (this.hiddenByCard(id)) visible.delete(id)
+    for (const id of visible) if (this.hidden(id)) visible.delete(id)
     // Full screen: only the item and what belongs to it.
     const fs = this.state.fullscreen.peek() ? this.state.focus.peek() : null
     if (fs) {
@@ -416,6 +432,7 @@ export class Renderer {
       this.views.get(fs)!.el.classList.add('fs')
       this.fsShown = fs
     }
+    this.updateClips()
     this.updateCards()
     this.updateLiveEmbeds()
   }
@@ -455,6 +472,17 @@ export class Renderer {
       this.views.get(id)?.el.classList.add('page-board')
     }
     this.schedule()
+  }
+
+  private showAway() {
+    const it = this.boardShown ? this.board.get(this.boardShown) : undefined
+    if (!it) return
+    const z = this.camera.z
+    const { w, h } = this.camera.viewport.peek()
+    const b = this.viewBox(it)
+    const fill = Math.max((b.w * z) / w, (b.h * z) / h)
+    const away = Math.min(1, Math.max(0, (BOARD_PAGE_FULL - fill) / (BOARD_PAGE_FULL - BOARD_PAGE_LEAVE)))
+    this.root.style.setProperty('--away', away.toFixed(3))
   }
 
   /**
@@ -502,7 +530,8 @@ export class Renderer {
   /** Is this item drawn as a title card at the current zoom? */
   isCard(it: Item) {
     const min = cardWidth(it)
-    return min !== undefined && it.w * this.camera.z < min && it.id !== this.state.focus.peek()
+    // What you are inside is never a card, however small its frame is next to everything on it.
+    return min !== undefined && it.w * this.camera.z < min && !this.aroundFocus(it)
   }
 
   /** In full screen, everything but the item and what belongs to it is hidden. */
@@ -517,6 +546,120 @@ export class Renderer {
     if (!it?.parentId) return false
     for (const a of this.board.ancestors(id)) if (this.isCard(a)) return true
     return false
+  }
+
+  // ---- Nested boards: windows from outside, infinite inside ----
+
+  /** Everything there is to see in an item: a nested board and all that is on it, past its edges too. */
+  viewBox(it: Item): Box {
+    if (it.type !== 'board') return itemBox(it)
+    let b = this.extents.get(it.id)
+    if (!b) this.extents.set(it.id, (b = boardExtent(this.board, it.id)))
+    return b
+  }
+
+  /** Open the nested boards you are inside, and close the others, a step at a time. */
+  private stepOpen() {
+    const f = this.state.focus.peek()
+    const inside = new Set<string>()
+    if (f) for (const it of [this.board.get(f), ...this.board.ancestors(f)]) if (it?.type === 'board') inside.add(it.id)
+    const now = performance.now()
+    const step = Math.min(50, now - this.openAt) / OPEN_MS
+    this.openAt = now
+    let changed = false
+    for (const id of new Set([...this.open.keys(), ...inside])) {
+      const from = this.open.get(id) ?? 0
+      const to = inside.has(id) ? 1 : 0
+      const next = from < to ? Math.min(to, from + step) : Math.max(to, from - step)
+      if (next === from) continue
+      changed = true
+      if (next || to) this.open.set(id, next)
+      else this.open.delete(id)
+    }
+    if (!changed) return
+    this.staleClips()
+    this.cullDirty = true
+    this.schedule()
+  }
+
+  /** The windows an item shows through: the frames of the nested boards it sits in, unless you are inside them. */
+  private windows(id: string): Window[] {
+    const out: Window[] = []
+    if (this.lifted.has(id)) return out
+    for (const h of this.board.ancestors(id)) {
+      if (this.lifted.has(h.id) && h.type !== 'board') break
+      if (h.type !== 'board') continue
+      const open = this.open.get(h.id) ?? 0
+      if (open < 1) out.push(windowOf(h, open, open ? this.viewBox(h) : undefined))
+      // A board being dragged still frames what is on it, but nothing frames the board.
+      if (this.lifted.has(h.id)) break
+    }
+    return out
+  }
+
+  private clipOf(id: string): ReturnType<typeof clipItem> {
+    const it = this.board.get(id)
+    if (!it?.parentId) return 'all'
+    let c = this.clips.get(id)
+    if (!c) this.clips.set(id, (c = clipItem(it, this.windows(id))))
+    return c
+  }
+
+  private applyClip(id: string) {
+    const c = this.clipOf(id)
+    const css = typeof c === 'object' ? `path("${c.path}")` : ''
+    if ((this.clipCss.get(id) ?? '') === css) return
+    this.views.get(id)!.el.style.clipPath = css
+    if (css) this.clipCss.set(id, css)
+    else this.clipCss.delete(id)
+  }
+
+  /** Something moved, or a nested board opened or closed: what shows of each item is worked out again. */
+  private staleClips() {
+    this.clips.clear()
+    this.clipsDirty = true
+  }
+
+  /** Moving the camera never changes a clip, so panning and zooming skip this. */
+  private updateClips() {
+    if (!this.clipsDirty) return
+    this.clipsDirty = false
+    for (const id of this.mounted) this.applyClip(id)
+  }
+
+  /** Not showing: inside something drawn as a title card, or past the edge of a nested board you are not in. */
+  hidden(id: string) {
+    return this.hiddenByCard(id) || this.clipOf(id) === 'none'
+  }
+
+  /** Whether a point on an item (or, for `inside`, in it) shows from where you are. */
+  showsAt(id: string, p: Vec, inside = false) {
+    const it = this.board.get(id)
+    if (!it) return true
+    const ws = this.windows(id)
+    const open = this.open.get(id) ?? 0
+    if (inside && it.type === 'board' && open < 1) ws.push(windowOf(it, open, this.viewBox(it)))
+    return ws.every((w) => windowHas(w, p))
+  }
+
+  /** Show these items whole while they are dragged, or (null) let their boards' edges hide them again. */
+  lift(ids: Iterable<string> | null) {
+    if (!ids && !this.lifted.size) return
+    this.lifted = new Set(ids ?? [])
+    this.staleClips()
+    this.cullDirty = true
+    this.schedule()
+  }
+
+  /**
+   * The board an item belongs to when it is dropped at `p`: still its own,
+   * or, dragged out past the edge of a board you are looking at from outside,
+   * the one around it.
+   */
+  homeAt(it: Item, p: Vec): string | null {
+    let home = it.parentId ?? null
+    for (const h of holders(this.board, it.id)) if (!this.open.get(h.id) && !windowHas(windowOf(h), p)) home = h.parentId ?? null
+    return home
   }
 
   private updateCards() {
@@ -604,7 +747,7 @@ export class Renderer {
       if (it.locked && !opts.includeLocked) continue
       // Inside a board you dived into, its empty space acts like the board around it.
       if (it.type === 'board' && it.id === this.state.focus.peek()) continue
-      if (it.parentId && this.hiddenByCard(it.id)) continue
+      if (it.parentId && (this.hidden(it.id) || !this.showsAt(it.id, p))) continue
       if (this.outsideFullscreen(it) || this.outsidePage(it)) continue
       if (!itemHit(it, p, tol)) continue
       best = it
@@ -619,7 +762,7 @@ export class Renderer {
     for (const id of ids) {
       if (id === exclude) continue
       const it = this.board.get(id)
-      if (!it || it.type === 'ink' || it.type === 'arrow' || this.outsideFullscreen(it) || this.outsidePage(it) || this.aroundFocus(it)) continue
+      if (!it || it.type === 'ink' || it.type === 'arrow' || this.outsideFullscreen(it) || this.outsidePage(it) || this.aroundFocus(it) || !this.showsAt(id, p)) continue
       const l = toLocal(it, p)
       if (l.x < it.x || l.y < it.y || l.x > it.x + it.w || l.y > it.y + it.h) continue
       if (!best || it.z > best.z) best = it
@@ -632,7 +775,8 @@ export class Renderer {
     const out: string[] = []
     for (const id of this.index.query(box)) {
       const it = this.board.get(id)
-      if (!it || it.locked || this.outsideFullscreen(it) || this.outsidePage(it) || this.aroundFocus(it)) continue
+      if (!it || it.locked || this.outsideFullscreen(it) || this.outsidePage(it) || this.aroundFocus(it) || this.hidden(id)) continue
+      if (it.parentId && !this.windows(id).every((w) => boxIntersects(windowBox(w), box))) continue
       if (it.type === 'ink') {
         if (!inkIntersectsBox(it, box)) continue
       } else if (it.type === 'arrow') {
@@ -646,13 +790,14 @@ export class Renderer {
     return out
   }
 
-  /** World bounds of all items. */
+  /** Bounds of everything that shows on the root board. What is in a nested board is within its frame. */
   contentBounds(): Box | null {
     let minX = Infinity,
       minY = Infinity,
       maxX = -Infinity,
       maxY = -Infinity
     for (const it of this.board.all()) {
+      if (holders(this.board, it.id).length) continue
       minX = Math.min(minX, it.x)
       minY = Math.min(minY, it.y)
       maxX = Math.max(maxX, it.x + it.w)

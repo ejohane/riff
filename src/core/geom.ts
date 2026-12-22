@@ -44,6 +44,13 @@ export const boxUnion = (boxes: Box[]): Box | null => {
   return { x: minX, y: minY, w: maxX - minX, h: maxY - minY }
 }
 
+/** The part of `a` that is inside `b` (no size when they don't meet). */
+export const boxCut = (a: Box, b: Box): Box => {
+  const x = Math.min(Math.max(a.x, b.x), b.x + b.w)
+  const y = Math.min(Math.max(a.y, b.y), b.y + b.h)
+  return { x, y, w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x), h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y) }
+}
+
 export const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y)
 
 /** Distance from point p to segment ab. */
