@@ -243,17 +243,23 @@ export class LiveSync {
     const { board, camera, renderer } = this.app
     let box: Box
     let items: Item[]
+    // As the person sees it: from inside the board they are in. Items asked for by name are shown whole.
+    const inside = new Set<string>()
+    const enter = (id: string) => [id, ...board.ancestors(id).map((a) => a.id)].forEach((x) => inside.add(x))
     if (msg.ids?.length) {
+      msg.ids.forEach(enter)
       items = board.withDescendants(msg.ids).map((id) => board.get(id)).filter(Boolean) as Item[]
       const b = boxUnion(items.map(itemBox))
       if (!b) throw new Error('None of those items exist.')
       box = { x: b.x - 24, y: b.y - 24, w: b.w + 48, h: b.h + 48 }
     } else {
+      const f = this.app.state.focus.peek()
+      if (f) enter(f)
       box = msg.region ?? camera.viewportWorld()
       items = [...renderer.index.query(box)].map((id) => board.get(id)).filter(Boolean) as Item[]
     }
     const max = msg.maxSize ?? 1200
-    const { svg, width, height } = exportSvg(board, items, { box })
+    const { svg, width, height } = exportSvg(board, items, { box, inside })
     const scale = max / Math.max(width, height)
     const png = await svgToPng(svg, width, height, scale)
     const bytes = new Uint8Array(await png.arrayBuffer())

@@ -171,7 +171,7 @@ export class SelectTool implements Tool {
     for (const id of renderer.index.query(camera.viewportWorld())) {
       if (exclude.has(id)) continue
       const it = board.get(id)
-      if (!it || it.type === 'arrow' || it.type === 'ink' || renderer.aroundFocus(it) || renderer.outsidePage(it)) continue
+      if (!it || it.type === 'arrow' || it.type === 'ink' || renderer.aroundFocus(it) || renderer.outsidePage(it) || renderer.hidden(id)) continue
       out.push(itemBox(it))
     }
     return out
@@ -191,6 +191,7 @@ export class SelectTool implements Tool {
         board.stopCapturing()
         this.primary = this.selectedItems()
         this.snapshot = this.withChildren(this.primary)
+        renderer.lift(this.primary.map((i) => i.id))
         this.state = 'dragging'
       // falls through
       case 'dragging': {
@@ -274,6 +275,7 @@ export class SelectTool implements Tool {
     // Apply the release position too: a fast flick can end before its last move arrives.
     if (this.state === 'dragging' || this.state === 'brushing' || this.state === 'resizing' || this.state === 'rotating' || this.state === 'dragging_arrow_end' || this.state === 'dragging_arrow_mid')
       this.onPointerMove(p)
+    if (this.state === 'dragging') this.dropOut(p.world)
     if (this.state === 'pointing_empty' && this.pendingText) createTextAt(this.c, this.origin)
     if (this.state === 'pointing_item' && this.pressed && !p.shift) {
       if (this.pendingEdit) {
@@ -290,7 +292,26 @@ export class SelectTool implements Tool {
     this.finish()
   }
 
+  /**
+   * Dragged out of a nested board you are looking at from outside: the item
+   * now belongs to the board it was dropped on, rather than vanishing past
+   * the edge of the one it came from.
+   */
+  private dropOut(at: Vec) {
+    const { board, renderer } = this.c
+    const moved = new Set(this.primary.map((i) => i.id))
+    const patches = new Map<string, Partial<Item>>()
+    for (const it of this.primary) {
+      // Its parent is coming along: it stays with it.
+      if (board.ancestors(it.id).some((a) => moved.has(a.id))) continue
+      const home = renderer.homeAt(it, at)
+      if (home !== (it.parentId ?? null)) patches.set(it.id, { parentId: home })
+    }
+    if (patches.size) board.updateMany(patches)
+  }
+
   private finish() {
+    this.c.renderer.lift(null)
     if (this.state !== 'idle' && this.state !== 'pointing_item' && this.state !== 'pointing_empty') this.c.board.stopCapturing()
     this.pendingEdit = false
     this.pendingText = false
@@ -479,7 +500,7 @@ export class ShapeTool implements Tool {
       const targets = [...renderer.index.query(camera.viewportWorld())]
         .filter((id) => id !== this.created)
         .map((id) => board.get(id))
-        .filter((i): i is Item => !!i && i.type !== 'arrow' && i.type !== 'ink' && !renderer.aroundFocus(i) && !renderer.outsidePage(i))
+        .filter((i): i is Item => !!i && i.type !== 'arrow' && i.type !== 'ink' && !renderer.aroundFocus(i) && !renderer.outsidePage(i) && !renderer.hidden(i.id))
         .map(itemBox)
       const r = snapPoint(pt, targets, 6 / camera.z, state.grid.peek() ? GRID : 0)
       pt = r.p

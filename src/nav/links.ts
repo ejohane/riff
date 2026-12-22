@@ -68,7 +68,8 @@ export class LinkBadges {
       const show =
         box.w * z >= 24 &&
         tr.x > -40 && tr.y > -40 && tr.x - box.w * z < W + 40 && tr.y < H + 40 &&
-        !app.renderer.hiddenByCard(it.id) &&
+        !app.renderer.hidden(it.id) &&
+        app.renderer.showsAt(it.id, { x: box.x + box.w, y: box.y }) &&
         !app.renderer.outsideFullscreen(it) &&
         !app.renderer.outsidePage(it) &&
         app.state.editing.peek() !== it.id
