@@ -299,7 +299,7 @@ test('board changes by the agent: the companion goes to show them', async ({ pag
   await expect(page.getByTestId('buddy-log')).toContainText('Made 5 items on the board')
 })
 
-test('inside a nested board, what the agent makes belongs to that board, which grows to hold it', async ({ page }) => {
+test('inside a nested board, what the agent makes belongs to that board, which keeps its size', async ({ page }) => {
   await open(page)
   const nb = await page.evaluate(() => {
     const app = (window as any).__riff.app
@@ -318,14 +318,7 @@ test('inside a nested board, what the agent makes belongs to that board, which g
   expect(made).toHaveLength(5)
   for (const m of made) expect(m.parentId).toBe(nb)
   const after = await page.evaluate((id) => ({ ...(window as any).__riff.app.board.get(id) }), nb)
-  // It grew to hold them all.
-  expect(after.w * after.h).toBeGreaterThan(before.w * before.h)
-  for (const m of made) {
-    expect(m.x).toBeGreaterThanOrEqual(after.x)
-    expect(m.y).toBeGreaterThanOrEqual(after.y)
-    expect(m.x + m.w).toBeLessThanOrEqual(after.x + after.w)
-    expect(m.y + m.h).toBeLessThanOrEqual(after.y + after.h)
-  }
+  expect([after.x, after.y, after.w, after.h]).toEqual([before.x, before.y, before.w, before.h])
 })
 
 test('it can open the library and dive into a board for you', async ({ page }) => {

@@ -12,7 +12,7 @@ The words we use for Riff, in the app, in the code, in docs and when talking to 
 | **Library** | All your root boards, and the screen that shows them: the board button at the top left, Cmd+O, or `/?library`. In a Riff that shares its boards it is the folder `~/boards` (or `RIFF_BOARDS`), which `list_boards` also lists; in a plain browser copy it is the boards kept in the browser. |
 | **Board** | An infinite surface you pan, zoom and draw on, with everything on it. Boards have names, and a board can hold other boards. |
 | **Root board** | A board that is not inside another board. It is the unit you open, save and share: `/?board=plan` is the file `~/boards/plan.riff`. "Top level" means directly on the root board. |
-| **Nested board** | A board placed as an item on another board. From far away it is a title card; dive in and it is a full board of its own. Boards nest to any depth. |
+| **Nested board** | A board placed as an item on another board. From far away it is a title card; dive in and it is a full board of its own. It keeps the size you give it on the board around it: from outside you see what is within its frame, inside you see everything on it, however far it goes. Boards nest to any depth. |
 | **Item** | Anything placed on a board: shape, arrow, line, text, note, document, embed, ink, or a nested board. |
 | **Shape** | A box-like drawing with an optional label: rectangle, ellipse, diamond, triangle, hexagon, parallelogram, cylinder, pill. |
 | **Arrow, line** | A connector. Its ends can attach to items and follow them. Straight, curved or elbow. |

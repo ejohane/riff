@@ -275,7 +275,12 @@ export class CommentLayer {
       if (!inside) return false
     }
     const p = t.parentId ? board.get(t.parentId) : undefined
-    if (p && p.w * camera.z < 140) return false
+    if (p && !this.app.renderer.aroundFocus(p)) {
+      // From outside a nested board: only once it is big enough, and only what is within its frame.
+      if (p.w * camera.z < 140) return false
+      const at = this.store.pin(t)
+      if (at && !this.app.renderer.showsAt(p.id, at, true)) return false
+    }
     return true
   }
 

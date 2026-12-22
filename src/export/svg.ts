@@ -3,7 +3,8 @@ import { itemBox } from '../core/board'
 import { itemTypeOf, type SvgKit } from '../core/itemTypes'
 import { assetData, toBase64 } from '../core/assets'
 import { dashArray } from '../core/arrows'
-import { boxUnion } from '../core/geom'
+import { boxCut, boxUnion } from '../core/geom'
+import { clipItem, holders, windowOf } from '../core/nested'
 import { shapePath } from '../core/shapes'
 import { frameCenter } from '../core/rotation'
 import { inkPath } from '../render/ink'
@@ -240,18 +241,34 @@ export const itemSvg = (board: Board, it: Item): string => {
 }
 
 /** The given items (or the whole board) as a standalone SVG document. */
-export const exportSvg = (board: Board, items?: Item[], opts: { padding?: number; background?: boolean; box?: { x: number; y: number; w: number; h: number } } = {}) => {
-  const list = (items ?? board.all()).slice().sort((a, b) => a.z - b.z)
+export const exportSvg = (board: Board, items?: Item[], opts: { padding?: number; background?: boolean; box?: { x: number; y: number; w: number; h: number }; inside?: ReadonlySet<string> } = {}) => {
+  // A nested board shows what is within its frame, unless the picture is taken from inside it (`inside`).
+  const defs = new Map<string, string>()
+  const framed = (it: Item): string => {
+    let out = itemSvg(board, it)
+    for (const h of behind(it)) {
+      const w = windowOf(h)
+      if (clipItem(it, [w]) === 'all') continue
+      const id = `in-${h.id}`
+      if (!defs.has(id)) defs.set(id, `<clipPath id="${esc(id)}"><rect x="${w.box.x}" y="${w.box.y}" width="${w.box.w}" height="${w.box.h}" rx="${w.r}"${rotateAttr(h)}/></clipPath>`)
+      out = `<g clip-path="url(#${esc(id)})">${out}</g>`
+    }
+    return out
+  }
+  const behind = (it: Item) => holders(board, it.id).filter((h) => !opts.inside?.has(h.id))
+  const list = (items ?? board.all())
+    .filter((it) => clipItem(it, behind(it).map((h) => windowOf(h))) !== 'none')
+    .sort((a, b) => a.z - b.z)
   const pad = opts.box ? 0 : (opts.padding ?? 32)
-  const b = opts.box ?? boxUnion(list.map(itemBox)) ?? { x: 0, y: 0, w: 1, h: 1 }
+  const b = opts.box ?? boxUnion(list.map((it) => behind(it).reduce((b, h) => boxCut(b, itemBox(h)), itemBox(it)))) ?? { x: 0, y: 0, w: 1, h: 1 }
   const x = Math.floor(b.x - pad)
   const y = Math.floor(b.y - pad)
   const w = Math.ceil(b.w + pad * 2)
   const h = Math.ceil(b.h + pad * 2)
   const bg = opts.background === false ? '' : `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${BG}"/>`
-  const body = list.map((it) => itemSvg(board, it)).join('\n')
+  const body = list.map(framed).join('\n')
   return {
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${x} ${y} ${w} ${h}">${bg}\n${body}\n</svg>`,
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${x} ${y} ${w} ${h}">${defs.size ? `<defs>${[...defs.values()].join('')}</defs>` : ''}${bg}\n${body}\n</svg>`,
     width: w,
     height: h,
   }

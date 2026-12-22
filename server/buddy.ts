@@ -252,7 +252,7 @@ export const buddyPrompt = (
   if (focus) {
     const path = [...board.ancestors(focus.id)].reverse().concat(focus)
     lines.push(`They are inside: ${path.map((i) => `${i.type} "${title(i)}" (${i.id})`).join(' > ')}${ctx.page ? ', reading it as a page' : ''}${ctx.fullscreen ? ', full screen' : ''}.`)
-    if (focus.type === 'board') lines.push(`Inside it, "${title(focus)}" is their whole board: what you create without a parent belongs to it and stays with it (it grows to fit). Use the same top-level coordinates as their view.`)
+    if (focus.type === 'board') lines.push(`Inside it, "${title(focus)}" is their whole board: what you create without a parent belongs to it and stays with it (it goes on forever; from outside it only shows what is within its frame). Use the same top-level coordinates as their view.`)
   }
   if (view) lines.push(`Their view (top-level board coordinates): ${JSON.stringify({ x: r1(view.visible.x), y: r1(view.visible.y), w: r1(view.visible.w), h: r1(view.visible.h) })}, zoom ${view.zoom}.${view.open ? ` Your chat covers part of it; the part they can see: ${JSON.stringify({ x: r1(view.open.x), y: r1(view.open.y), w: r1(view.open.w), h: r1(view.open.h) })}. Put anything you make there.` : ''}`)
   if (ctx.tool && ctx.tool !== 'select') lines.push(`Their tool: ${ctx.tool}.`)
