@@ -11,7 +11,7 @@ import { inkPath } from '../render/ink'
 import { arrowSvg } from '../render/items/arrow'
 import { docPlainText } from '../agent/docRead'
 import { NOTE_LINE, NOTE_MIN_SCALE } from '../render/items/fitText'
-import { isFormatted, runsOf, type TextRun } from '../core/richText'
+import { isFormatted, maxScale, RUN_SIZES, runsOf, type TextRun } from '../core/richText'
 
 const FONT = `ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`
 const BG = '#f7f7f5'
@@ -86,30 +86,88 @@ const textBlock = (
 ) => {
   if (!text.trim()) return ''
   const lh = o.size * 1.3
-  const lines = wrapLines(text, o.size, o.wrap ? box.w : Infinity, o.weight)
-  const tx = o.align === 'start' ? box.x : o.align === 'end' ? box.x + box.w : box.x + box.w / 2
-  const top = o.valign === 'top' ? box.y : box.y + box.h / 2 - (lines.length * lh) / 2
   const rich = o.runs && isFormatted(o.runs) ? o.runs : null
-  let at = 0
-  const tspans = lines
-    .map((l, i) => {
-      let body = esc(l) || ' '
-      if (rich && l) {
-        // Lines are pieces of the text in order (wrapping only drops spaces).
-        const start = text.indexOf(l, at)
-        if (start >= 0) {
-          body = richLine(rich, start, start + l.length)
-          at = start + l.length
-        }
-      }
-      return `<tspan x="${tx}" y="${top + i * lh + lh / 2}">${body}</tspan>`
-    })
-    .join('')
+  const tx = o.align === 'start' ? box.x : o.align === 'end' ? box.x + box.w : box.x + box.w / 2
+  let tspans: string
+  if (!rich) {
+    const lines = wrapLines(text, o.size, o.wrap ? box.w : Infinity, o.weight)
+    const top = o.valign === 'top' ? box.y : box.y + box.h / 2 - (lines.length * lh) / 2
+    tspans = lines.map((l, i) => `<tspan x="${tx}" y="${top + i * lh + lh / 2}">${esc(l) || ' '}</tspan>`).join('')
+  } else {
+    // Words can have their own size: each line is as tall as its biggest piece.
+    const lines = wrapRich(text, rich, o.size, o.wrap ? box.w : Infinity, o.weight)
+    const heights = lines.map((l) => lh * l.scale)
+    const total = heights.reduce((a, b) => a + b, 0)
+    let y = o.valign === 'top' ? box.y : box.y + box.h / 2 - total / 2
+    tspans = lines
+      .map((l, i) => {
+        const h = heights[i]
+        const out = `<tspan x="${tx}" y="${y + h / 2}">${l.end > l.start ? richLine(rich, l.start, l.end, o.size) : ' '}</tspan>`
+        y += h
+        return out
+      })
+      .join('')
+  }
   return `<text font-family="${esc(FONT)}" font-size="${o.size}"${o.weight ? ` font-weight="${o.weight}"` : ''} fill="${o.color}" text-anchor="${o.align}" dominant-baseline="central" xml:space="preserve">${tspans}</text>`
 }
 
+const scaleOf = (r: TextRun) => (r.size ? RUN_SIZES[r.size] : 1)
+
+/** Wrap formatted text into lines [start, end) of the text, measuring each piece at its own size. */
+const wrapRich = (text: string, runs: readonly TextRun[], size: number, max: number, weight = 400) => {
+  // Size of each character, by run.
+  const scales: number[] = []
+  for (const r of runs) for (let i = 0; i < r.t.length; i++) scales.push(scaleOf(r))
+  const width = (a: number, b: number) => {
+    let w = 0
+    let i = a
+    while (i < b) {
+      let j = i
+      while (j < b && scales[j] === scales[i]) j++
+      w += measure(text.slice(i, j), size * scales[i], weight)
+      i = j
+    }
+    return w
+  }
+  const lineScale = (a: number, b: number) => {
+    let k = 0
+    for (let i = a; i < b; i++) if (text[i] !== '\n') k = Math.max(k, scales[i])
+    return k || (scales[a] ?? scales[a - 1] ?? 1)
+  }
+  const lines: { start: number; end: number; scale: number }[] = []
+  let p = 0
+  for (const para of text.split('\n')) {
+    const pEnd = p + para.length
+    if (!isFinite(max)) lines.push({ start: p, end: pEnd, scale: lineScale(p, pEnd) })
+    else {
+      let ls = p
+      let le = p
+      // Tokens: words and the spaces between them.
+      const re = /\s+|\S+/g
+      let m: RegExpExecArray | null
+      while ((m = re.exec(para))) {
+        const ts = p + m.index
+        const te = ts + m[0].length
+        const isSpace = /\s/.test(m[0][0])
+        if (!isSpace && le > ls && width(ls, te) > max) {
+          lines.push({ start: ls, end: trimEnd(text, ls, le), scale: lineScale(ls, le) })
+          ls = ts
+        }
+        le = te
+      }
+      lines.push({ start: ls, end: trimEnd(text, ls, Math.max(le, ls)), scale: lineScale(ls, Math.max(le, ls)) })
+    }
+    p = pEnd + 1
+  }
+  return lines
+}
+const trimEnd = (text: string, a: number, b: number) => {
+  while (b > a && /\s/.test(text[b - 1])) b--
+  return b
+}
+
 /** The formatted pieces of text[start, end) as nested tspans. Highlight has no SVG equivalent and is left out. */
-const richLine = (runs: readonly TextRun[], start: number, end: number) => {
+const richLine = (runs: readonly TextRun[], start: number, end: number, size: number) => {
   let pos = 0
   let out = ''
   for (const r of runs) {
@@ -123,7 +181,9 @@ const richLine = (runs: readonly TextRun[], start: number, end: number) => {
       (r.b ? ' font-weight="700"' : '') +
       (r.i ? ' font-style="italic"' : '') +
       (deco ? ` text-decoration="${deco}"` : '') +
-      (r.code ? ` font-family="ui-monospace, Menlo, Consolas, monospace"` : '')
+      (r.code ? ` font-family="ui-monospace, Menlo, Consolas, monospace"` : '') +
+      (r.size ? ` font-size="${size * RUN_SIZES[r.size]}"` : '') +
+      (r.color ? ` fill="${esc(r.color)}"` : '')
     out += attrs ? `<tspan${attrs}>${t}</tspan>` : t
   }
   return out || ' '
@@ -179,8 +239,10 @@ export const itemSvg = (board: Board, it: Item): string => {
       if (it.text?.trim()) {
         const size = it.fontSize ?? 16
         const lines = it.text.split('\n')
-        const w = Math.max(...lines.map((l) => measure(l, size))) + 12
-        const h = lines.length * size * 1.3 + 4
+        // Words can be bigger than the label's own size: make room for the biggest.
+        const k = maxScale(runsOf(it))
+        const w = Math.max(...lines.map((l) => measure(l, size))) * k + 12
+        const h = lines.length * size * 1.3 * k + 4
         label =
           `<rect x="${mid.x - w / 2}" y="${mid.y - h / 2}" width="${w}" height="${h}" rx="4" fill="${BG}"/>` +
           textBlock(it.text, { x: mid.x - w / 2, y: mid.y - h / 2, w, h }, { size, color: INK, align: 'middle', valign: 'middle', wrap: false, runs: runsOf(it) })

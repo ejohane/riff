@@ -154,4 +154,69 @@ test.describe('rich text on the board', () => {
     const svg: string = await page.evaluate(() => (window as any).__riff.app.exportSvg('all').svg)
     expect(svg).toContain('<tspan font-weight="700" font-style="italic">approved</tspan>')
   })
+
+  test('words and lines in one box can have their own size and colour', async ({ page }) => {
+    await start(page)
+    await page.keyboard.press('t')
+    await page.mouse.click(300, 300)
+    await typing(page)
+    await page.keyboard.type('Launch')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('owner Erik')
+    const h0 = (await byType(page, 'text'))[0].h
+    // The first line big, from the size buttons.
+    await page.keyboard.press('ControlOrMeta+Home')
+    await page.keyboard.press('Shift+End')
+    await page.locator('[data-testid=text-XL]').click()
+    await expect(page.locator('.riff-text-body span[data-size=XL]')).toHaveText('Launch')
+    await expect(page.locator('[data-testid=text-XL]')).toHaveClass(/active/)
+    // One word red, from the colour swatches, and still typing.
+    await page.keyboard.press('ControlOrMeta+End')
+    await shiftLeft(page, 4)
+    await page.locator('.riff-swatch[data-color="#e5484d"]').click()
+    expect(await page.evaluate(() => (document.activeElement as HTMLElement).isContentEditable)).toBe(true)
+    await page.keyboard.press('Escape')
+    const t = (await byType(page, 'text'))[0]
+    expect(t.runs).toEqual([{ t: 'Launch', size: 'XL' }, { t: '\nowner ' }, { t: 'Erik', color: '#e5484d' }])
+    // The box grew to fit the bigger line.
+    expect(t.h).toBeGreaterThan(h0 * 1.3)
+    const big = await page.locator('span[data-size=XL]').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+    const small = await page.locator('span[data-color]').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+    expect(big / small).toBeCloseTo(2, 1)
+    // The PNG export draws them the same way.
+    const svg: string = await page.evaluate(() => (window as any).__riff.app.exportSvg('all').svg)
+    expect(svg).toContain('font-size="48">Launch</tspan>')
+    expect(svg).toContain('fill="#e5484d">Erik</tspan>')
+  })
+
+  test('Shift+Cmd+. and , step the size; a size picked with nothing selected applies to what you type next', async ({ page }) => {
+    await start(page)
+    await page.keyboard.press('n')
+    await page.mouse.click(400, 300)
+    await typing(page)
+    await page.keyboard.type('Big idea')
+    await shiftLeft(page, 8)
+    await page.keyboard.press('Shift+ControlOrMeta+Period')
+    await page.keyboard.press('Shift+ControlOrMeta+Period')
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Shift+ControlOrMeta+Comma')
+    await page.keyboard.press('Shift+ControlOrMeta+Comma')
+    await page.keyboard.press('Shift+ControlOrMeta+Comma')
+    await page.keyboard.type('fine print')
+    await page.keyboard.press('Escape')
+    const n = (await byType(page, 'note'))[0]
+    expect(n.runs).toEqual([{ t: 'Big idea', size: 'XL' }, { t: '\n' }, { t: 'fine print', size: 'S' }])
+  })
+
+  test('a new colour for the whole item replaces colours on some of its words', async ({ page }) => {
+    await start(page)
+    const id = await addItem(page, { type: 'text', x: 200, y: 200, w: 200, h: 31, text: 'red word', runs: [{ t: 'red', color: '#e5484d' }, { t: ' word' }], color: '#1d1d1f', fontSize: 24, align: 'start' })
+    await page.evaluate((id) => (window as any).__riff.app.state.select([id]), id)
+    await nextFrames(page)
+    await page.locator('.riff-swatch[data-color="#0b7cff"]').click()
+    const t = await item(page, id)
+    expect(t.color).toBe('#0b7cff')
+    expect(t.runs ?? null).toBeNull()
+  })
 })
