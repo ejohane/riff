@@ -110,7 +110,7 @@ test.describe('search', () => {
     await expect(rows.nth(1)).toHaveClass(/active/)
     await page.keyboard.press('Control+a')
     await page.keyboard.type('xyzzy')
-    await expect(page.locator('[data-testid=finder-empty]')).toContainText('Nothing on this board or inside it matches “xyzzy”')
+    await expect(page.locator('[data-testid=finder-empty]')).toContainText('Nothing on any of your boards matches “xyzzy”')
     await page.keyboard.press('Escape')
     await expect(page.locator('[data-testid=finder]')).toBeHidden()
   })

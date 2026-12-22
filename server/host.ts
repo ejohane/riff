@@ -38,6 +38,7 @@ import { boxUnion } from '../src/core/geom'
 import { copyItems } from '../src/agent/copyItems'
 import { itemLink, outlineBoard, searchLibrary, type LibraryBoard } from '../src/agent/libraryTools'
 import type { SearchCache } from '../src/nav/search'
+import { searchOtherBoards } from '../src/nav/everywhere'
 
 export const boardsDir = () => resolve(process.env.RIFF_BOARDS ?? join(homedir(), 'boards'))
 export const hostsDir = () => join(process.env.RIFF_HOME ?? join(homedir(), '.riff'), 'hosts')
@@ -261,7 +262,7 @@ export class RiffHost {
   /** Handles /riff/info, /riff/tool, /riff/library and /riff/unfurl. Returns false when the request isn't ours. */
   handle(req: IncomingMessage, res: ServerResponse): boolean {
     const path = (req.url ?? '').split('?')[0]
-    if (path === '/riff/library' || path === '/riff/library/board') return this.library(req, res, path), true
+    if (path === '/riff/library' || path === '/riff/library/board' || path === '/riff/library/search') return this.library(req, res, path), true
     if (path === '/riff/agents' || path === '/riff/agents/models') return this.agents(req, res, path), true
     if (path === '/riff/home' || path.startsWith('/riff/home/')) return this.home.handle(req, res, path, isSafeName, hostname), true
     if (path === '/riff/unfurl') {
@@ -400,6 +401,12 @@ export class RiffHost {
       }
       return send(200, { dir: this.dir, boards: [...boards.values()] })
     }
+    // The person's own search (Cmd+K): every board but the one they are on, which their tab searches itself.
+    if (req.method === 'GET' && path === '/riff/library/search') {
+      const except = u.searchParams.get('except')
+      const boards = this.libraryBoards(except)
+      return send(200, { boards: boards.map((b) => b.name), hits: searchOtherBoards(boards, u.searchParams.get('q') ?? '') })
+    }
     if (req.method === 'GET' && path === '/riff/library/board') {
       const name = u.searchParams.get('name') ?? ''
       const room = this.rooms.get(name)
@@ -525,12 +532,13 @@ export class RiffHost {
     return r
   }
 
-  /** Every board in the library, open ones as they are right now. */
-  libraryBoards(): LibraryBoard[] {
+  /** Every board in the library (but `except`), open ones as they are right now. */
+  libraryBoards(except: string | null = null): LibraryBoard[] {
     const out: LibraryBoard[] = []
     const seen = new Set<string>()
     for (const s of this.saved()) {
       seen.add(s.name)
+      if (s.name === except) continue
       const room = this.rooms.get(s.name)
       try {
         if (room) out.push({ name: s.name, board: room.board, modified: s.modified, openViews: room.views.size })
@@ -542,7 +550,7 @@ export class RiffHost {
         this.log(`can't read board "${s.name}": ${(e as Error).message}`)
       }
     }
-    for (const [n, room] of this.rooms) if (!seen.has(n) && room.board.size) out.push({ name: n, board: room.board, modified: 0, openViews: room.views.size })
+    for (const [n, room] of this.rooms) if (n !== except && !seen.has(n) && room.board.size) out.push({ name: n, board: room.board, modified: 0, openViews: room.views.size })
     return out
   }
 

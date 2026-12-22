@@ -46,7 +46,7 @@ the folder can't do it, or when the person asks for a change to Riff itself.
 
 **App shell**: `src/app.ts` wires everything (`App`), `src/main.ts` boots it or the library. UI chrome in `src/ui/` (toolbar, menu and shortcut sheet, board chip, doc bar, page bar, expand pill, library screen). Styles in `src/styles.css`.
 
-**Finding your way** (`src/nav/`): search (`search.ts`, `finder.ts`, Cmd+K), bookmarks, item links, minimap, camera flights.
+**Finding your way** (`src/nav/`): search (`search.ts` one board, `everywhere.ts` nearest-first and across the library, `finder.ts` the Cmd+K panel; other boards are searched by the server at `/riff/library/search`, or from the browser's copies in `library/store.ts`), bookmarks, item links, minimap, camera flights.
 
 **Documents** (`src/doc/`): TipTap on Yjs, loaded lazily (`shared.ts` is the light half). Markdown both ways for agents in `src/agent/docText.ts` and `docRead.ts`.
 

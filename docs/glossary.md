@@ -31,7 +31,7 @@ The words we use for Riff, in the app, in the code, in docs and when talking to 
 | **Full screen** | The expand button: the item you dived into takes the whole window, with nothing else of the board showing. |
 | **Title card** | How a document, embed, note or nested board draws when it is too small on screen to read: just its colour and title. |
 | **Breadcrumb** | The path back out from where you have dived, top left, shown while you are inside an item. |
-| **Search** | Cmd+K (or /): finds items by their text on the root board and every board nested in it, documents included, and flies you there. |
+| **Search** | Cmd+K (or /): finds items by their text on every board in the library, documents included, nearest first (what you are inside, then the rest of this board, then your other boards), and takes you there. |
 | **Bookmark** | A named place on a board: what was on screen and the item you were dived into. Saved in the board. B makes one; 1 to 9 jump back. |
 | **Link** | An item can link to another item or a bookmark, at any depth. A badge on its corner names where it goes; click it to go there. |
 | **Map** | The small map of the board you are in, bottom right. Click it to go somewhere, drag its frame to pan. M shows or hides it. |

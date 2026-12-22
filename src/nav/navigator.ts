@@ -11,11 +11,22 @@ import { Finder } from './finder'
 import { Minimap } from './minimap'
 import { LinkBadges } from './links'
 import { writeClipboardText } from '../core/clipboard'
+import { boardUrl } from '../library/store'
 
 interface Place {
   focus: string | null
   cam: CameraState
   label: string
+  /** Set when the place is on another board. */
+  board?: string
+}
+
+/** Left in the tab's session when a jump opens another board (a page load): where to land, and the way back. */
+const ARRIVING = 'riff:arriving'
+interface Arriving {
+  board: string
+  at?: Place
+  history: Place[]
 }
 
 const ICON = (d: string) =>
@@ -135,10 +146,49 @@ export class Navigator {
   back() {
     const p = this.history.pop()
     if (!p) return false
+    if (p.board) {
+      this.openBoard({ board: p.board, at: p, history: this.history })
+      return true
+    }
     this.app.setFocus(p.focus && this.app.board.has(p.focus) ? p.focus : null)
     this.app.state.select([])
     this.flyTo(p.cam)
     this.showBack()
+    return true
+  }
+
+  /** Open another board in this tab, at an item or a place, with the way back kept. */
+  private openBoard(to: Arriving, item?: string) {
+    // The history as the other board sees it: places here are on this board, places there are its own.
+    const history = to.history.map((p) => (p.board ? p : { ...p, board: this.app.boardName, label: p.focus ? p.label : this.app.boardName })).map((p) => (p.board === to.board ? { ...p, board: undefined } : p))
+    try {
+      sessionStorage.setItem(ARRIVING, JSON.stringify({ ...to, history }))
+    } catch {
+      /* private mode, full: you still get there, only without Back */
+    }
+    location.assign(boardUrl(to.board) + (item ? `#item=${encodeURIComponent(item)}` : ''))
+  }
+
+  /** Go to an item on another board, or to the board itself. */
+  goToBoard(board: string, item?: string) {
+    this.openBoard({ board, history: [...this.history, this.here()].slice(-40) }, item)
+  }
+
+  /** Just opened by a jump from another board: pick up the way back, and land where Back left from. */
+  arrive() {
+    let a: Arriving | null = null
+    try {
+      a = JSON.parse(sessionStorage.getItem(ARRIVING) ?? 'null')
+      sessionStorage.removeItem(ARRIVING)
+    } catch {
+      /* nothing to pick up */
+    }
+    if (!a || a.board !== this.app.boardName) return false
+    this.history = a.history
+    this.showBack()
+    if (!a.at) return false
+    this.app.setFocus(a.at.focus && this.app.board.has(a.at.focus) ? a.at.focus : null)
+    this.flyTo(a.at.cam)
     return true
   }
 
@@ -330,7 +380,7 @@ export class Navigator {
       b.addEventListener('click', run)
       return b
     }
-    const search = mk(NAV_ICONS.search, 'Search this board (Cmd+K)', 'nav-search', () => this.finder.toggle('go'))
+    const search = mk(NAV_ICONS.search, 'Search all your boards (Cmd+K)', 'nav-search', () => this.finder.toggle('go'))
     const places = mk(NAV_ICONS.bookmark, 'Bookmarks (B to bookmark this view)', 'nav-bookmarks', () => this.finder.toggle('places'))
     places.classList.add('riff-wide')
     const sep = document.createElement('div')

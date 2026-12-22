@@ -54,7 +54,7 @@ export const APP_COMMANDS: Record<string, CommandSpec> = {
   toggle_grid: { help: 'Show or hide the dot grid (Cmd+\').' },
   toggle_map: { help: 'Show or hide the minimap (M).' },
   // Finding things
-  search: { args: '{query?}', help: 'Open search (/) with this query typed in. The person sees the results; Enter in `keys` goes to the first.' },
+  search: { args: '{query?}', help: 'Open search (/) with this query typed in: this board first, then their other boards. The person sees the results; Enter in `keys` goes to the first.' },
   close_search: { help: 'Close search.' },
   bookmark: { args: '{name?}', help: 'Bookmark the current view (B).' },
   go_to_bookmark: { args: '{name}', help: 'Fly to a bookmark by name.' },
