@@ -22,7 +22,7 @@ import { seedBench, seedDive, seedWelcome } from './seed'
 import { InputManager } from './tools/input'
 import { ArrowTool, DrawTool, EraserTool, HandTool, NoteTool, SelectTool, ShapeTool, TextTool, type ToolContext } from './tools/tools'
 import type { Item, NewItem } from './core/board'
-import type { ShapeKind } from './core/arrows'
+import { defaultBend, type ShapeKind } from './core/arrows'
 import type { Tool } from './tools/types'
 import { Toolbar } from './ui/toolbar'
 import { ExpandButton, ICON_EXIT_FULLSCREEN, ICON_FULLSCREEN } from './ui/expand'
@@ -1057,7 +1057,7 @@ export class App {
 
   setRoute(route: ArrowRoute) {
     this.state.route.value = route
-    this.applyToSelection((it) => (it.type === 'arrow' ? { route, bend: 0 } : null))
+    this.applyToSelection((it) => (it.type === 'arrow' ? { route, bend: route === 'curve' ? defaultBend(it.a, it.b) : 0 } : null))
   }
 
   setHead(end: 'start' | 'end', head: ArrowHead) {
@@ -1230,6 +1230,8 @@ export class App {
           end: eb ? { x: it.end.x + offset.x, y: it.end.y + offset.y } : { x: it.b.x + offset.x, y: it.b.y + offset.y },
           startBind: sb || null,
           endBind: eb || null,
+          startAt: sb ? it.startAt : null,
+          endAt: eb ? it.endAt : null,
         } as NewItem)
         if (!p) top.push(ids.get(id)!)
       }

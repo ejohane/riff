@@ -4,12 +4,13 @@ import { frameCenter, rotate, type Frame } from './rotation'
 
 export const MIN_SIZE = 8
 
-/** Raw arrow ends to move: an end bound to a shape that isn't moving detaches at its visible point. */
-const arrowEnds = (ar: ArrowItem, moving: Set<string>) => ({
-  start: ar.startBind && moving.has(ar.startBind) ? ar.start : ar.a,
-  end: ar.endBind && moving.has(ar.endBind) ? ar.end : ar.b,
-  startBind: ar.startBind && moving.has(ar.startBind) ? ar.startBind : null,
-  endBind: ar.endBind && moving.has(ar.endBind) ? ar.endBind : null,
+/**
+ * Raw arrow ends after `f` moves them. An end attached to something that isn't
+ * coming along stays attached: only dragging the end itself lets go of it.
+ */
+const arrowEnds = (ar: ArrowItem, moving: Set<string>, f: (p: Vec) => Vec): Partial<ArrowItem> => ({
+  start: ar.startBind && !moving.has(ar.startBind) ? ar.start : f(ar.startBind ? ar.start : ar.a),
+  end: ar.endBind && !moving.has(ar.endBind) ? ar.end : f(ar.endBind ? ar.end : ar.b),
 })
 
 /** Patches that move items by (dx, dy). */
@@ -18,8 +19,7 @@ export const movePatches = (items: Item[], dx: number, dy: number): Map<string, 
   const out = new Map<string, Partial<Item>>()
   for (const it of items) {
     if (it.type === 'arrow') {
-      const e = arrowEnds(it, moving)
-      out.set(it.id, { ...e, start: { x: e.start.x + dx, y: e.start.y + dy }, end: { x: e.end.x + dx, y: e.end.y + dy } } as Partial<Item>)
+      out.set(it.id, arrowEnds(it, moving, (p) => ({ x: p.x + dx, y: p.y + dy })))
     } else out.set(it.id, { x: it.x + dx, y: it.y + dy })
   }
   return out
@@ -31,8 +31,7 @@ export const rotatePatches = (items: Item[], pivot: Vec, delta: number): Map<str
   const out = new Map<string, Partial<Item>>()
   for (const it of items) {
     if (it.type === 'arrow') {
-      const e = arrowEnds(it, moving)
-      out.set(it.id, { ...e, start: rotate(e.start, pivot, delta), end: rotate(e.end, pivot, delta) } as Partial<Item>)
+      out.set(it.id, arrowEnds(it, moving, (p) => rotate(p, pivot, delta)))
       continue
     }
     const c = rotate(frameCenter(it), pivot, delta)
@@ -86,8 +85,7 @@ export const resizePatches = (
   const moving = new Set(items.map((i) => i.id))
   for (const it of items) {
     if (it.type === 'arrow') {
-      const e = arrowEnds(it, moving)
-      out.set(it.id, { ...e, start: mapPt(e.start), end: mapPt(e.end) } as Partial<Item>)
+      out.set(it.id, arrowEnds(it, moving, mapPt))
       continue
     }
     const single = items.length === 1

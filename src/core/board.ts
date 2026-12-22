@@ -1,7 +1,8 @@
 import type { TextRun } from './richText'
 import * as Y from 'yjs'
 import type { Box, Vec } from './geom'
-import { arrowFrame, arrowGeometry, resolveArrow, type ArrowHead, type ArrowRoute, type BindTarget, type ShapeKind } from './arrows'
+import type { ElbowPath } from './elbow'
+import { arrowFrame, arrowGeometry, resolveArrow, type Anchor, type ArrowHead, type ArrowRoute, type BindTarget, type ShapeKind } from './arrows'
 import { frameAABB } from './rotation'
 // Riff's own sticky note is defined like any extension's item type.
 import '../items/note'
@@ -89,6 +90,9 @@ export interface ArrowItem extends ItemBase {
   end: Vec
   startBind: string | null
   endBind: string | null
+  /** The spot on the item this end is attached to; none means the item as a whole, and Riff picks the side. */
+  startAt?: Anchor | null
+  endAt?: Anchor | null
   a: Vec
   b: Vec
   startHead: ArrowHead
@@ -99,10 +103,14 @@ export interface ArrowItem extends ItemBase {
   /** Formatting for `text` (bold, italic…); see core/richText. Ignored unless its characters are exactly `text`. */
   runs?: TextRun[] | null
   route?: ArrowRoute
-  /** Curve: sideways offset of the middle. Elbow: offset of the middle segment. */
+  /** Curve: sideways offset of the middle. Elbow: how far its middle segment was dragged. */
   bend?: number
-  /** Elbow arrows: axis of the first and last segments (set when resolving). */
+  /** Elbow arrows: the axis the middle segment slides along (set when resolving). */
   axis?: 'x' | 'y'
+  /** Elbow arrows: the corners between a and b (set when resolving). */
+  path?: ElbowPath | null
+  /** Unit this arrow was drawn at (see unitFor): heads, gaps and corners scale with it. */
+  u?: number
   dash?: Dash
   fontSize?: number
 }
@@ -248,9 +256,12 @@ export interface BoardChange {
   local: boolean
 }
 
+/** Edits closer together than this are undone together. */
+const UNDO_PAUSE_MS = 400
+
 export const LOCAL_ORIGIN = Symbol('riff-local')
 
-const GEOMETRY_KEYS = new Set(['x', 'y', 'w', 'h', 'rot', 'kind', 'start', 'end', 'startBind', 'endBind', 'route', 'bend'])
+const GEOMETRY_KEYS = new Set(['x', 'y', 'w', 'h', 'rot', 'kind', 'start', 'end', 'startBind', 'endBind', 'startAt', 'endAt', 'route', 'bend', 'size', 'u'])
 
 const randomId = () => {
   const bytes = crypto.getRandomValues(new Uint8Array(10))
@@ -281,7 +292,7 @@ export class Board {
     this.items = doc.getMap('items')
     this.undo = new Y.UndoManager(this.items, {
       trackedOrigins: new Set([LOCAL_ORIGIN]),
-      captureTimeout: 400,
+      captureTimeout: UNDO_PAUSE_MS,
     })
     this.items.observeDeep((events, txn) => this.onDeep(events, txn))
     this.items.forEach((_, id) => this.trackZ(id))
@@ -451,20 +462,23 @@ export class Board {
       startBind = null
       m.set('start', start)
       m.set('startBind', null)
+      if (ar.startAt) m.set('startAt', null)
     }
     if (endBind && !endTarget) {
       end = ar.b
       endBind = null
       m.set('end', end)
       m.set('endBind', null)
+      if (ar.endAt) m.set('endAt', null)
     }
     const route = ar.route ?? 'straight'
     const bend = ar.bend ?? 0
-    const { a, b, axis } = resolveArrow({ start, end, startTarget, endTarget, route, bend })
-    const f = arrowFrame(arrowGeometry({ a, b, route, bend, axis }).samples)
+    const { a, b, axis, path } = resolveArrow({ start, end, startTarget, endTarget, startAt: ar.startAt, endAt: ar.endAt, route, bend, size: ar.size, u: ar.u })
+    const f = arrowFrame(arrowGeometry({ a, b, route, bend, axis, path, u: ar.u }).samples)
     if (ar.a?.x !== a.x || ar.a?.y !== a.y) m.set('a', a)
     if (ar.b?.x !== b.x || ar.b?.y !== b.y) m.set('b', b)
     if (route === 'elbow' && ar.axis !== axis) m.set('axis', axis)
+    if (JSON.stringify(ar.path ?? null) !== JSON.stringify(path ?? null)) m.set('path', path ?? null)
     for (const k of ['x', 'y', 'w', 'h'] as const) if (m.get(k) !== f[k]) m.set(k, f[k])
     this.cache.delete(id)
   }
@@ -565,6 +579,24 @@ export class Board {
       let z = minZ
       for (const i of sorted) this.update(i.id, { z: --z })
     })
+  }
+
+  /** One gesture, one undo step, however long the person pauses in the middle of it. */
+  beginGesture() {
+    this.undo.stopCapturing()
+    this.undo.captureTimeout = Infinity
+  }
+
+  /** The gesture is over: keep what it did, or (`false`) leave no trace of it. */
+  endGesture(keep = true) {
+    if (this.undo.captureTimeout !== Infinity) return
+    this.undo.captureTimeout = UNDO_PAUSE_MS
+    // lastChange is 0 right after stopCapturing, until something changes.
+    if (!keep && this.undo.lastChange > 0) {
+      this.undo.undo()
+      this.undo.redoStack.pop()
+    }
+    this.undo.stopCapturing()
   }
 
   /** Seal the current undo step so the next edit starts a new one. */

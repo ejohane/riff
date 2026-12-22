@@ -1,7 +1,8 @@
 import { effect } from '@preact/signals-core'
 import type { Board, Item } from '../core/board'
 import { itemBox } from '../core/board'
-import { arrowGeometry } from '../core/arrows'
+import { arrowGeometry, arrowShape, type BindTarget } from '../core/arrows'
+import { MIN_EDGE_PX, sideMiddles, worldOutline, type Attach } from '../core/attach'
 import type { Camera } from '../core/camera'
 import { boxUnion, type Box, type Vec } from '../core/geom'
 import { frameCenter, rotate, type Frame } from '../core/rotation'
@@ -61,7 +62,8 @@ export class Overlay {
     effect(() => {
       void state.selection.value
       void state.brush.value
-      void state.bindHover.value
+      void state.attach.value
+      void state.attachFrom.value
       void state.hover.value
       void state.guides.value
       void state.editing.value
@@ -100,10 +102,38 @@ export class Overlay {
 
   private outline(it: Item, cls: string) {
     if (it.type === 'arrow') {
-      const g = arrowGeometry({ a: it.a, b: it.b, route: it.route ?? 'straight', bend: it.bend ?? 0, axis: it.axis ?? 'x' })
+      const g = arrowGeometry(arrowShape(it))
       return `<polyline class="${cls}" points="${g.samples.map((p) => this.s(p)).map((p) => `${p.x},${p.y}`).join(' ')}"/>`
     }
     return `<polygon class="${cls}" points="${this.polygon(it)}"/>`
+  }
+
+  /** The item's own outline (round, slanted, turned), not its box. */
+  private realOutline(t: BindTarget, cls: string) {
+    return `<polygon class="${cls}" points="${worldOutline(t).map((p) => this.s(p)).map((p) => `${p.x},${p.y}`).join(' ')}"/>`
+  }
+
+  /**
+   * Where an arrow end is attached or about to be: the whole item lights up,
+   * or its outline with the spot on it. `live` is the end being placed, which
+   * also shows the side middles it can stick to.
+   */
+  private attachHint(h: Attach, live: boolean) {
+    const t = h.id ? this.board.get(h.id) : undefined
+    let out = ''
+    if (t) {
+      out += this.realOutline(t as BindTarget, h.mode === 'item' ? 'attach-item' : 'attach-edge')
+      if (live && h.mode !== 'inside' && Math.min(t.w, t.h) * this.camera.z >= MIN_EDGE_PX)
+        for (const m of sideMiddles(t as BindTarget)) {
+          const p = this.s(m)
+          out += `<circle class="attach-side" cx="${p.x}" cy="${p.y}" r="3.5"/>`
+        }
+    } else if (h.id) return ''
+    if (h.mode !== 'item') {
+      const p = this.s(h.point)
+      out += `<circle class="attach-dot" data-mode="${h.mode}" data-side="${h.side}" cx="${p.x}" cy="${p.y}" r="${h.mode === 'free' ? 4 : 6}"/>`
+    }
+    return out
   }
 
   draw() {
@@ -121,9 +151,17 @@ export class Overlay {
     const hover = state.hover.peek()
     const hv = hover && !state.selection.peek().has(hover) ? board.get(hover) : undefined
     if (hv) html += this.outline(hv, 'hover')
-    const bh = state.bindHover.peek()
-    const bt = bh ? board.get(bh) : undefined
-    if (bt) html += this.outline(bt, 'bind')
+    // A selected arrow shows what it is attached to.
+    const lone = items.length === 1 && items[0].type === 'arrow' ? items[0] : undefined
+    const from = state.attachFrom.peek()
+    const to = state.attach.peek()
+    if (lone && !from && lone.id !== editing)
+      for (const id of new Set([lone.startBind, lone.endBind])) {
+        const t = id && id !== to?.id ? board.get(id) : undefined
+        if (t) html += this.realOutline(t as BindTarget, 'attached')
+      }
+    if (from) html += this.attachHint(from, false)
+    if (to) html += this.attachHint(to, true)
 
     for (const it of items) {
       // A lone arrow is shown by its handles; a halo would hide its colour.
@@ -189,7 +227,13 @@ export class Overlay {
       let p: Vec
       if (id === 'start') p = ar.a
       else if (id === 'end') p = ar.b
-      else p = arrowGeometry({ a: ar.a, b: ar.b, route: ar.route ?? 'straight', bend: ar.bend ?? 0, axis: ar.axis ?? 'x' }).mid
+      else {
+        const g = arrowGeometry(arrowShape(ar))
+        p = g.mid
+        // Nothing to bend, or no room for a third handle between the ends.
+        el.hidden = !g.bendable || Math.hypot(ar.b.x - ar.a.x, ar.b.y - ar.a.y) * z < 36
+      }
+      if (id !== 'mid') el.classList.toggle('attached', !!(id === 'start' ? ar.startBind : ar.endBind))
       const sp = this.s(p)
       el.style.transform = `translate(${sp.x}px, ${sp.y}px)`
     }

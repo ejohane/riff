@@ -2,6 +2,7 @@ import { signal } from '@preact/signals-core'
 
 import type { ShapeKind } from './arrows'
 import type { FillStyle } from './board'
+import type { Attach } from './attach'
 
 export type ToolId = 'select' | 'draw' | 'highlight' | 'eraser' | 'hand' | 'shape' | 'arrow' | 'line' | 'text' | 'note' | 'comment'
 
@@ -36,8 +37,10 @@ export class AppState {
   readonly inkSize = signal(6)
   readonly shapeKind = signal<ShapeKind>('rect')
   readonly fill = signal<FillStyle>('none')
-  /** The shape an arrow end would attach to, highlighted while dragging. */
-  readonly bindHover = signal<string | null>(null)
+  /** How the arrow end under the pointer would attach (or null: to nothing). Shown before and during the drag. */
+  readonly attach = signal<Attach | null>(null)
+  /** Where the arrow being drawn starts. */
+  readonly attachFrom = signal<Attach | null>(null)
   /** Item under the pointer in the select tool. */
   readonly hover = signal<string | null>(null)
   /** Alignment guides to draw while snapping, in world coordinates. */

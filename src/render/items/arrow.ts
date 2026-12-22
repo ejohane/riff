@@ -1,5 +1,5 @@
 import type { ArrowItem, Board, Item } from '../../core/board'
-import { arrowGeometry, arrowHeadSvg, dashArray, headInset, type ArrowHead } from '../../core/arrows'
+import { arrowGeometry, arrowHeadSvg, arrowShape, dashArray, headInset, type ArrowHead } from '../../core/arrows'
 import type { Vec } from '../../core/geom'
 import { applyFrame, baseEl, type ItemView } from './types'
 import { Label } from './label'
@@ -15,19 +15,17 @@ const inset = (from: Vec, tip: Vec, d: number): Vec => {
 
 /** Build the SVG markup for an arrow in world coordinates. Shared with export. */
 export const arrowSvg = (ar: ArrowItem) => {
-  const route = ar.route ?? 'straight'
-  const bend = ar.bend ?? 0
-  const axis = ar.axis ?? 'x'
+  const shape = arrowShape(ar)
   const sh = (ar.startHead ?? 'none') as ArrowHead
   const eh = (ar.endHead ?? 'none') as ArrowHead
   // Shorten the drawn line under filled heads; the geometry used for heads stays the same.
-  const g = arrowGeometry({ a: ar.a, b: ar.b, route, bend, axis })
-  const a = inset(g.startFrom, ar.a, headInset(sh, ar.size))
-  const b = inset(g.endFrom, ar.b, headInset(eh, ar.size))
-  const line = a === ar.a && b === ar.b ? g : arrowGeometry({ a, b, route, bend, axis })
+  const g = arrowGeometry(shape)
+  const a = inset(g.startFrom, ar.a, headInset(sh, ar.size, ar.u))
+  const b = inset(g.endFrom, ar.b, headInset(eh, ar.size, ar.u))
+  const line = a === ar.a && b === ar.b ? g : arrowGeometry({ ...shape, a, b })
   const da = dashArray(ar.dash, ar.size)
   const body = `<path d="${line.d}" fill="none"${da ? ` stroke-dasharray="${da}"` : ''}/>`
-  const heads = arrowHeadSvg(sh, g.startFrom, ar.a, ar.size, ar.color) + arrowHeadSvg(eh, g.endFrom, ar.b, ar.size, ar.color)
+  const heads = arrowHeadSvg(sh, g.startFrom, ar.a, ar.size, ar.color, ar.u) + arrowHeadSvg(eh, g.endFrom, ar.b, ar.size, ar.color, ar.u)
   return { body, heads, mid: g.mid }
 }
 

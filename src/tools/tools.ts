@@ -1,13 +1,14 @@
 import type { ArrowItem, Board, Item } from '../core/board'
 import { itemBox } from '../core/board'
 import { canDive, canEdit } from '../core/itemTypes'
-import { boxUnion } from '../core/geom'
+import { boxContainsBox, boxUnion } from '../core/geom'
 import { frameCenter, snapRotation, type Frame } from '../core/rotation'
 import { snapBox, snapPoint } from '../core/snap'
 import { movePatches, resizePatches, rotatePatches } from '../core/transform'
 import { HANDLE_POS, selectionFrame, type HandleId } from '../render/overlay'
 import { GRID } from '../render/renderer'
-import { snapAngle } from '../core/arrows'
+import { arrowGeometry, arrowShape, defaultBend, snapAngle, type Anchor } from '../core/arrows'
+import { anchorInside } from '../core/attach'
 import { unitFor, type Camera } from '../core/camera'
 import { boxFromPoints, dist, type Vec } from '../core/geom'
 import { ARROW_LABEL_SIZES, LABEL_SIZES, TEXT_SIZES, type AppState, type ToolId } from '../core/state'
@@ -63,8 +64,10 @@ export class SelectTool implements Tool {
   private pendingText = false
   private lastEmptyClickAt: Vec = { x: 0, y: 0 }
   private pendingEdit = false
+  /** The pressed arrow middle has really moved. */
+  private bending = false
   private brushBase = new Set<string>()
-  private arrowEnd: { id: string; end: 'start' | 'end'; other: Vec } | null = null
+  private arrowEnd: { id: string; end: 'start' | 'end'; other: FixedEnd } | null = null
 
   constructor(private c: ToolContext) {}
 
@@ -104,12 +107,23 @@ export class SelectTool implements Tool {
       if (handle === 'start' || handle === 'end') {
         const ar = items[0]
         if (ar?.type === 'arrow') {
-          this.arrowEnd = { id: ar.id, end: handle, other: handle === 'start' ? ar.b : ar.a }
+          this.arrowEnd = {
+            id: ar.id,
+            end: handle,
+            other: handle === 'start' ? { bind: ar.endBind, at: ar.endAt ?? null, p: ar.b } : { bind: ar.startBind, at: ar.startAt ?? null, p: ar.a },
+          }
+          board.beginGesture()
           this.state = 'dragging_arrow_end'
           return
         }
       } else if (handle === 'mid') {
         if (items[0]?.type === 'arrow') {
+          // The handle sits where the label goes, so a double-click on it edits the label.
+          const now = performance.now()
+          this.pendingEdit = this.lastClick.id === items[0].id && now - this.lastClick.t < DOUBLE_CLICK_MS
+          this.lastClick = { id: items[0].id, t: now }
+          this.bending = false
+          board.beginGesture()
           this.state = 'dragging_arrow_mid'
           return
         }
@@ -181,7 +195,7 @@ export class SelectTool implements Tool {
     return !p.meta
   }
 
-  onPointerMove(p: PointerInfo) {
+  onPointerMove(p: PointerInfo): void {
     const { state, renderer, board, camera } = this.c
     const moved = dist(p.screen, this.originScreen) > DRAG_THRESHOLD_PX
     const grid = state.grid.peek() ? GRID : 0
@@ -191,6 +205,13 @@ export class SelectTool implements Tool {
         board.stopCapturing()
         this.primary = this.selectedItems()
         this.snapshot = this.withChildren(this.primary)
+        if (this.primary.length === 1 && this.primary[0].type === 'arrow' && this.primary[0].startBind && this.primary[0].endBind) {
+          // Attached at both ends it has nowhere to go, so pulling on it bends it.
+          this.bending = true
+          board.beginGesture()
+          this.state = 'dragging_arrow_mid'
+          return this.onPointerMove(p)
+        }
         renderer.lift(this.primary.map((i) => i.id))
         this.state = 'dragging'
       // falls through
@@ -249,21 +270,22 @@ export class SelectTool implements Tool {
       }
       case 'dragging_arrow_end': {
         const e = this.arrowEnd!
-        dragArrowEnd(this.c, e.id, e.end, p, e.other)
+        placeArrowEnd(this.c, e.id, e.end, p, e.other)
         return
       }
       case 'dragging_arrow_mid': {
+        this.bending ||= moved
+        if (!this.bending) return
+        // The line keeps its distance to the pointer, wherever it was grabbed.
         const ar = this.snapshot[0] as ArrowItem
-        if ((ar.route ?? 'straight') === 'elbow') {
-          const axis = ar.axis ?? 'x'
-          const bend = axis === 'x' ? p.world.x - (ar.a.x + ar.b.x) / 2 : p.world.y - (ar.a.y + ar.b.y) / 2
-          board.update(ar.id, { bend })
+        const d = { x: p.world.x - this.origin.x, y: p.world.y - this.origin.y }
+        if (ar.route === 'elbow') {
+          if (arrowGeometry(arrowShape(ar)).bendable) board.update(ar.id, { bend: (ar.path?.bend ?? ar.bend ?? 0) + d[ar.axis ?? 'x'] })
         } else {
           const len = Math.hypot(ar.b.x - ar.a.x, ar.b.y - ar.a.y) || 1
           const n = { x: -(ar.b.y - ar.a.y) / len, y: (ar.b.x - ar.a.x) / len }
-          const m = { x: (ar.a.x + ar.b.x) / 2, y: (ar.a.y + ar.b.y) / 2 }
-          let bend = (p.world.x - m.x) * n.x + (p.world.y - m.y) * n.y
-          if (Math.abs(bend) < 4 / camera.z) bend = 0
+          let bend = (ar.route === 'curve' ? ar.bend ?? 0 : 0) + d.x * n.x + d.y * n.y
+          if (Math.abs(bend) < SNAP_PX / camera.z) bend = 0
           board.update(ar.id, { route: bend ? 'curve' : 'straight', bend })
         }
         return
@@ -275,6 +297,10 @@ export class SelectTool implements Tool {
     // Apply the release position too: a fast flick can end before its last move arrives.
     if (this.state === 'dragging' || this.state === 'brushing' || this.state === 'resizing' || this.state === 'rotating' || this.state === 'dragging_arrow_end' || this.state === 'dragging_arrow_mid')
       this.onPointerMove(p)
+    if (this.state === 'dragging_arrow_mid' && !this.bending && this.pendingEdit) {
+      this.lastClick = { id: '', t: 0 }
+      this.c.state.editing.value = this.snapshot[0].id
+    }
     if (this.state === 'dragging') this.dropOut(p.world)
     if (this.state === 'pointing_empty' && this.pendingText) createTextAt(this.c, this.origin)
     if (this.state === 'pointing_item' && this.pressed && !p.shift) {
@@ -316,7 +342,8 @@ export class SelectTool implements Tool {
     this.pendingEdit = false
     this.pendingText = false
     this.c.state.brush.value = null
-    this.c.state.bindHover.value = null
+    this.c.board.endGesture()
+    this.c.state.attach.value = null
     this.c.state.guides.value = []
     this.arrowEnd = null
     this.pressed = null
@@ -544,95 +571,182 @@ export class ShapeTool implements Tool {
   }
 }
 
-/** Shared by the select tool's arrow handles and the arrow tool: move one end and (re)bind it. */
-export const dragArrowEnd = (c: ToolContext, id: string, end: 'start' | 'end', p: PointerInfo, from?: Vec) => {
-  const { board, renderer, state } = c
-  const target = p.alt ? undefined : renderer.bindTargetAt(p.world)
-  const ar = board.get(id) as ArrowItem | undefined
-  const otherBind = ar ? (end === 'start' ? ar.endBind : ar.startBind) : null
-  // An arrow can't attach both ends to the same shape.
-  const bind = target && target.id !== otherBind ? target.id : null
-  let pt = p.world
-  if (p.shift && from) pt = snapAngle(from, pt)
-  state.bindHover.value = bind
-  board.update(id, end === 'start' ? { start: pt, startBind: bind } : { end: pt, endBind: bind })
+/** An arrow end that is staying where it is while the other one is placed. */
+interface FixedEnd {
+  bind: string | null
+  at: Anchor | null
+  p: Vec
 }
 
+const holds = (outer: Item, inner: Item) => boxContainsBox(itemBox(outer), itemBox(inner))
+
+/**
+ * Put one end of an arrow at the pointer and attach it to what is there.
+ * Shared by the arrow tool and the end handles. Cmd/Ctrl attaches to nothing,
+ * Alt to the exact spot inside an item, Shift keeps to 15 degree steps.
+ * `other` is the far end as it was when the drag began.
+ */
+export const placeArrowEnd = (c: ToolContext, id: string, end: 'start' | 'end', p: PointerInfo, other: FixedEnd) => {
+  const { board, renderer, state } = c
+  const ar = board.get(id) as ArrowItem | undefined
+  if (!ar) return
+  const farItem = other.bind ? board.get(other.bind) : undefined
+  // An end on a whole item aims from its middle.
+  const from = farItem && !other.at ? frameCenter(farItem) : end === 'start' ? ar.b : ar.a
+  const pt = p.shift ? snapAngle(from, p.world) : p.world
+  let hit = p.meta ? null : renderer.attachAt(pt, { inside: p.alt, touch: p.pointerType === 'touch' })
+  let far = other.at
+  const target = hit?.id ? board.get(hit.id) : undefined
+  if (hit && target && farItem) {
+    // Both ends in one item, or one item sitting inside the other: "the whole
+    // item" would send the arrow out to its edge, so keep to the exact spots.
+    const same = target.id === farItem.id
+    if (hit.mode === 'item' && (same || holds(target, farItem))) hit = { ...hit, mode: 'inside', at: anchorInside(target, pt), point: pt }
+    if (!far && (same || holds(farItem, target))) far = anchorInside(farItem, other.p)
+  }
+  state.attach.value = hit
+  const bind = hit?.id ?? null
+  const at = hit?.at ?? null
+  const patch: Partial<ArrowItem> = end === 'start' ? { start: pt, startBind: bind, startAt: at, endAt: far } : { end: pt, endBind: bind, endAt: at, startAt: far }
+  // A dragged elbow segment belonged to the old way round.
+  if (ar.route === 'elbow' && ar.bend && bind !== (end === 'start' ? ar.startBind : ar.endBind)) patch.bend = 0
+  board.update(id, patch)
+}
+
+const DEFAULT_ARROW = 160
+
+/**
+ * Press and drag from one place to the other, or click once at each. The item
+ * under the pointer lights up before anything is pressed, so you can see
+ * where the arrow will start.
+ */
 export class ArrowTool implements Tool {
   readonly cursor = 'crosshair'
-  state: 'idle' | 'pointing' | 'dragging' = 'idle'
+  state: 'idle' | 'pointing' | 'dragging' | 'placing' | 'landing' = 'idle'
   private created: string | null = null
   private originScreen: Vec = { x: 0, y: 0 }
-  private origin: Vec = { x: 0, y: 0 }
+  private from: FixedEnd = { bind: null, at: null, p: { x: 0, y: 0 } }
+  private clickedAt = 0
 
   constructor(
     private c: ToolContext,
     readonly id: 'arrow' | 'line',
   ) {}
 
+  private attachAt(p: PointerInfo) {
+    return p.meta ? null : this.c.renderer.attachAt(p.world, { inside: p.alt, touch: p.pointerType === 'touch' })
+  }
+
+  onHover(p: PointerInfo) {
+    if (this.state === 'placing') this.follow(p)
+    else if (this.state === 'idle') this.c.state.attach.value = this.attachAt(p)
+  }
+
   onPointerDown(p: PointerInfo) {
-    this.origin = p.world
+    if (this.state === 'placing') {
+      // The second click: this is where it ends.
+      this.state = 'landing'
+      this.follow(p)
+      return
+    }
+    const hit = this.attachAt(p)
+    this.from = { bind: hit?.id ?? null, at: hit?.at ?? null, p: p.world }
+    this.c.state.attachFrom.value = hit ?? { id: null, mode: 'free', at: null, point: p.world, side: -1 }
+    this.c.state.attach.value = null
     this.originScreen = p.screen
+    this.clickedAt = p.timeStamp
     this.created = null
     this.state = 'pointing'
   }
 
-  private create(p: PointerInfo) {
-    const { board, state, renderer } = this.c
-    board.stopCapturing()
-    const startTarget = p.alt ? undefined : renderer.bindTargetAt(this.origin)
+  private create() {
+    const { board, state } = this.c
+    const { p, bind, at } = this.from
+    const u = unit(this.c)
+    board.beginGesture()
     this.created = board.create({
       type: 'arrow',
-      x: this.origin.x,
-      y: this.origin.y,
+      x: p.x,
+      y: p.y,
       w: 1,
       h: 1,
-      start: this.origin,
-      end: this.origin,
-      a: this.origin,
-      b: this.origin,
-      startBind: startTarget?.id ?? null,
+      start: p,
+      end: p,
+      a: p,
+      b: p,
+      startBind: bind,
       endBind: null,
+      startAt: at,
+      endAt: null,
       startHead: this.id === 'arrow' ? state.startHead.peek() : 'none',
       endHead: this.id === 'arrow' ? state.endHead.peek() : 'none',
       color: state.color.peek(),
-      size: state.strokeSize.peek() * unit(this.c),
+      size: state.strokeSize.peek() * u,
       dash: state.dash.peek(),
       route: state.route.peek(),
       bend: 0,
-      fontSize: ARROW_LABEL_SIZES[state.textSize.peek()] * unit(this.c),
+      u,
+      fontSize: ARROW_LABEL_SIZES[state.textSize.peek()] * u,
       text: '',
     })
   }
 
+  /** Bring the end to the pointer, once it has really moved. */
+  private follow(p: PointerInfo) {
+    if (!this.created) {
+      if (dist(p.screen, this.originScreen) < DRAG_THRESHOLD_PX) return
+      this.create()
+    }
+    const { board } = this.c
+    placeArrowEnd(this.c, this.created!, 'end', p, this.from)
+    const ar = board.get(this.created!) as ArrowItem | undefined
+    if (ar?.route === 'curve') board.update(ar.id, { bend: defaultBend(this.from.p, ar.end) })
+  }
+
   onPointerMove(p: PointerInfo) {
     if (this.state === 'idle') return
-    if (this.state === 'pointing') {
-      if (dist(p.screen, this.originScreen) < DRAG_THRESHOLD_PX) return
-      this.create(p)
-      this.state = 'dragging'
-    }
-    dragArrowEnd(this.c, this.created!, 'end', p, this.origin)
+    this.follow(p)
+    if (this.created && this.state === 'pointing') this.state = 'dragging'
   }
 
   onPointerUp(p: PointerInfo) {
-    const { board, state, setTool } = this.c
-    if (this.state === 'dragging') this.onPointerMove(p)
+    if (this.state === 'idle') return
+    this.onPointerMove(p)
     if (this.state === 'pointing') {
-      // A click makes a default-length arrow pointing right.
-      this.create(p)
-      board.update(this.created!, { end: { x: this.origin.x + 160 * unit(this.c), y: this.origin.y } })
+      // Just a click: the arrow now follows the pointer until the next one.
+      this.state = 'placing'
+      return
     }
-    state.bindHover.value = null
-    board.stopCapturing()
-    this.state = 'idle'
-    setTool('select')
-    if (this.created) state.select([this.created])
+    if (!this.created) {
+      if (p.timeStamp - this.clickedAt > DOUBLE_CLICK_MS * 2) {
+        // Clicked the same spot again: nothing to draw yet.
+        this.state = 'placing'
+        return
+      }
+      // A double-click makes a default-length arrow pointing right.
+      this.create()
+      const end = { x: this.from.p.x + DEFAULT_ARROW * unit(this.c), y: this.from.p.y }
+      this.c.board.update(this.created!, { end })
+    }
+    const made = this.created!
+    this.created = null
+    this.reset()
+    this.c.board.endGesture()
+    this.c.setTool('select')
+    this.c.state.select([made])
   }
 
-  cancel() {
-    this.c.state.bindHover.value = null
+  private reset() {
+    this.c.state.attach.value = null
+    this.c.state.attachFrom.value = null
     this.state = 'idle'
+  }
+
+  /** Esc, another tool, or a pinch: an unfinished arrow goes away. */
+  cancel() {
+    if (this.created) this.c.board.endGesture(false)
+    this.created = null
+    this.reset()
   }
 }
 
