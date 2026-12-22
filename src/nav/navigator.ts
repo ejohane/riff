@@ -419,6 +419,15 @@ export class Navigator {
           if (this.back()) handled()
           return
         }
+        // Option+1 to 9: the plain numbers pick tools.
+        const n = /^Digit([1-9])$/.exec(e.code)
+        if (n && e.altKey && !mod && !e.shiftKey) {
+          const bm = this.bookmarks.list()[Number(n[1]) - 1]
+          if (bm) {
+            this.goToBookmark(bm.id)
+            return handled()
+          }
+        }
         if (mod || e.altKey) return
         if (e.key === '/') {
           this.finder.open('go')
@@ -432,14 +441,6 @@ export class Navigator {
         if (e.code === 'KeyM' && !e.shiftKey) {
           this.minimap.toggle()
           return handled()
-        }
-        const n = /^Digit([1-9])$/.exec(e.code)
-        if (n && !e.shiftKey) {
-          const bm = this.bookmarks.list()[Number(n[1]) - 1]
-          if (bm) {
-            this.goToBookmark(bm.id)
-            return handled()
-          }
         }
       },
       true,

@@ -7,7 +7,7 @@ import { Camera, MAX_ZOOM, unitFor, type CameraState } from './core/camera'
 /** How big a page's text is when you open a document: 110%, so 16px body text reads at about 17.6px. */
 const PAGE_TEXT_SCALE = 1.1
 import { resolveEmbed } from './core/embeds'
-import { ARROW_LABEL_SIZES, AppState, LABEL_SIZES, TEXT_SIZES, type TextSize, type ToolId } from './core/state'
+import { ARROW_LABEL_SIZES, AppState, LABEL_SIZES, NUMBERED_TOOLS, TEXT_SIZES, type TextSize, type ToolId } from './core/state'
 import { alignPatches, distributePatches, type AlignKind } from './core/arrange'
 import { boxUnion } from './core/geom'
 import { movePatches } from './core/transform'
@@ -1258,6 +1258,8 @@ export class App {
       const mod = e.metaKey || e.ctrlKey
       const k = e.key.toLowerCase()
       const code = e.code
+      // By position on the top row (French keyboards need Shift to type a digit), or whatever types a digit on a number pad.
+      const digit = !mod && !e.altKey && !e.shiftKey ? (/^Digit(\d)$/.exec(code)?.[1] ?? (/^\d$/.test(e.key) ? e.key : undefined)) : undefined
       const nudge: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
       const altAlign: Record<string, AlignKind> = { KeyA: 'left', KeyD: 'right', KeyW: 'top', KeyS: 'bottom', KeyH: 'hcenter', KeyV: 'vcenter' }
       if (this.menu.isOpen) this.menu.close()
@@ -1356,6 +1358,8 @@ export class App {
           e.preventDefault()
           this.state.editing.value = id
         }
+      } else if (digit) {
+        this.state.tool.value = NUMBERED_TOOLS[(Number(digit) + 9) % 10]
       } else if (!mod && !e.altKey && shapeKeys[k]) {
         this.state.shapeKind.value = shapeKeys[k]
         this.state.tool.value = 'shape'

@@ -1,6 +1,6 @@
 import { effect, signal } from '@preact/signals-core'
 import type { App } from '../app'
-import { ARROW_LABEL_SIZES, INK_COLORS, LABEL_SIZES, STROKE_SIZES, TEXT_SIZES, type TextSize, type ToolId } from '../core/state'
+import { ARROW_LABEL_SIZES, INK_COLORS, LABEL_SIZES, NUMBERED_TOOLS, STROKE_SIZES, TEXT_SIZES, type TextSize, type ToolId } from '../core/state'
 import { SHAPE_KINDS, shapePath, type ShapeKind } from '../core/shapes'
 import { arrowHeadSvg, type ArrowHead } from '../core/arrows'
 import type { Item } from '../core/board'
@@ -168,7 +168,17 @@ export class Toolbar {
     bar.className = 'riff-toolbar'
     const toolBtns = new Map<ToolId, HTMLButtonElement>()
     for (const t of TOOLS) {
-      const b = button(t.id === 'shape' ? 'rect' : t.id, t.id === 'shape' ? t.label : `${t.label} (${t.key})`, () => (app.state.tool.value = t.id), `tool-${t.id}`)
+      const at = NUMBERED_TOOLS.indexOf(t.id)
+      const num = at < 0 ? '' : String((at + 1) % 10)
+      const keys = [t.id === 'shape' ? '' : t.key, num].filter(Boolean).join(' or ')
+      const b = button(t.id === 'shape' ? 'rect' : t.id, `${t.label} (${keys})`, () => (app.state.tool.value = t.id), `tool-${t.id}`)
+      if (num) {
+        const n = document.createElement('span')
+        n.className = 'riff-tool-num'
+        n.textContent = num
+        n.setAttribute('aria-hidden', 'true')
+        b.append(n)
+      }
       toolBtns.set(t.id, b)
       bar.append(b)
     }
@@ -461,7 +471,8 @@ export class Toolbar {
       void boardTick.value
       void app.state.grid.value
       for (const [id, b] of toolBtns) b.classList.toggle('active', id === t)
-      toolBtns.get('shape')!.innerHTML = ICONS[app.state.shapeKind.value]
+      // Only the icon: the button also carries its number.
+      toolBtns.get('shape')!.querySelector('svg')!.outerHTML = ICONS[app.state.shapeKind.value]
       gridBtn.classList.toggle('active', app.state.grid.value)
 
       const show = new Set<string>()
