@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fromMarkdown, insertText, markOn, marksAt, plainOf, runsOf, setMark, storedRuns, toggleMark, toMarkdown, type TextRun } from '../src/core/richText'
+import { attrOn, clearAttr, maxScale, setAttr, fromMarkdown, insertText, markOn, marksAt, plainOf, runsOf, setMark, storedRuns, toggleMark, toMarkdown, type TextRun } from '../src/core/richText'
 
 describe('rich text runs', () => {
   const r: TextRun[] = [{ t: 'make this ' }, { t: 'bold', b: true }, { t: ' now' }]
@@ -92,5 +92,47 @@ describe('agents and formatted text', () => {
     // New plain text drops formatting that no longer fits it.
     applyOps(b, [{ op: 'update', id: r.created.n, text: 'Moved to Monday' }])
     expect((b.get(r.created.n) as { runs: unknown }).runs).toBeNull()
+  })
+})
+
+describe('sizes and colours inside one item', () => {
+  const r: TextRun[] = [{ t: 'Title\nbody text' }]
+
+  it('gives a line its own size and a word its own colour', () => {
+    let x = setAttr(r, 'size', 'XL', 0, 5)
+    x = setAttr(x, 'color', '#e5484d', 11, 15)
+    expect(x).toEqual([{ t: 'Title', size: 'XL' }, { t: '\nbody ' }, { t: 'text', color: '#e5484d' }])
+    expect(attrOn(x, 'size', 0, 5)).toBe('XL')
+    expect(attrOn(x, 'size', 0, 8)).toBeNull()
+    expect(attrOn(x, 'color', 6, 10)).toBeUndefined()
+    expect(maxScale(x)).toBe(2)
+    expect(setAttr(x, 'size', undefined, 0, 15)).toEqual([{ t: 'Title\nbody ' }, { t: 'text', color: '#e5484d' }])
+    expect(clearAttr(x, 'color')).toEqual([{ t: 'Title', size: 'XL' }, { t: '\nbody text' }])
+  })
+
+  it('sizes and colours go with typing like the other marks', () => {
+    const x = setAttr(r, 'size', 'L', 0, 5)
+    expect(insertText(x, 5, 5, '!', marksAt(x, 5))).toEqual([{ t: 'Title!', size: 'L' }, { t: '\nbody text' }])
+  })
+
+  it('round-trips through markdown spans', () => {
+    const c: TextRun[] = [{ t: 'Q3 plan', size: 'XL', b: true }, { t: '\nowner ' }, { t: 'Erik', color: '#0b7cff', size: 'S' }, { t: ' <span> stays text' }]
+    const md = toMarkdown(c)
+    expect(md).toBe('<span size="XL">**Q3 plan**</span>\nowner <span size="S" color="#0b7cff">Erik</span> \\<span> stays text')
+    expect(fromMarkdown(md)).toEqual(c)
+    expect(fromMarkdown('<span size="l" color="red">Big</span> and <span size="huge">odd</span>')).toEqual([{ t: 'Big', size: 'L', color: 'red' }, { t: ' and odd' }])
+  })
+})
+
+describe('agents give words their own size and colour', () => {
+  it('reads span sizes and colour names', async () => {
+    const { Board } = await import('../src/core/board')
+    const { applyOps, readBoard } = await import('../src/agent/boardTools')
+    const b = new Board()
+    const r = applyOps(b, [{ op: 'create', ref: 's', type: 'shape', x: 0, y: 0, markdown: '<span size="XL">**Launch**</span>\nowner <span color="red">Erik</span>' }])
+    const it = b.get(r.created.s) as { text: string; runs: TextRun[] }
+    expect(it.text).toBe('Launch\nowner Erik')
+    expect(it.runs).toEqual([{ t: 'Launch', b: true, size: 'XL' }, { t: '\nowner ' }, { t: 'Erik', color: '#e5484d' }])
+    expect(readBoard(b).items[0].markdown).toBe('<span size="XL">**Launch**</span>\nowner <span color="#e5484d">Erik</span>')
   })
 })

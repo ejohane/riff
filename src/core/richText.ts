@@ -11,8 +11,15 @@
 
 export const MARKS = ['b', 'i', 'u', 's', 'code', 'hl'] as const
 export type Mark = (typeof MARKS)[number]
-export type Marks = Partial<Record<Mark, true>>
+/** Sizes relative to the item's own text size (M, the item's size, is no size at all). */
+export const RUN_SIZES = { S: 0.75, L: 1.4, XL: 2 } as const
+export type RunSize = keyof typeof RUN_SIZES
+export const isRunSize = (v: unknown): v is RunSize => typeof v === 'string' && v in RUN_SIZES
+/** Values a run can carry besides on/off marks: its size and its colour (a hex colour). */
+export type Attrs = { size?: RunSize; color?: string }
+export type Marks = Partial<Record<Mark, true>> & Attrs
 export type TextRun = { t: string } & Marks
+export type AttrKey = keyof Attrs
 
 export const MARK_NAMES: Record<Mark, string> = {
   b: 'Bold',
@@ -28,12 +35,53 @@ export const plainOf = (runs: readonly TextRun[]) => runs.map((r) => r.t).join('
 const marksOf = (r: Marks): Marks => {
   const m: Marks = {}
   for (const k of MARKS) if (r[k]) m[k] = true
+  if (isRunSize(r.size)) m.size = r.size
+  if (r.color) m.color = r.color
   return m
 }
 
-const sameMarks = (a: Marks, b: Marks) => MARKS.every((k) => !!a[k] === !!b[k])
+const sameMarks = (a: Marks, b: Marks) => MARKS.every((k) => !!a[k] === !!b[k]) && a.size === b.size && a.color === b.color
 
-export const hasMarks = (r: Marks) => MARKS.some((k) => r[k])
+export const hasMarks = (r: Marks) => MARKS.some((k) => r[k]) || !!r.size || !!r.color
+
+/** The value of `key` all of [start, end) shares; null when it is mixed. An empty range asks about where typing goes. */
+export const attrOn = <K extends AttrKey>(runs: readonly TextRun[], key: K, start: number, end: number): Attrs[K] | null => {
+  if (start === end) return marksAt(runs, start)[key]
+  let pos = 0
+  let seen = false
+  let v: Attrs[K] | undefined
+  for (const r of runs) {
+    const a = pos
+    const b = pos + r.t.length
+    pos = b
+    if (b <= start || a >= end) continue
+    if (!seen) {
+      v = r[key]
+      seen = true
+    } else if (r[key] !== v) return null
+  }
+  return v
+}
+
+/** Set (or with undefined, clear) a size or colour on [start, end). */
+export const setAttr = <K extends AttrKey>(runs: readonly TextRun[], key: K, value: Attrs[K] | undefined, start: number, end: number): TextRun[] => {
+  if (start >= end) return normalize(runs)
+  const out = runs.map((r) => ({ ...r }))
+  const i = splitAt(out, start)
+  const j = splitAt(out, end)
+  for (let k = i; k < j; k++) {
+    const o = out[k] as Attrs
+    if (value === undefined) delete o[key]
+    else o[key] = value
+  }
+  return normalize(out)
+}
+
+/** Clear a size or colour everywhere (when the whole item gets one). */
+export const clearAttr = (runs: readonly TextRun[], key: AttrKey): TextRun[] => normalize(runs.map((r) => { const c = { ...r }; delete c[key]; return c }))
+
+/** The biggest relative size in runs (1 when none is bigger). */
+export const maxScale = (runs: readonly TextRun[]) => runs.reduce((m, r) => Math.max(m, r.size ? RUN_SIZES[r.size] : 1), 1)
 
 /** Merge neighbours with the same marks and drop empty pieces. */
 export const normalize = (runs: readonly TextRun[]): TextRun[] => {
@@ -137,6 +185,7 @@ export const insertText = (runs: readonly TextRun[], start: number, end: number,
 }
 
 // ---- Inline markdown, for agents: **bold** _italic_ <u>underline</u> ~~strike~~ `code` ==highlight==
+// and, for size and colour, <span size="L" color="#e5484d">…</span> (sizes S, L, XL; M is the item's own).
 
 const OPEN: [string, Mark][] = [
   ['**', 'b'],
@@ -155,6 +204,7 @@ export const fromMarkdown = (md: string): TextRun[] => {
   const marks: Marks = {}
   // Which marker opened each mark, so `*a*` and `_a_` close themselves only.
   const openedBy: Partial<Record<Mark, string>> = {}
+  let spanOpen = false
   let buf = ''
   const flush = () => {
     if (buf) runs.push({ t: buf, ...marks })
@@ -174,6 +224,28 @@ export const fromMarkdown = (md: string): TextRun[] => {
         flush()
         runs.push({ t: md.slice(i + 1, close), ...marks, code: true })
         i = close + 1
+        continue
+      }
+    }
+    // Size and colour: <span size="L" color="red">…</span>, one at a time.
+    if (spanOpen && md.startsWith('</span>', i)) {
+      flush()
+      delete marks.size
+      delete marks.color
+      spanOpen = false
+      i += 7
+      continue
+    }
+    if (!spanOpen && /^<span[\s>]/.test(md.slice(i, i + 6))) {
+      const gt = md.indexOf('>', i)
+      if (gt > 0 && md.indexOf('</span>', gt) > 0) {
+        const attrs = Object.fromEntries([...md.slice(i + 5, gt).matchAll(/(\w+)\s*=\s*"([^"]*)"/g)].map((m) => [m[1].toLowerCase(), m[2].trim()]))
+        flush()
+        const size = String(attrs.size ?? '').toUpperCase()
+        if (isRunSize(size)) marks.size = size
+        if (attrs.color) marks.color = attrs.color
+        spanOpen = true
+        i = gt + 1
         continue
       }
     }
@@ -218,7 +290,7 @@ export const fromMarkdown = (md: string): TextRun[] => {
   return normalize(runs)
 }
 
-const escapeMd = (t: string) => t.replace(/[\\*_~=`]/g, (c) => '\\' + c).replace(/<(\/?u>)/g, '\\<$1')
+const escapeMd = (t: string) => t.replace(/[\\*_~=`]/g, (c) => '\\' + c).replace(/<(?=\/?(?:u>|span[\s>]))/g, '\\<')
 
 /** Write runs as inline markdown (the inverse of fromMarkdown). */
 export const toMarkdown = (runs: readonly TextRun[]): string =>
@@ -245,5 +317,6 @@ const wrap = (inner: string, r: Marks, code: boolean) => {
   if (r.u) core = `<u>${core}</u>`
   if (r.i) core = `_${core}_`
   if (r.b) core = `**${core}**`
+  if (r.size || r.color) core = `<span${r.size ? ` size="${r.size}"` : ''}${r.color ? ` color="${r.color}"` : ''}>${core}</span>`
   return lead + core + trail
 }

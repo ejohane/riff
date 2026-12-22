@@ -35,7 +35,7 @@ the folder can't do it, or when the person asks for a change to Riff itself.
 **Board data** (`src/core/`)
 - `board.ts`: the `Board` class over a Yjs doc; the `Item` union (shape, note, text, arrow, ink, doc, embed, board, image, pdf, media, file, link, custom, app). Local edits use `LOCAL_ORIGIN` and are undoable; agent edits use `AGENT_ORIGIN` (also undoable in the page).
 - `itemTypes.ts`: the item-type registry (`defineItemType`, `itemTypeOf`, `canDive`, `canEdit`, `typeKey`). `src/items/note.ts` and `src/items/app.ts` are built-in types defined through it; extensions add theirs as `{ type: 'custom', custom, data }`.
-- `richText.ts`: formatting (bold, italic, underline, strike, code, highlight) for the text on shapes, notes, text items and arrows. Items keep plain `text` and add `runs`, which only count while their characters equal `text`. Agents write and read it as inline markdown (`markdown` on those items). The editor is `src/render/items/richEdit.ts`.
+- `richText.ts`: formatting (bold, italic, underline, strike, code, highlight, plus a size S/L/XL relative to the item's own and a colour per run) for the text on shapes, notes, text items and arrows. Items keep plain `text` and add `runs`, which only count while their characters equal `text`. Agents write and read it as inline markdown (`markdown` on those items; sizes and colours as `<span size="XL" color="red">`). The editor is `src/render/items/richEdit.ts`.
 - `camera.ts` (zoom 0.01..200, `unitFor(z)` sizes new items), `state.ts` (signals: tool, selection, editing, focus = dived-into item, page, fullscreen), `geom.ts`, `spatial.ts`, `snap.ts`, `arrows.ts`, `shapes.ts`, `transform.ts`, `assets.ts` (file bytes by sha256 in the Yjs map `assets`).
 
 **Drawing** (`src/render/`)

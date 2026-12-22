@@ -499,6 +499,9 @@ const endPoint = (board: Board, e: PointOrRef, sp: Space, resolve: (r: Ref) => s
   return { p: toWorld(sp, e), bind: null }
 }
 
+/** Inline markdown into runs, with colour names (red, blue…) made hex like everywhere else. */
+const textMarkdown = (md: string): TextRun[] => fromMarkdown(md).map((r) => (r.color ? { ...r, color: colorOf(r.color, r.color) } : r))
+
 /** Item types whose text can carry formatting (written as inline markdown by agents). */
 const FORMATTED = new Set(['shape', 'text', 'note', 'arrow', 'line'])
 
@@ -506,7 +509,7 @@ const create = (board: Board, op: CreateOp, resolve: (r: Ref) => string, inside:
   // Formatted text: `markdown` becomes the plain text plus its formatting.
   let runs: TextRun[] | null = null
   if (FORMATTED.has(op.type) && op.markdown !== undefined) {
-    const r = fromMarkdown(op.markdown)
+    const r = textMarkdown(op.markdown)
     runs = storedRuns(r)
     op = { ...op, text: plainOf(r) }
   }
@@ -641,7 +644,7 @@ const update = (board: Board, op: UpdateOp, resolve: (r: Ref) => string) => {
   if (op.rot !== undefined) patch.rot = op.rot
   if (op.kind !== undefined) patch.kind = op.kind
   if (FORMATTED.has(it.type) && op.markdown !== undefined) {
-    const r = fromMarkdown(op.markdown)
+    const r = textMarkdown(op.markdown)
     op = { ...op, text: plainOf(r) }
     patch.runs = storedRuns(r)
   } else if (op.text !== undefined && 'runs' in it && it.runs && op.text !== it.text) patch.runs = null

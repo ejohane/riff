@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals-core'
-import { insertText, marksAt, markOn, MARKS, normalize, plainOf, toggleMark, type Mark, type Marks, type TextRun } from '../../core/richText'
+import { attrOn, insertText, marksAt, markOn, MARKS, normalize, plainOf, RUN_SIZES, setAttr, toggleMark, type AttrKey, type Attrs, type Mark, type Marks, type RunSize, type TextRun } from '../../core/richText'
 
 /**
  * Editable rich text for labels, notes and text items. The DOM is drawn from
@@ -31,6 +31,20 @@ export const renderRuns = (el: HTMLElement, runs: readonly TextRun[]) => {
       w.append(node)
       node = w
     }
+    // Size and colour wrap the rest. Sizes are relative (em), so they follow the item's own size.
+    if (r.size || r.color) {
+      const w = document.createElement('span')
+      if (r.size) {
+        w.dataset.size = r.size
+        w.style.fontSize = RUN_SIZES[r.size] + 'em'
+      }
+      if (r.color) {
+        w.dataset.color = r.color
+        w.style.color = r.color
+      }
+      w.append(node)
+      node = w
+    }
     el.append(node)
   }
   if (runs.length && runs[runs.length - 1].t.endsWith('\n')) {
@@ -40,9 +54,39 @@ export const renderRuns = (el: HTMLElement, runs: readonly TextRun[]) => {
   }
 }
 
+const hex2 = (n: number) => Math.round(n).toString(16).padStart(2, '0')
+/** '#rrggbb' from whatever colour a browser wrote (rgb(), a name, hex). */
+const toHex = (c: string): string | undefined => {
+  const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(c)
+  if (m) return '#' + hex2(+m[1]) + hex2(+m[2]) + hex2(+m[3])
+  return c || undefined
+}
+
+/** The nearest named size for a size a browser wrote in pixels, relative to the box's own. */
+const sizeFromPx = (px: number, base: number): RunSize | undefined => {
+  if (!px || !base) return undefined
+  const k = px / base
+  let best: RunSize | undefined
+  let d = Math.abs(k - 1)
+  for (const [name, v] of Object.entries(RUN_SIZES) as [RunSize, number][]) if (Math.abs(k - v) < d) (best = name), (d = Math.abs(k - v))
+  return best
+}
+
 /** Marks that an element adds, by tag or by inline style (what browsers sometimes write). */
-const marksOfElement = (e: HTMLElement): Marks => {
+const marksOfElement = (e: HTMLElement, base: number): Marks => {
   const m: Marks = {}
+  // Ours: data-size and data-color.
+  const ds = e.dataset.size
+  if (ds && ds in RUN_SIZES) m.size = ds as RunSize
+  if (e.dataset.color) m.color = e.dataset.color
+  else if (e.tagName === 'FONT' && e.getAttribute('color')) m.color = toHex(e.getAttribute('color')!)
+  else if (e.style?.color) m.color = toHex(e.style.color)
+  if (!ds && e.style?.fontSize) {
+    const fs = e.style.fontSize
+    const px = fs.endsWith('em') ? parseFloat(fs) * base : parseFloat(fs)
+    const size = sizeFromPx(px, base)
+    if (size) m.size = size
+  }
   const tag = e.tagName
   if (tag === 'B' || tag === 'STRONG') m.b = true
   if (tag === 'I' || tag === 'EM') m.i = true
@@ -68,6 +112,7 @@ type Seg = { node: Node; start: number; len: number; kind: 'text' | 'br' | 'bloc
 
 /** Read the DOM back: runs plus where each piece of text sits, for caret maths. */
 const scan = (root: HTMLElement) => {
+  const base = parseFloat(getComputedStyle(root).fontSize) || 16
   const runs: TextRun[] = []
   const segs: Seg[] = []
   let pos = 0
@@ -88,7 +133,7 @@ const scan = (root: HTMLElement) => {
         }
         // A browser's own block (Enter in some cases, pasted HTML) starts a new line.
         if (BLOCK.has(c.tagName) && pos > 0 && !runs[runs.length - 1].t.endsWith('\n')) push('\n', marks, c, 'block')
-        walk(c, { ...marks, ...marksOfElement(c) })
+        walk(c, { ...marks, ...marksOfElement(c, base) })
       }
     }
   }
@@ -292,6 +337,28 @@ export class RichText {
     this.commit(toggleMark(this.runs, mark, s.start, s.end), s.start, s.end)
   }
 
+  /** The size or colour of the selection (or of what you type next); null when it is mixed. */
+  attr<K extends AttrKey>(key: K): Attrs[K] | null {
+    const s = this.selection() ?? { start: this.text.length, end: this.text.length }
+    if (s.start === s.end && this.pending?.at === s.start) return this.pending.marks[key]
+    return attrOn(this.runs, key, s.start, s.end)
+  }
+
+  /** Give the selected words a size or colour (undefined: the item's own), or what you type next. */
+  setAttr<K extends AttrKey>(key: K, value: Attrs[K] | undefined) {
+    if (!this.editing || this.host.plain) return
+    const s = this.selection() ?? { start: this.text.length, end: this.text.length }
+    if (s.start === s.end) {
+      const marks: Marks = { ...(this.pending?.at === s.start ? this.pending.marks : marksAt(this.runs, s.start)) }
+      if (value === undefined) delete marks[key]
+      else marks[key] = value
+      this.pending = { at: s.start, marks }
+      bump()
+      return
+    }
+    this.commit(setAttr(this.runs, key, value, s.start, s.end), s.start, s.end)
+  }
+
   selectionMoved() {
     if (this.pending) {
       const s = this.selection()
@@ -356,6 +423,16 @@ export class RichText {
     if (!this.editing || e.isComposing) return
     const mod = e.metaKey || e.ctrlKey
     if (!mod || e.altKey) return
+    const step = sizeStep(e)
+    if (step) {
+      e.preventDefault()
+      e.stopPropagation()
+      const order: (RunSize | undefined)[] = ['S', undefined, 'L', 'XL']
+      const cur = this.attr('size')
+      const i = order.indexOf(cur === null ? undefined : cur)
+      this.setAttr('size', order[Math.max(0, Math.min(order.length - 1, i + step))])
+      return
+    }
     const mark = shortcutMark(e)
     if (mark) {
       e.preventDefault()
@@ -383,6 +460,12 @@ export const shortcutMark = (e: KeyboardEvent): Mark | null => {
     if (e.code === 'KeyH') return 'hl'
   }
   return null
+}
+
+/** Shift+Cmd+. and Shift+Cmd+, : a size bigger or smaller. */
+export const sizeStep = (e: KeyboardEvent): 1 | -1 | 0 => {
+  if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey) return 0
+  return e.code === 'Period' ? 1 : e.code === 'Comma' ? -1 : 0
 }
 
 export const SHORTCUTS: Record<Mark, string> = {

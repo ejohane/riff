@@ -219,6 +219,8 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['Strikethrough', `${SHIFT}${MOD}S`],
       ['Code', `${MOD}E`],
       ['Highlight', `${SHIFT}${MOD}H`],
+      ['Text bigger / smaller', `${SHIFT}${MOD}. / ,`],
+      ['Size or colour of selected words', 'S M L XL, colours'],
     ],
   ],
   [

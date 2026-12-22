@@ -289,6 +289,8 @@ export class Toolbar {
       s.title = 'Colour'
       s.dataset.color = c
       s.addEventListener('pointerdown', (e) => e.stopPropagation())
+      // Keep the caret and the selected words while typing.
+      s.addEventListener('mousedown', (e) => e.preventDefault())
       s.addEventListener('click', () => app.setColor(c))
       swatches.append(s)
     }
@@ -304,7 +306,8 @@ export class Toolbar {
       { v: 'dashed', icon: 'dashed', title: 'Dashed line' },
       { v: 'dotted', icon: 'dotted', title: 'Dotted line' },
     ] as const, (d) => app.setDash(d))
-    const textSizes = segment('text', SIZE_KEYS.map((k) => ({ v: k, title: `Text size ${k}`, text: k })), (k) => app.setTextSize(k))
+    const textSizes = segment('text', SIZE_KEYS.map((k) => ({ v: k, title: `Text size ${k} (Shift+Cmd+. and , step it)`, text: k })), (k) => app.setTextSize(k))
+    textSizes.el.addEventListener('mousedown', (e) => e.preventDefault())
     const aligns = segment('align', [
       { v: 'start', icon: 'alignStart', title: 'Align text left' },
       { v: 'middle', icon: 'alignMiddle', title: 'Centre text' },
@@ -485,7 +488,7 @@ export class Toolbar {
       } else for (const g of TOOL_GROUPS[t] ?? []) show.add(g)
       // Typing in anything with rich text (an open sticky note too): the format buttons.
       const rich = activeRich.value
-      if (rich?.isEditing && rich.canFormat) show.add('format')
+      if (rich?.isEditing && rich.canFormat) for (const g of ['format', 'color', 'text']) show.add(g)
       let any = false
       for (const [name, el] of sections) {
         const on = show.has(name)
@@ -526,10 +529,17 @@ export class Toolbar {
     // Which marks are on, for the words being typed or the selected items.
     effect(() => {
       void richTick.value
-      void activeRich.value
       void boardTick.value
       void app.state.selection.value
+      const rich = activeRich.value
       for (const b of markBtns) b.classList.toggle('active', app.textMarkOn(b.dataset.mark as Mark))
+      // Typing: size and colour show the selected words' own (M is the item's size).
+      if (rich?.isEditing && rich.canFormat) {
+        const size = rich.attr('size')
+        textSizes.set(size === null ? undefined : (size ?? 'M'))
+        const c = rich.attr('color')
+        if (c !== undefined) for (const s of swatches.children) (s as HTMLElement).classList.toggle('active', (s as HTMLElement).dataset.color === c)
+      }
     })
     effect(() => {
       zoomLabel.textContent = Math.round(app.camera.state.value.z * 100) + '%'

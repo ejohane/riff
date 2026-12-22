@@ -41,8 +41,8 @@ import { CommentTool } from './comments/tool'
 import { Buddy } from './buddy/buddy'
 import { Commands } from './buddy/commands'
 import { writeClipboardText } from './core/clipboard'
-import { markOn, runsOf, setMark, storedRuns, type Mark } from './core/richText'
-import { activeRich, shortcutMark } from './render/items/richEdit'
+import { clearAttr, markOn, runsOf, setMark, storedRuns, type Mark } from './core/richText'
+import { activeRich, shortcutMark, sizeStep } from './render/items/richEdit'
 
 const REOPEN_CHAT = 'riff:reopen-chat'
 
@@ -920,8 +920,46 @@ export class App {
 
   /** Set a style on the tool defaults and on everything selected that has it. */
   setColor(color: string) {
+    // Typing: the colour goes on the selected words (or what you type next).
+    const rich = this.typingRich()
+    if (rich) {
+      // The item's own colour is "no colour of its own".
+      const own = this.board.get([...this.state.selection.peek()][0] ?? '')
+      rich.setAttr('color', own && 'color' in own && own.type !== 'note' && own.color === color ? undefined : color)
+      return
+    }
     this.state.color.value = color
-    this.applyToSelection((it) => ('color' in it && it.type !== 'note' ? { color } : null))
+    // A whole item's new colour replaces colours given to some of its words.
+    this.applyToSelection((it) => {
+      if (!('color' in it) || it.type === 'note') return null
+      const runs = 'runs' in it && it.runs ? storedRuns(clearAttr(runsOf(it as never), 'color')) : undefined
+      return runs !== undefined ? ({ color, runs } as Partial<Item>) : { color }
+    })
+  }
+
+  /** The rich text being typed in, when it takes formatting. */
+  typingRich() {
+    const rich = activeRich.peek()
+    return rich?.isEditing && rich.canFormat ? rich : null
+  }
+
+  /** Make the selected words (or the selected items' text) a size bigger or smaller. */
+  stepTextSize(dir: 1 | -1) {
+    const rich = this.typingRich()
+    const order: TextSize[] = ['S', 'M', 'L', 'XL']
+    if (rich) {
+      const cur = rich.attr('size')
+      const i = order.indexOf(cur === null ? 'M' : (cur ?? 'M'))
+      const next = order[Math.max(0, Math.min(order.length - 1, i + dir))]
+      rich.setAttr('size', next === 'M' ? undefined : next)
+      return true
+    }
+    const it = this.formattable().find((i) => i.type !== 'note' && 'fontSize' in i)
+    if (!it) return false
+    const table = it.type === 'shape' ? LABEL_SIZES : it.type === 'arrow' ? ARROW_LABEL_SIZES : TEXT_SIZES
+    const cur = order.reduce((b, k) => (Math.abs(table[k] - (it as { fontSize: number }).fontSize) < Math.abs(table[b] - (it as { fontSize: number }).fontSize) ? k : b), 'M' as TextSize)
+    this.setTextSize(order[Math.max(0, Math.min(order.length - 1, order.indexOf(cur) + dir))])
+    return true
   }
 
   setFill(fill: 'none' | 'tint' | 'solid') {
@@ -949,6 +987,12 @@ export class App {
   }
 
   setTextSize(size: TextSize) {
+    // Typing: the size goes on the selected words, relative to the item's own.
+    const rich = this.typingRich()
+    if (rich) {
+      rich.setAttr('size', size === 'M' ? undefined : size)
+      return
+    }
     this.state.textSize.value = size
     this.applyToSelection((it) => {
       if (it.type === 'shape') return { fontSize: LABEL_SIZES[size] }
@@ -1252,6 +1296,11 @@ export class App {
       // Cmd+B and friends format the selected items' text.
       const fmt = shortcutMark(e)
       if (fmt && this.toggleTextMark(fmt)) {
+        e.preventDefault()
+        return
+      }
+      const step = sizeStep(e)
+      if (step && this.stepTextSize(step)) {
         e.preventDefault()
         return
       }
