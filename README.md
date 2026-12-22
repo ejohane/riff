@@ -36,7 +36,7 @@ Useful URLs:
 | Draw, highlight | D, then drag. Shift+D highlighter (wide and see-through) | | Pen, with pressure. Palm touches are ignored while the pen is down |
 | Erase | E | | |
 | Shapes | R box, O ellipse, G diamond, plus rounded, triangle, hexagon, parallelogram and cylinder from the shape picker. Drag to size (Shift for square, Alt from centre), click for default size | | |
-| Arrows and lines | A arrow, L line. Straight, curved or elbow. Start or end on a shape to attach; attached arrows follow the shape. Drag the middle dot to bend. Shift snaps to 15°, Alt skips attaching. Drag an end handle to re-attach. 6 arrowhead styles for each end | | |
+| Arrows and lines | A arrow, L line. Straight, curved or elbow. Drag from one item to the other, or click once on each. What an end will attach to lights up before you press: in the middle of an item it attaches to the item and Riff picks the side; near the edge it attaches to that spot, sticking to the middle of a side. Attached arrows follow the item, and elbows go around it. Hold Alt to attach to an exact spot inside an item, Cmd/Ctrl to attach to nothing, Shift for 15° steps. Drag an end to re-attach it (filled: attached, hollow: loose); drag the line or its middle dot to bend it. 6 arrowhead styles for each end | | |
 | Text | T then click, or double-click an empty spot. Sizes S to XL, left / centre / right. Drag a side handle to make text wrap | | |
 | Labels | Double-click a shape or arrow, or select it and press Enter. Labels wrap inside shapes | | |
 | Style | Style bar above the toolbar: colour, fill, shape kind, thickness, solid / dashed / dotted, text size and alignment, arrow route and heads. Applies to the selection and to what you draw next | | |
@@ -196,7 +196,7 @@ stacking order and ink can go on top of anything.
 - `src/render/renderer.ts`: per-item DOM views, culling with a per-frame mount budget, and the live-embed policy (on screen, big enough, at most 12).
 - `src/render/liveInk.ts`: the ink fast path. Coalesced and predicted pointer events, drawn on a low-latency canvas; committed as an SVG item on pen-up.
 - `src/tools/`: each tool is an explicit state machine; `input.ts` normalises mouse, trackpad, touch and pen.
-- `src/core/arrows.ts`: arrow geometry (straight, curved, elbow) and heads. Bound ends are clipped to the shape's real, rotated outline; the board re-resolves arrows in the same transaction as the shape move, so undo restores both together.
+- `src/core/arrows.ts`: arrow geometry (straight, curved, elbow) and heads. `attach.ts` decides how an end attaches at a point (whole item, edge spot, inside spot) and `elbow.ts` routes elbows around items. Bound ends are clipped to the shape's real, rotated outline; the board re-resolves arrows in the same transaction as the shape move, so undo restores both together.
 - `src/core/shapes.ts`, `rotation.ts`, `snap.ts`, `transform.ts`, `arrange.ts`: shape outlines and hit tests, rotated frames, snapping, move / resize / rotate maths, align and distribute. All pure functions with unit tests.
 - `src/render/overlay.ts`: selection outlines, handles, guides and hover, drawn in screen space so they stay crisp at any zoom.
 - Items inside items: an item can belong to another (`parentId`); moving, deleting or copying the parent takes its children along. Box-like items have a content scale (`s`), so a note made while zoomed in 40x is small in the world but reads normally there. `state.focus` is the item you dived into.

@@ -270,7 +270,12 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-overlay-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .riff-overlay-svg * { vector-effect: non-scaling-stroke; }
 .riff-overlay-svg .hover { fill: none; stroke: var(--accent); stroke-width: 1.5; opacity: 0.45; }
-.riff-overlay-svg .bind { fill: rgba(11, 124, 255, 0.06); stroke: var(--accent); stroke-width: 2.5; opacity: 0.75; }
+/* Arrow ends: what they would attach to, and where. */
+.riff-overlay-svg .attach-item { fill: rgba(11, 124, 255, 0.12); stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; }
+.riff-overlay-svg .attach-edge { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.riff-overlay-svg .attached { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; opacity: 0.5; }
+.riff-overlay-svg .attach-side { fill: #fff; stroke: var(--accent); stroke-width: 1.5; }
+.riff-overlay-svg .attach-dot { fill: var(--accent); stroke: #fff; stroke-width: 2; }
 .riff-overlay-svg .sel { fill: none; stroke: var(--accent); stroke-width: 1.5; }
 .riff-overlay-svg .sel-arrow { fill: none; stroke: var(--accent); stroke-width: 6; opacity: 0.18; stroke-linecap: round; stroke-linejoin: round; }
 .riff-overlay-svg .frame { fill: none; stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; }
@@ -283,7 +288,10 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-handle-rot { border-radius: 50%; cursor: grab; }
 .riff-handle-rot::after { content: ''; position: absolute; inset: -8px; }
 .riff-arrow-handle { border-radius: 50%; cursor: grab; width: 12px; height: 12px; left: -6px; top: -6px; }
-.riff-handle-mid { background: var(--accent); border-color: #fff; width: 10px; height: 10px; left: -5px; top: -5px; }
+.riff-arrow-handle::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
+/* A filled end is attached; a hollow one is loose. */
+.riff-arrow-handle.attached { background: var(--accent); border-color: #fff; box-shadow: 0 0 0 1.5px var(--accent); }
+.riff-handle-mid { width: 9px; height: 9px; left: -4.5px; top: -4.5px; opacity: 0.85; }
 @media (pointer: coarse) {
   .riff-handle::after { content: ''; position: absolute; inset: -12px; }
 }

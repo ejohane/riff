@@ -3,7 +3,8 @@ import type { Board, BoardChange, EmbedItem, Item } from '../core/board'
 import { itemBox } from '../core/board'
 import type { Camera } from '../core/camera'
 import { boxContainsPoint, boxIntersects, distToSegment, type Box, type Vec } from '../core/geom'
-import { arrowGeometry } from '../core/arrows'
+import { arrowGeometry, arrowShape } from '../core/arrows'
+import { attachTo, type Attach } from '../core/attach'
 import { frameCenter, frameCorners, toLocal, toWorld } from '../core/rotation'
 import { pointInShape } from '../core/shapes'
 import { Overlay } from './overlay'
@@ -755,19 +756,32 @@ export class Renderer {
     return best
   }
 
-  /** Topmost item an arrow end can attach to under a world point. */
-  bindTargetAt(p: Vec, exclude?: string): Item | undefined {
-    const ids = this.index.query({ x: p.x - 1, y: p.y - 1, w: 2, h: 2 })
-    let best: Item | undefined
-    for (const id of ids) {
-      if (id === exclude) continue
-      const it = this.board.get(id)
-      if (!it || it.type === 'ink' || it.type === 'arrow' || this.outsideFullscreen(it) || this.outsidePage(it) || this.aroundFocus(it) || !this.showsAt(id, p)) continue
-      const l = toLocal(it, p)
-      if (l.x < it.x || l.y < it.y || l.x > it.x + it.w || l.y > it.y + it.h) continue
-      if (!best || it.z > best.z) best = it
+  /**
+   * How an arrow end at a world point would attach: to the item under it, or
+   * one whose edge is within reach. Of items inside one another the smallest
+   * wins, so a box drawn around others doesn't get in the way of them.
+   */
+  attachAt(p: Vec, opts: { inside?: boolean; touch?: boolean } = {}): Attach | null {
+    const px = 1 / this.camera.z
+    const reach = opts.touch ? 22 : 12
+    const r = reach * px
+    const items = [...this.index.query({ x: p.x - r, y: p.y - r, w: r * 2, h: r * 2 })]
+      .map((id) => this.board.get(id))
+      .filter((it): it is Item => !!it && it.type !== 'ink' && it.type !== 'arrow' && !this.outsideFullscreen(it) && !this.outsidePage(it) && !this.aroundFocus(it) && this.showsAt(it.id, p))
+      .sort((a, b) => b.z - a.z)
+    let best: { hit: Attach; within: boolean; area: number } | null = null
+    for (const it of items) {
+      const hit = attachTo(it, p, px, reach, opts.inside)
+      if (!hit) continue
+      const { within, ...rest } = hit
+      const area = it.w * it.h
+      // Being in an item counts for more than being next to one, unless the one next to you is much smaller (it sits inside).
+      const score = area * (within ? 1 : 2)
+      if (!best || score < best.area * (best.within ? 1 : 2)) best = { hit: rest, within, area }
+      // Nothing can be reached through an item you can't see through.
+      if (within && !(it.type === 'shape' && it.fill === 'none')) break
     }
-    return best
+    return best?.hit ?? null
   }
 
   /** Unlocked items touched by a world-space brush rectangle. */
@@ -780,7 +794,7 @@ export class Renderer {
       if (it.type === 'ink') {
         if (!inkIntersectsBox(it, box)) continue
       } else if (it.type === 'arrow') {
-        const g = arrowGeometry({ a: it.a, b: it.b, route: it.route ?? 'straight', bend: it.bend ?? 0, axis: it.axis ?? 'x' })
+        const g = arrowGeometry(arrowShape(it))
         if (!polylineIntersectsBox(g.samples, box)) continue
       } else if (it.rot) {
         if (!polylineIntersectsBox([...frameCorners(it), frameCorners(it)[0]], box) && !boxContainsPoint(box, frameCenter(it))) continue
@@ -830,7 +844,7 @@ export const inkHit = (pts: number[], ox: number, oy: number, p: Vec, r: number)
 /** Precise hit test for one item at a world point. */
 export const itemHit = (it: Item, p: Vec, tol: number): boolean => {
   if (it.type === 'arrow') {
-    const g = arrowGeometry({ a: it.a, b: it.b, route: it.route ?? 'straight', bend: it.bend ?? 0, axis: it.axis ?? 'x' })
+    const g = arrowGeometry(arrowShape(it))
     for (let i = 1; i < g.samples.length; i++) if (distToSegment(p, g.samples[i - 1], g.samples[i]) <= tol + it.size / 2 + 2) return true
     return false
   }

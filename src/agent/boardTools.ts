@@ -4,6 +4,8 @@ import { itemBox, LEGACY_BOARD_TYPE } from '../core/board'
 import { boxIntersects, boxUnion, type Box, type Vec } from '../core/geom'
 import { resolveEmbed } from '../core/embeds'
 import { bareUnfurl } from '../core/unfurl'
+import { defaultBend, type BindTarget } from '../core/arrows'
+import { describeAnchor, readAnchor, SIDES } from '../core/attach'
 import { movePatches } from '../core/transform'
 import { SHAPE_KINDS, type ShapeKind } from '../core/shapes'
 import { normalizeInk } from '../render/ink'
@@ -102,6 +104,8 @@ export const summarize = (board: Board, it: Item, opts: { docText?: boolean } = 
         startHead: it.startHead,
         endHead: it.endHead,
       })
+      if (it.startBind && it.startAt) out.fromAt = describeAnchor(it.startAt)
+      if (it.endBind && it.endAt) out.toAt = describeAnchor(it.endAt)
       if (it.dash && it.dash !== 'solid') out.dash = it.dash
       break
     }
@@ -239,6 +243,7 @@ export const findItems = (board: Board, q: FindInput) => {
 
 type Ref = string
 type PointOrRef = Ref | { x: number; y: number }
+type AnchorSpec = 'top' | 'right' | 'bottom' | 'left' | { x: number; y: number }
 
 export type CreateOp = {
   op: 'create'
@@ -271,6 +276,9 @@ export type CreateOp = {
   fontSize?: number
   from?: PointOrRef
   to?: PointOrRef
+  /** Where on the item an end attaches: a side, or fractions of its box. Left out, Riff picks. */
+  fromAt?: AnchorSpec | null
+  toAt?: AnchorSpec | null
   route?: string
   startHead?: string
   endHead?: string
@@ -298,6 +306,9 @@ export type UpdateOp = {
   fontSize?: number
   from?: PointOrRef
   to?: PointOrRef
+  /** Where on the item an end attaches: a side, or fractions of its box. Left out, Riff picks. */
+  fromAt?: AnchorSpec | null
+  toAt?: AnchorSpec | null
   route?: string
   startHead?: string
   endHead?: string
@@ -342,6 +353,15 @@ const APP_HTML_MAX = 20_000
 
 const check = (cond: unknown, msg: string) => {
   if (!cond) throw new Error(msg)
+}
+
+const checkAnchors = (op: { fromAt?: unknown; toAt?: unknown }) => {
+  const frac = (n: unknown) => typeof n === 'number' && n >= 0 && n <= 1
+  for (const k of ['fromAt', 'toAt'] as const) {
+    const v = op[k] as { x?: unknown; y?: unknown } | string | null | undefined
+    if (v === undefined || v === null) continue
+    check(typeof v === 'string' ? Object.hasOwn(SIDES, v) : frac(v.x) && frac(v.y), `${k} must be top, right, bottom, left or {x, y} with fractions from 0 to 1`)
+  }
 }
 
 /**
@@ -394,6 +414,7 @@ export const applyOps = (
           if (op.type === 'embed' || op.type === 'link') check(op.url && resolveEmbed(op.url), `${op.type} needs an http(s) url`)
           if (op.kind) check(KINDS.has(op.kind as ShapeKind), `unknown shape kind "${op.kind}". Kinds: ${[...KINDS].join(', ')}`)
           if (op.route) check(ROUTES.has(op.route), `route must be one of ${[...ROUTES].join(', ')}`)
+          checkAnchors(op)
           if (op.startHead) check(HEADS.has(op.startHead), `startHead must be one of ${[...HEADS].join(', ')}`)
           if (op.endHead) check(HEADS.has(op.endHead), `endHead must be one of ${[...HEADS].join(', ')}`)
           if (op.dash) check(DASHES.has(op.dash), `dash must be one of ${[...DASHES].join(', ')}`)
@@ -409,6 +430,7 @@ export const applyOps = (
         case 'update': {
           check(exists(op.id), `"${op.id}" not found`)
           if (op.kind) check(KINDS.has(op.kind as ShapeKind), `unknown shape kind "${op.kind}"`)
+          checkAnchors(op)
           if (op.route) check(ROUTES.has(op.route), `bad route "${op.route}"`)
           if (op.dash) check(DASHES.has(op.dash), `bad dash "${op.dash}"`)
           if (op.fill) check(FILLS.has(op.fill), `bad fill "${op.fill}"`)
@@ -611,7 +633,10 @@ const create = (board: Board, op: CreateOp, resolve: (r: Ref) => string, inside:
         size: (op.size ?? 2.5) * k,
         dash: (op.dash ?? 'solid') as 'solid',
         route: (op.route ?? 'straight') as 'straight',
-        bend: 0,
+        bend: op.route === 'curve' ? defaultBend(s.p, e.p) : 0,
+        u: k,
+        ...(s.bind && op.fromAt ? { startAt: readAnchor(board.get(s.bind) as BindTarget, op.fromAt) } : {}),
+        ...(e.bind && op.toAt ? { endAt: readAnchor(board.get(e.bind) as BindTarget, op.toAt) } : {}),
         fontSize: (op.fontSize ?? 16) * k,
         text: op.text ?? '',
       }
@@ -656,7 +681,10 @@ const update = (board: Board, op: UpdateOp, resolve: (r: Ref) => string) => {
   if (op.dash !== undefined) patch.dash = op.dash
   if (op.size !== undefined) patch.size = op.size * k
   if (op.fontSize !== undefined) patch.fontSize = op.fontSize * k
-  if (op.route !== undefined) patch.route = op.route
+  if (op.route !== undefined) {
+    patch.route = op.route
+    if (it.type === 'arrow' && op.route !== (it.route ?? 'straight')) patch.bend = op.route === 'curve' ? defaultBend(it.a, it.b) : 0
+  }
   if (op.startHead !== undefined) patch.startHead = op.startHead
   if (op.endHead !== undefined) patch.endHead = op.endHead
   if (op.locked !== undefined) patch.locked = op.locked
@@ -674,11 +702,14 @@ const update = (board: Board, op: UpdateOp, resolve: (r: Ref) => string) => {
     patch.data = data
   }
   if (it.type === 'arrow') {
-    for (const [key, e] of [['start', op.from], ['end', op.to]] as const) {
-      if (e === undefined) continue
-      const r = endPoint(board, e, sp, resolve)
-      patch[key] = r.p
-      patch[key + 'Bind'] = r.bind
+    for (const [key, e, at] of [['start', op.from, op.fromAt], ['end', op.to, op.toAt]] as const) {
+      let bind = it[`${key}Bind`]
+      if (e !== undefined) {
+        const r = endPoint(board, e, sp, resolve)
+        patch[key] = r.p
+        patch[key + 'Bind'] = bind = r.bind
+      }
+      if (e !== undefined || at !== undefined) patch[key + 'At'] = bind && at ? readAnchor(board.get(bind) as BindTarget, at) : null
     }
   }
   if (it.type === 'text' && op.text !== undefined && op.w === undefined && !(it as { wrap?: boolean }).wrap) {

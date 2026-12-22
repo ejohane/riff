@@ -194,6 +194,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['Box / Ellipse / Diamond', 'R / O / G'],
       ['Arrow', 'A or 7'],
       ['Line', 'L or 8'],
+      ['Arrow end: exact spot / attach to nothing', `Hold ${ALT} / ${MOD}`],
       ['Text', 'T or 9'],
       ['Sticky note', 'N or 0'],
       ['Comment, and ask your agent', 'C'],

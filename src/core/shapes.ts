@@ -71,6 +71,33 @@ export const pointInShape = (kind: ShapeKind, w: number, h: number, p: Vec, tol 
   return p.x >= -tol && p.y >= -tol && p.x <= w + tol && p.y <= h + tol
 }
 
+const arc = (cx: number, cy: number, rx: number, ry: number, from: number, to: number, n: number): Vec[] =>
+  Array.from({ length: n + 1 }, (_, i) => {
+    const a = from + ((to - from) * i) / n
+    return { x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry }
+  })
+
+/**
+ * The outline of any kind as a closed polygon in local coordinates, round
+ * parts included. Items that aren't shapes (no kind) are plain boxes. Used
+ * for finding where on an edge an arrow attaches, and for highlighting it.
+ */
+export const outlinePoints = (kind: ShapeKind | undefined, w: number, h: number): Vec[] => {
+  const PI = Math.PI
+  if (kind === 'ellipse') return arc(w / 2, h / 2, w / 2, h / 2, 0, 2 * PI, 64).slice(0, 64)
+  if (kind === 'pill') {
+    const r = Math.min(w, h) / 2
+    return w >= h
+      ? [...arc(r, r, r, r, PI / 2, (3 * PI) / 2, 24), ...arc(w - r, r, r, r, -PI / 2, PI / 2, 24)]
+      : [...arc(r, r, r, r, -PI, 0, 24), ...arc(r, h - r, r, r, 0, PI, 24)]
+  }
+  if (kind === 'cylinder') {
+    const ry = Math.min(h * 0.15, w * 0.25)
+    return [...arc(w / 2, ry, w / 2, ry, -PI, 0, 24), ...arc(w / 2, h - ry, w / 2, ry, 0, PI, 24)]
+  }
+  return (kind && shapePolygon(kind, w, h)) || [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }]
+}
+
 /**
  * Distance from the centre to the outline along direction (dx, dy), as a
  * multiple of (dx, dy). Local frame centred on the shape.
@@ -79,7 +106,7 @@ export const outlineScale = (kind: ShapeKind | undefined, w: number, h: number, 
   const rx = Math.max(w / 2, 1e-6)
   const ry = Math.max(h / 2, 1e-6)
   if (kind === 'ellipse') return 1 / Math.hypot(dx / rx, dy / ry)
-  const poly = kind ? shapePolygon(kind, w, h) : null
+  const poly = kind && kind !== 'rect' ? outlinePoints(kind, w, h) : null
   if (poly) {
     // Ray from the centre against each edge (centred coordinates).
     let best = Infinity

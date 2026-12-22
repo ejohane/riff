@@ -120,6 +120,7 @@ export const copyItems = (src: Board, dst: Board, ids: string[], opts: CopyOptio
           out.size = it.size * f
           out.fontSize = (it.fontSize ?? 16) * f
           if (it.bend) out.bend = it.bend * f
+          out.u = (it.u ?? 1) * f
         }
       }
       if (it.type === 'arrow') {
@@ -132,6 +133,8 @@ export const copyItems = (src: Board, dst: Board, ids: string[], opts: CopyOptio
         out.b = T(it.b)
         out.startBind = sb || null
         out.endBind = eb || null
+        if (!sb) out.startAt = null
+        if (!eb) out.endAt = null
       }
       if (it.groupId) {
         if (!groupMap.has(it.groupId)) groupMap.set(it.groupId, newId())
