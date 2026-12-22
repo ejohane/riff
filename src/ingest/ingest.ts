@@ -1,4 +1,5 @@
 import type { App } from '../app'
+import { boxUnion } from '../core/geom'
 import type { EmbedItem, Item, LinkItem, NewItem } from '../core/board'
 import { linkKind, onlyUrls, resolveEmbed } from '../core/embeds'
 import { assetData, assetsOf, assetInfo, fromBase64, putAsset, toBase64, MAX_ASSET_BYTES, formatBytes } from '../core/assets'
@@ -104,7 +105,7 @@ export class Ingest {
     const text = dt.getData('text/plain')
     if (!files.length && text.startsWith(CLIP_PREFIX)) {
       e.preventDefault()
-      void this.pasteRiff(text.slice(CLIP_PREFIX.length))
+      void this.pasteRiff(text.slice(CLIP_PREFIX.length), this.pointer)
       return
     }
     const drafts = draftsOf(dt, files)
@@ -138,7 +139,7 @@ export class Ingest {
     const dt = e.dataTransfer!
     const files = filesOf(dt)
     const text = dt.getData('text/plain')
-    if (!files.length && text.startsWith(CLIP_PREFIX)) return void this.pasteRiff(text.slice(CLIP_PREFIX.length))
+    if (!files.length && text.startsWith(CLIP_PREFIX)) return void this.pasteRiff(text.slice(CLIP_PREFIX.length), this.local(e))
     void this.add(draftsOf(dt, files), this.local(e))
   }
 
@@ -358,14 +359,17 @@ export class Ingest {
   /** Paste text that didn't come with a paste event (the menu's Paste, on a phone). */
   async pasteText(text: string) {
     if (!text) return
-    if (text.startsWith(CLIP_PREFIX)) return this.pasteRiff(text.slice(CLIP_PREFIX.length))
+    if (text.startsWith(CLIP_PREFIX)) return this.pasteRiff(text.slice(CLIP_PREFIX.length), null)
     const dt = new DataTransfer()
     dt.setData('text/plain', text)
     const drafts = draftsOf(dt, [])
     if (drafts.length) await this.add(drafts, null)
   }
 
-  private async pasteRiff(json: string) {
+  /** Add copied items, keeping their arrangement, centred on a screen point (or the middle of the screen). */
+  private async pasteRiff(json: string, screen: { x: number; y: number } | null) {
+    // Where the pointer is now, not where it has moved to once the files are in.
+    const at = this.worldAt(screen)
     let parsed: unknown
     try {
       parsed = JSON.parse(json)
@@ -378,7 +382,11 @@ export class Ingest {
       const got = await putAsset(this.app.board, data, a.info ?? { mime: 'application/octet-stream', name: 'file' })
       if (got !== id) console.warn('[riff] pasted asset changed id', id, got)
     }
-    this.app.pasteItems(items)
+    // Items inside a copied item come along with it, so only the outer ones count for the middle.
+    const copied = new Set(items.map((i) => i.id))
+    const box = boxUnion(items.filter((i) => !i.parentId || !copied.has(i.parentId)))
+    if (!box) return
+    this.app.pasteItems(items, { x: at.x - (box.x + box.w / 2), y: at.y - (box.y + box.h / 2) })
   }
 
   // ---------------------------------------------------------------- toast
