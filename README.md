@@ -40,7 +40,7 @@ Useful URLs:
 | Text | T then click, or double-click an empty spot. Sizes S to XL, left / centre / right. Drag a side handle to make text wrap | | |
 | Labels | Double-click a shape or arrow, or select it and press Enter. Labels wrap inside shapes | | |
 | Style | Style bar above the toolbar: colour, fill, shape kind, thickness, solid / dashed / dotted, text size and alignment, arrow route and heads. Applies to the selection and to what you draw next | | |
-| Duplicate, copy, paste | Cmd+D, Cmd+C, Cmd+X, Cmd+V (arrows between copied shapes stay attached) | | |
+| Duplicate, copy, paste | Cmd+D, Cmd+C, Cmd+X, Cmd+V (arrows between copied shapes stay attached). Paste lands at the mouse pointer | | |
 | Select, move | V, click, drag, brush-select, hover outline. Moves snap to other items' edges and centres with pink guides (hold Cmd/Ctrl to turn off); Shift locks to one axis; arrow keys nudge (Shift for 10px) | | |
 | Resize, rotate | 8 handles, also for several items at once (Shift keeps proportions, Alt from centre). Top handle rotates (Shift for 15° steps) | | |
 | Align, distribute | Style bar with 2+ items selected, or Alt+A/H/D (left, centre, right), Alt+W/V/S (top, middle, bottom), Shift+Alt+H/V to distribute | | |
