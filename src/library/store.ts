@@ -14,6 +14,7 @@ import * as Y from 'yjs'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import { Board } from '../core/board'
 import { byRelevance, searchOtherBoards, type BoardHit, type OtherBoard } from '../nav/everywhere'
+import { Graph, type Around, type Ref } from '../graph/graph'
 import { checkBoardName } from './names'
 
 export const IDB_PREFIX = 'riff:'
@@ -227,6 +228,22 @@ export class Library {
   /** The search closed: let go of the boards it read, so the next one reads them fresh. */
   searchDone() {
     this.copies.clear()
+  }
+
+  private graph = new Graph()
+
+  /**
+   * What these things connect to, on every board. Riff's server knows them
+   * all; without it, the browser's own copies are read.
+   */
+  async around(refs: Ref[], here: { name: string; board: Board }, limit: number, from = 0): Promise<(Around | null)[]> {
+    if (this.hosted) {
+      const r = await this.server<{ around: (Around | null)[] }>(undefined, `/graph?${new URLSearchParams({ refs: JSON.stringify(refs.map((x) => [x.board, x.id])), limit: String(limit), from: String(from) })}`).catch(() => null)
+      if (r) return r.around
+    }
+    const others = (await Promise.all((await localNames()).filter((n) => n !== here.name).map((n) => this.copy(n)))).filter((b) => b !== null)
+    this.graph.update([here, ...others])
+    return refs.map((r) => this.graph.around(r, { limit, from }))
   }
 
   private async taken(name: string, except?: string) {

@@ -48,6 +48,7 @@ export const menuSections = (a: App): Entry[][] => {
       { id: 'fullscreen', label: a.state.fullscreen.peek() ? 'Exit full screen' : 'Full screen', keys: 'F', show: () => open || (!n && !!a.state.focus.peek()), run: () => a.toggleFullscreen() },
     ],
     [
+      { id: 'connections', label: 'Follow connections', keys: 'X', show: () => n < 2, run: () => void a.travel.open() },
       { id: 'link', label: sel.some((i) => i.link) ? 'Change link…' : 'Link to…', show: any, run: () => a.nav.pickLink() },
       { id: 'follow-link', label: 'Follow link', show: () => n === 1 && !!sel[0].link, run: () => void a.nav.follow(sel[0].link!) },
       { id: 'unlink', label: 'Remove link', show: () => sel.some((i) => i.link), run: () => a.nav.unlinkSelection() },
@@ -282,6 +283,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['Jump to bookmark 1 to 9', `${ALT}1 … 9`],
       ['Back to where you were', `${ALT}←`],
       ['Show or hide the map', 'M'],
+      ['Follow connections, on every board', 'X'],
       ['Link an item somewhere', 'Right-click › Link to…'],
     ],
   ],

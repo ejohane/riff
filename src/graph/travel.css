@@ -1,0 +1,58 @@
+/* Following connections: one thing in the middle, what it connects to around it, and so on for ever. */
+.riff-travel { position: absolute; inset: 0; z-index: 34; overflow: hidden; background: #f4f4f1; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; animation: riff-fade 260ms ease-out; }
+.riff-travel[hidden] { display: none; }
+.riff-travel:active { cursor: grabbing; }
+.riff-travel-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.riff-travel-node { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.riff-travel-lines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.riff-travel-lines line { stroke: #8d9097; stroke-width: 1.6; }
+.riff-travel-lines polygon { fill: #8d9097; }
+.riff-travel-lines [data-kind='arrow'] line { stroke: #45474d; stroke-width: 2; }
+.riff-travel-lines [data-kind='arrow'] polygon { fill: #45474d; }
+/* Riff noticed these; nobody drew them. */
+.riff-travel-lines [data-kind='name'] line, .riff-travel-lines [data-kind='same'] line { stroke-dasharray: 5 5; }
+.riff-travel-lines [data-kind='on'] line { stroke: #cfd0cc; }
+.riff-travel-lines text { font-size: 12.5px; font-weight: 550; fill: #55575d; text-anchor: middle; paint-order: stroke; stroke: #f4f4f1; stroke-width: 6px; stroke-linejoin: round; }
+.riff-travel-node[data-depth='1'] > .riff-travel-lines text, .riff-travel-node[data-depth='2'] > .riff-travel-lines text { opacity: 0; }
+
+/* The way back shows once you are in: until then the thing you came from is right there. */
+.riff-travel-node[data-depth='1'] > .way-back, .riff-travel-node[data-depth='1'] > .riff-travel-lines > .way-back { opacity: 0; pointer-events: none; }
+
+.riff-travel-card { --tone: ; position: absolute; left: -210px; top: -140px; width: 420px; height: 280px; box-sizing: border-box; padding: 24px 26px; border-radius: 22px; background: #fff; box-shadow: 0 0 0 1.5px rgba(0,0,0,0.13), 0 10px 34px rgba(0,0,0,0.1); overflow: hidden; display: flex; flex-direction: column; color: var(--ink); cursor: pointer; }
+.riff-travel-node[data-depth='0'] > .riff-travel-card { cursor: default; }
+.riff-travel-card[data-type='note'] { background: var(--tone, #fff3a3); }
+.riff-travel-card[data-type='shape'] { box-shadow: 0 0 0 4px var(--tone, #1d1d1f), 0 10px 34px rgba(0,0,0,0.1); }
+.riff-travel-card[data-type='board'] { background: #eaf2ff; box-shadow: 0 0 0 2.5px #0b7cff, 0 10px 34px rgba(11,124,255,0.16); }
+@media (hover: hover) { .riff-travel-card:hover { outline: 5px solid var(--accent); outline-offset: 4px; } }
+.riff-travel-card.picked { outline: 5px solid var(--accent); outline-offset: 4px; }
+.riff-travel-node[data-depth='0'] > .riff-travel-card:hover, .riff-travel-node[data-depth='-1'] > .riff-travel-card:hover { outline: none; }
+.riff-travel-head { flex: none; display: flex; gap: 10px; align-items: center; font-size: 25px; line-height: 1.2; color: rgba(29,29,31,0.62); white-space: nowrap; }
+.riff-travel-head i { font-style: normal; }
+.riff-travel-head span { overflow: hidden; text-overflow: ellipsis; }
+.riff-travel-title { flex: none; margin-top: 8px; font-size: 35px; line-height: 1.16; font-weight: 680; letter-spacing: -0.01em; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.riff-travel-text { margin-top: 10px; min-height: 0; flex: 1; font-size: 18px; line-height: 1.4; color: rgba(29,29,31,0.78); white-space: pre-line; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.riff-travel-text ~ * { flex: none; }
+.riff-travel-card:has(.riff-travel-text) .riff-travel-title { -webkit-line-clamp: 2; }
+.riff-travel-pic { flex: 1 1 0 !important; min-height: 0; margin: 12px -10px -10px; border-radius: 12px; background: #fff center / contain no-repeat; animation: riff-fade 300ms ease-out; }
+.riff-travel-card[data-pic='yes'] .riff-travel-title { -webkit-line-clamp: 1; }
+.riff-travel-card[data-pic='yes'] .riff-travel-text { display: none; }
+
+.riff-travel-bar { position: absolute; left: 12px; right: 12px; top: max(12px, env(safe-area-inset-top)); display: flex; align-items: center; gap: 8px; cursor: default; pointer-events: none; }
+.riff-travel-bar > * { pointer-events: auto; background: var(--panel); border-radius: 12px; box-shadow: var(--shadow); font-size: 13px; }
+.riff-travel-trail { display: flex; align-items: center; gap: 2px; padding: 5px 8px; min-width: 0; margin-right: auto; overflow: hidden; }
+.riff-travel-trail button { all: unset; padding: 5px 8px; border-radius: 7px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; flex: 0 1 auto; color: #3a3a3c; }
+.riff-travel-trail button:hover { background: rgba(0,0,0,0.06); }
+.riff-travel-trail button[aria-current] { font-weight: 650; color: var(--ink); flex-shrink: 0; }
+.riff-travel-trail i { opacity: 0.35; font-style: normal; }
+.riff-travel-open, .riff-travel-close, .riff-travel-more { border: 0; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); padding: 0 14px; height: 38px; cursor: pointer; flex: none; }
+.riff-travel-close { width: 38px; padding: 0; }
+.riff-travel-bar button:focus-visible, .riff-travel-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.riff-travel-more { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--panel); border-radius: 12px; box-shadow: var(--shadow); }
+.riff-travel-more[hidden], .riff-travel-note[hidden] { display: none; }
+.riff-travel-note { position: absolute; left: 0; right: 0; bottom: 70px; text-align: center; font-size: 14px; color: #6b6d73; pointer-events: none; }
+@media (max-width: 640px) {
+  .riff-travel-trail button { max-width: 110px; }
+  .riff-travel-trail button:not([aria-current]), .riff-travel-trail i { display: none; }
+  .riff-travel-trail button[aria-current] { max-width: 40vw; }
+}
+@media (prefers-reduced-motion: reduce) { .riff-travel, .riff-travel-pic { animation: none; } }

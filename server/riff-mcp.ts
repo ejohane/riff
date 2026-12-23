@@ -88,6 +88,7 @@ const mcp = new McpServer(
       'Only change the board when the person asks. ' +
       'The library holds all of the person\'s boards and you can read every one of them, but only change the board they are on (it is read only across boards). ' +
       'list_boards with outline: true gives each board\'s outline; search_boards searches every board at once by words, so send several phrasings (synonyms, singular and plural, related terms); ' +
+      'follow_connections walks from an item or board to what it connects to, on every board: arrows, links, mentions; ' +
       'read_board and find_items read any board by name; copy_items brings items from another board onto the one they are on. ' +
       'When you answer with something from a board, link it as [short label](riff://<board>/<item id>) (search hits carry it as cite) so the person can click to fly there. ' +
       'The person can also leave comments on the board: list_comments shows them, reply_comment answers one. ' +
@@ -177,6 +178,26 @@ mcp.registerTool(
     },
   },
   (input) => forward('search_boards', input),
+)
+
+mcp.registerTool(
+  'follow_connections',
+  {
+    title: 'Follow connections',
+    description:
+      'Start at a thing (a note, document, labelled shape, file, nested board or whole board) and walk what it connects to, on every board: arrows (with their words), links, ' +
+      'mentions of it, its name in other text, the same web page or file elsewhere, and what it sits on or holds. ' +
+      'Use it for questions like "what does the launch depend on?" or "where else does this come up?"; use search_boards to find where to start. ' +
+      'Nearest first, strongest connection first. Each result says how it is connected, how many connections it has itself, and has a cite link. Changes nothing.',
+    inputSchema: {
+      board: boardArg,
+      id: z.string().optional().describe('The item to start from. Leave out to start from the board itself.'),
+      steps: z.number().int().min(1).max(4).optional().describe('How many connections away to go (default 1).'),
+      kinds: z.array(z.enum(['arrow', 'link', 'mention', 'name', 'same', 'on'])).optional().describe('Only follow these. "on" is what a thing sits on or holds: leave it out to follow meaning, not layout.'),
+      limit: z.number().int().positive().max(200).optional().describe('Default 40.'),
+    },
+  },
+  (input) => forward('follow_connections', input),
 )
 
 mcp.registerTool(

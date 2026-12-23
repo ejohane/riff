@@ -99,7 +99,7 @@ The agent can use the whole app the way you do, through the Riff tools:
 
 | Tool | What it does |
 | --- | --- |
-| `use_app` | Any of 51 commands, the same calls the toolbar, menus and shortcuts make: zoom, go to, dive in and out, full screen, select, style, align, group, lock, undo, pick a tool, **draw or drag with the pointer**, **press keys**, **type**, search, bookmarks, the map, comments, the library (open, make, rename, delete boards), export. The list is in `src/buddy/commandList.ts` |
+| `use_app` | Any of 52 commands, the same calls the toolbar, menus and shortcuts make: zoom, go to, dive in and out, full screen, select, style, align, group, lock, undo, pick a tool, **draw or drag with the pointer**, **press keys**, **type**, search, bookmarks, the map, comments, the library (open, make, rename, delete boards), export. The list is in `src/buddy/commandList.ts` |
 | `get_screen` | What the app shows: board, where you are inside it, selection, items in view, open panels, bookmarks, where your pointer is and what it is over |
 | `point_at` | Moves the agent's cursor to something with a word or two: "this one" |
 | `apply_ops`, `read_board`, `snapshot`, … | The board tools, as before |
@@ -109,6 +109,16 @@ Everything it does, you see: its coral cursor comes out of the button, goes to t
 The conversation is yours, not a board's: it follows you from board to board, every tab shows it, and it is kept in `~/.riff/buddy/`. New chat starts over. With "An agent you have open" picked, an agent attached through riff-mcp answers with `buddy_messages` and `buddy_reply`.
 
 It costs almost nothing: at rest it runs no frames of its own; its cursor only moves (one transform per frame) while it works. Measured on a board with 1,000 items and 10 live embeds, frame times while you pan and the pointer moves are the same with and without it (`node scripts/bench-buddy.mjs`).
+
+## Follow connections
+
+Press **X** on anything (or the button beside a selected item, or right-click, **Follow connections**). It moves to the middle, with everything it connects to around it, from every board: arrows and what they say, links, places that mention it by name or address, the same page or file elsewhere, and what it sits on. Around each of those is what *it* connects to.
+
+Zoom towards one and it becomes the middle. There is no last step: keep zooming in to go on, zoom out to go back, and past where you started to the board it sits on. Clicking goes there too; arrow keys pick, Enter goes, Backspace returns, Esc closes. **Open on its board** (O) takes you to the real thing.
+
+Solid lines are arrows you drew; dashed lines are ones Riff noticed because a text says another thing's name. Nothing is saved: Riff reads all of this from your boards, and the view changes none of them. Your agent follows the same connections with `follow_connections`, and extensions with `riff.connections(id)`.
+
+Measured with 40 boards of 1,000 items (Node, in the cloud): `scripts/bench-travel.ts`.
 
 ## Work on a board with any agent
 
@@ -142,6 +152,7 @@ The pill in the top right of the board says **Live** while the tab is connected 
 | `open_board` | The link to the live board (optionally opens your browser) |
 | `list_boards` | The boards in this Riff, and which are open |
 | `read_board` | Items as structured data: positions, text, colours, arrow ends, document text as markdown. Reads one level, or inside any board, document or embed in its own coordinates |
+| `follow_connections` | Start at an item or a board and walk what it connects to, on every board, up to 4 steps: arrows, links, mentions, the same page or file, what it sits on |
 | `find_items` | Search every depth by text or type |
 | `apply_ops` | Create, update, move, delete, group, reorder: shapes, arrows bound to shapes, text, notes, documents (markdown), embeds, ink, boards inside boards. All checked first, applied as one step. Cmd+Z in the tab undoes the agent's change |
 | `get_view` | What you are looking at: visible region, zoom, the item you dived into, your selection |
@@ -159,7 +170,7 @@ Riff reads your own settings and extensions from `~/.riff` (or `RIFF_HOME`) whil
 | File | What it does |
 | --- | --- |
 | `settings.json` | `theme` (light, dark), `colors` (background, dots, ink, panel, accent), `toolbar` (bottom, top, left, right), `defaults` for new items (color, stroke, fill, dash, textSize, shape, route), `shortcuts` (a key like `Mod+Shift+K` mapped to any command id, a right-click menu id such as `group`, or `tool:eraser`), and `disabled` extensions. Mistakes are named at the top of the board; the rest still applies |
-| `extensions/*.ts`, `*.js` | `export default function (riff) { riff.addCommand({ id, label, keys, run }) }`. Commands show in the right-click menu, in search (Cmd+K) and in the shortcut sheet, and get their key. Inside `run`: `riff.items()`, `selection()`, `get(id)`, `update(id, patch)`, `apply(ops)` (the agents' operations), `select(ids)`, `zoomToFit()`, `notify(text)`. Everything a command changes is one undo step. Version 0 of this interface: small on purpose |
+| `extensions/*.ts`, `*.js` | `export default function (riff) { riff.addCommand({ id, label, keys, run }) }`. Commands show in the right-click menu, in search (Cmd+K) and in the shortcut sheet, and get their key. Inside `run`: `riff.items()`, `selection()`, `get(id)`, `update(id, patch)`, `apply(ops)` (the agents' operations), `select(ids)`, `zoomToFit()`, `notify(text)`, `connections(id)` (a promise of what an item connects to, on every board), `followConnections(id)` (opens that view). Everything a command changes is one undo step. Version 0 of this interface: small on purpose |
 | `style.css` | Your own CSS on top of Riff's: hide, move, resize or restyle any part (every part has a class or `data-testid`). Extensions can add CSS too with `riff.addStyle(css)` |
 | `addCommand({ button })` | Also puts the command on the toolbar: `true`, a short text or emoji, or an `<svg>` icon |
 | `extensions/*` with `riff.addItemType` | A new kind of item: `{ type, label, size, data, editable, title, mount(el, item, ctx) }`. It gets an "Add …" command, shows in search and on the map, exports, and agents make one with `apply_ops` (`type: "custom", custom: "<name>", data`). Riff's own sticky note is defined through the same interface (`src/items/note.ts`, `src/render/items/note.ts`). Without its extension an item shows as a placeholder and keeps its data |

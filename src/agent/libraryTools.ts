@@ -16,6 +16,7 @@ export const RIFF_LINK = 'riff://'
 export const LIBRARY_GUIDE =
   'Their other boards: you can read every board in their library, but only change the one they are on. ' +
   'search_boards searches all boards at once by words (not meaning), so pass several phrasings in one call (synonyms, singular and plural, related words); ' +
+  'follow_connections walks from any item or board to what it connects to, on every board (arrows, links, mentions), for what depends on what and where something comes up; ' +
   'list_boards with outline: true shows what each board holds; read_board and find_items take `board` to read any of them; ' +
   'copy_items brings items from another board onto theirs (leave out `at` unless they named a place: Riff puts the copies where they can see them, clear of the chat). When you use something from a board, link it in your answer as [short label](riff://<board>/<item id>) ' +
   '(search hits give it as cite), so they can click it to fly there.'

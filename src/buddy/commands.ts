@@ -250,6 +250,11 @@ export class Commands {
         await b.act({ x: window.innerWidth / 2, y: 90 }, 'Searching', () => app.nav.finder.open('go', { query: args.query ?? '' }))
         break
       }
+      case 'follow_connections': {
+        const ok = await b.act(args.id && app.board.has(args.id) ? this.at([args.id]) : this.middle(), 'Following connections', () => app.travel.open({ board: args.board ?? app.boardName, id: args.id ?? '' }))
+        if (!ok) throw new CommandError('That has no connections to follow: ink, arrows and shapes without text are drawings.')
+        break
+      }
       case 'close_search':
         await simple(() => app.nav.finder.close(), { x: window.innerWidth / 2, y: 90 })
         break
@@ -496,6 +501,7 @@ export class Commands {
       personPointer: pw ? { x: r(pw.x), y: r(pw.y), over: under ? { id: under.id, type: under.type, title: itemTitle(board, under) } : null } : null,
       open: {
         search: app.nav.finder.isOpen,
+        connections: app.travel.isOpen,
         menu: app.menu.isOpen,
         shortcuts: app.sheet.isOpen,
         comment: app.comments.isOpen,
