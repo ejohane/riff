@@ -6,6 +6,7 @@ import type { Box, Vec } from '../core/geom'
 import { itemTitle } from '../nav/search'
 import { CommentStore, type CommentAnchor, type CommentThread, type UiTarget } from './model'
 import { formatReply } from './format'
+import { panelId } from '../sync/via'
 import { ModelPicker, type AgentEntry } from '../ui/modelPicker'
 
 const ICON = {
@@ -70,6 +71,8 @@ export const describeUi = (target: Element): { el: Element; ui: UiTarget } | nul
 interface AgentChoice {
   current: string
   agents: AgentEntry[]
+  /** Riff is in a panel of this chat, which answers what is asked here. */
+  session?: { name: string }
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
@@ -124,6 +127,7 @@ export class CommentLayer {
 
   constructor(private app: App, container: HTMLElement) {
     this.store = new CommentStore(app.board)
+    this.store.via = panelId()
     this.el = el('div', 'riff-comments')
     this.areaEl = el('div', 'riff-carea')
     this.areaEl.hidden = true
@@ -239,7 +243,7 @@ export class CommentLayer {
 
   private async loadAgents() {
     try {
-      const r = await fetch('/riff/agents', { cache: 'no-store' })
+      const r = await fetch(`/riff/agents${this.store.via ? `?via=${encodeURIComponent(this.store.via)}` : ''}`, { cache: 'no-store' })
       if (r.ok) this.agentChoice = await r.json()
     } catch {
       /* an older Riff server: no picker */
@@ -259,6 +263,7 @@ export class CommentLayer {
 
   private agentName() {
     const c = this.agentChoice
+    if (c?.session) return c.session.name
     return c?.agents.find((a) => a.id === c.current)?.name ?? 'the agent'
   }
 
@@ -590,6 +595,7 @@ export class CommentLayer {
 
     const foot = el('div', 'riff-cfoot')
     if (!this.app.live) foot.textContent = "Answers come from your agent when Riff's local server is running (npm run dev)."
+    else if (this.agentChoice?.session) foot.textContent = `Answered by ${this.agentChoice.session.name}, in the chat this board is open in.`
     else if (this.agentChoice) {
       foot.append('Answered by ')
       const sel = el('select')

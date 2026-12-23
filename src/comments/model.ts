@@ -64,6 +64,8 @@ export interface CommentThread {
   /** Who is answering right now, e.g. "Claude Code". */
   agent?: string
   resolved?: boolean
+  /** The panel it was asked in, when Riff is inside another app's chat: that chat answers (server/sessions.ts). */
+  via?: string
   createdAt: number
   messages: CommentMessage[]
 }
@@ -76,7 +78,7 @@ const randomId = () => {
   return Array.from(bytes, (b) => (b % 36).toString(36)).join('')
 }
 
-const SCALARS = ['anchor', 'x', 'y', 'itemId', 'fx', 'fy', 'area', 'parentId', 'ui', 'status', 'error', 'agent', 'resolved', 'createdAt'] as const
+const SCALARS = ['anchor', 'x', 'y', 'itemId', 'fx', 'fy', 'area', 'parentId', 'ui', 'status', 'error', 'agent', 'resolved', 'via', 'createdAt'] as const
 
 export interface NewComment {
   anchor: CommentAnchor
@@ -95,6 +97,8 @@ export class CommentStore {
   readonly map: Y.Map<Y.Map<unknown>>
   private cache = new Map<string, CommentThread>()
   private listeners = new Set<(ids: Set<string>) => void>()
+  /** Set in a panel inside another app's chat, so what is asked here goes to that chat. */
+  via: string | null = null
 
   constructor(readonly board: Board) {
     this.map = board.doc.getMap('comments')
@@ -157,6 +161,7 @@ export class CommentStore {
       m.set('parentId', input.parentId ?? null)
       if (input.ui) m.set('ui', input.ui)
       m.set('status', input.ask === false ? 'idle' : 'waiting')
+      if (this.via) m.set('via', this.via)
       m.set('createdAt', Date.now())
       const msgs = new Y.Array<CommentMessage>()
       msgs.push([{ id: randomId(), who: 'person', text: input.text, at: Date.now() }])
@@ -175,6 +180,7 @@ export class CommentStore {
       if (opts.by) msg.by = opts.by
       ;(m.get('messages') as Y.Array<CommentMessage>).push([msg])
       if (who === 'person') {
+        this.markVia(m)
         if (opts.ask !== false) m.set('status', 'waiting')
         m.delete('error')
         if (m.get('resolved')) m.set('resolved', false)
@@ -197,8 +203,16 @@ export class CommentStore {
     })
   }
 
+  /** Whoever asks last decides who answers. */
+  private markVia(m: Y.Map<unknown>) {
+    if (this.via) m.set('via', this.via)
+    else if (m.has('via')) m.delete('via')
+  }
+
   /** Ask the agent again (after an error or a stop). */
   ask(id: string) {
+    const m = this.map.get(id)
+    if (m) this.transact(() => this.markVia(m))
     this.set(id, { status: 'waiting', error: undefined })
   }
 

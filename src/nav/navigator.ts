@@ -304,6 +304,8 @@ export class Navigator {
   /** A web address that opens this board at an item. */
   itemUrl(id: string) {
     const u = new URL(location.href)
+    // The link is for anywhere, not for the panel it was copied in.
+    u.searchParams.delete('via')
     u.hash = `item=${encodeURIComponent(id)}`
     return u.href
   }

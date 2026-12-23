@@ -1,10 +1,12 @@
 import type { App } from '../app'
 import { itemBox, type Item } from '../core/board'
 import type { Box, Vec } from '../core/geom'
-import type { ToolId, TextSize } from '../core/state'
+import { TOOL_IDS, type TextSize, type ToolId } from '../core/state'
 import type { AlignKind } from '../core/arrange'
 import type { ShapeKind } from '../core/arrows'
 import { itemTitle } from '../nav/search'
+import { viaParam } from '../sync/via'
+import { menuSections } from '../ui/menu'
 import { APP_COMMANDS } from './commandList'
 import type { Buddy } from './buddy'
 
@@ -14,7 +16,6 @@ import type { Buddy } from './buddy'
  * can. Each one happens under the companion cursor.
  */
 
-const TOOLS: ToolId[] = ['select', 'draw', 'highlight', 'eraser', 'hand', 'shape', 'arrow', 'line', 'text', 'note', 'comment']
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform)
 
@@ -97,13 +98,22 @@ export class Commands {
       case 'run_command': {
         const id = String(args.id ?? '')
         const known = app.mold.commands().some((c) => c.id === id)
+        const builtIn = menuSections(app).flat().find((e) => e.id === id)
+        if (builtIn?.show && !builtIn.show()) throw new CommandError(`"${builtIn.label}" isn't available right now, the same as in the person's menu: it depends on what is selected and where they are. list_commands says which are.`)
         // An extension's command with a toolbar button: the cursor goes to the button.
         const btn = document.querySelector(`[data-testid="your-${CSS.escape(id)}"]`)?.getBoundingClientRect()
         let ok = false
         await simple(() => (ok = app.mold.runCommand(id)), btn?.width ? { x: btn.left + btn.width / 2, y: btn.top + btn.height / 2 } : this.middle())
-        if (!ok) throw new CommandError(`No command "${id}". Your extensions add: ${app.mold.commands().map((c) => c.id).join(', ') || 'none'}.`)
+        if (!ok) throw new CommandError(`No command "${id}". list_commands shows them all.`)
         return { ran: id, fromExtension: known }
       }
+      case 'list_commands':
+        return {
+          commands: [
+            ...menuSections(app).flat().map((e) => ({ id: e.id, label: e.label, ...(e.keys ? { keys: e.keys } : {}), available: !e.show || e.show() })),
+            ...app.mold.commands().map((c) => ({ id: c.id, label: c.label, fromExtension: true })),
+          ],
+        }
       case 'zoom_to_fit':
         await simple(() => app.zoomToFit(), this.middle())
         break
@@ -205,7 +215,7 @@ export class Commands {
         break
       case 'set_tool': {
         const tool = need(args.tool, 'tool') as ToolId
-        if (!TOOLS.includes(tool)) throw new CommandError(`Tools: ${TOOLS.join(', ')}.`)
+        if (!TOOL_IDS.includes(tool)) throw new CommandError(`Tools: ${TOOL_IDS.join(', ')}.`)
         await b.act(this.toolButton(tool), `Picking ${tool}`, () => (app.state.tool.value = tool))
         break
       }
@@ -525,7 +535,7 @@ export class Commands {
   }
 }
 
-const boardHref = (name: string) => `${location.pathname}?board=${encodeURIComponent(name)}${new URLSearchParams(location.search).has('live') ? '&live=1' : ''}`
+const boardHref = (name: string) => `${location.pathname}?board=${encodeURIComponent(name)}${new URLSearchParams(location.search).has('live') ? '&live=1' : ''}${viaParam()}`
 
 const center = (b: Box): Vec => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
 

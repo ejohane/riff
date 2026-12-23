@@ -66,16 +66,21 @@ the folder can't do it, or when the person asks for a change to Riff itself.
 
 **Server** (`server/`)
 - `host.ts`: `RiffHost`, the HTTP and WebSocket side: `/riff/tool` (local programs only), `/riff/sync`, library, unfurl, agents, `/riff/home`.
-- `riff-mcp.ts`: the stdio MCP server agents install; it forwards to the running Riff, or starts its own.
+- `tools.ts`: **the one list of everything Riff can do for an agent** (`RIFF_TOOLS`: name, description, input schema; `RIFF_GUIDE`: how to use them). Served at `/riff/tools`, run by `RiffHost` at `/riff/tool`. Every surface is a thin adapter over it, through `connect.ts` (`callRiff`: find or start Riff, call a tool):
+  - `riff-mcp.ts`: the stdio MCP server; it forwards to the running Riff, or starts its own.
+  - `copilot.ts`: the canvas in the GitHub Copilot app (no MCP). `copilot-install.ts` (`npm run copilot`) writes the small loader into `~/.copilot/extensions/riff`. With no Riff running it starts one in the background on :7737 (`riff.ts --background`), which leaves when nothing has used it for 10 minutes. stdout there belongs to the Copilot runtime: never `console.log`.
+  - `riff-tool.ts`: the `riff` shell command.
+- `sessions.ts`: a chat that has Riff open beside it. Comments and the companion's chat on that panel are answered by that same chat (`session:` agent ids) instead of a new background agent. A panel is known by its `via` (`src/sync/via.ts`, in the URL): tool calls from a chat land on the board and view its own panel shows.
 - `riffHome.ts`: watches `~/.riff`, compiles TypeScript with esbuild, streams changes over SSE, keeps the git history, and the agent file API.
 - `comments.ts` + `agents.ts`: answer comments by running Claude Code, Copilot, pi or any command in the background. The agent and a model per agent are picked in Riff and kept in `~/.riff/agent.json`; `/riff/agents/models` asks the agent's own command line for its models (`copilot help config`, `pi --list-models`; Claude Code gets its aliases).
-- Agents that can't use MCP (Copilot where an organization's policy turns it off) also get the tools as a `riff` shell command (`riff-tool.ts`): `runAgent` writes a launcher per run, puts it on PATH and allows it (`shell(riff:*)`). riff-mcp started with `--run` tells Riff it started (`tools_ready`); an MCP-only agent that answers without starting it gets a note saying it had no board tools.
+- Agents that can't use MCP (Copilot where an organization's policy turns it off) also get the tools as the `riff` shell command: `runAgent` writes a launcher per run, puts it on PATH and allows it (`shell(riff:*)`). riff-mcp started with `--run` tells Riff it started (`tools_ready`); an MCP-only agent that answers without starting it gets a note saying it had no board tools.
 - `library.ts`, `boardFile.ts`: `.riff` files on disk.
 
 ## House rules
 
 - Words: follow `docs/glossary.md`. Code word "frame" only means an item's box.
-- Anything an agent can do on a board goes through `applyOps`, so people, extensions and agents share one path (the one exception is `copy_items`, which has to carry document text and file bytes `applyOps` can't express). New item fields need: the type in `board.ts`, `boardTools.ts` create/update/summarize, `opsHelp.ts`, and the `find_items` enum in `riff-mcp.ts`.
+- Anything an agent can do on a board goes through `applyOps`, so people, extensions and agents share one path (the one exception is `copy_items`, which has to carry document text and file bytes `applyOps` can't express). New item fields need: the type in `board.ts`, `boardTools.ts` create/update/summarize, `opsHelp.ts`, and the `find_items` enum in `server/tools.ts`.
+- A new thing Riff can do gets a tool in `server/tools.ts` (or a command in `src/buddy/commandList.ts`, which `use_app` runs). Never add a capability to one adapter only.
 - Every user-visible change is one undo step (`board.stopCapturing()` around it).
 - Board-carried code (apps) is always sandboxed: no same-origin, CSP `default-src 'none'`. Local extensions in `~/.riff` are trusted code.
 - Known flaky e2e: library "make boards, switch between them" times out under full-suite load.

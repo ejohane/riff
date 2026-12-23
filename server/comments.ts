@@ -11,7 +11,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Board } from '../src/core/board'
-import { CommentStore, type CommentThread } from '../src/comments/model'
+import { CommentStore, lastPersonMessage, type CommentThread } from '../src/comments/model'
 import { commentContext, commentPrompt, contextSignature, followUpPrompt, type SentContext } from '../src/comments/prompt'
 import { agentLabel, chosenAgent, riffMcpCommand, runAgent, type Agent, type Running } from './agents'
 
@@ -22,6 +22,8 @@ export interface RunnerHost {
   /** A PNG (base64) of a region, taken by the open tab; rejects when no tab shows the board. */
   snapshot: (region: { x: number; y: number; w: number; h: number }) => Promise<string>
   log: (msg: string) => void
+  /** The chat a panel is in, when that panel asked and the chat is still open. */
+  session?: (via: string | undefined) => Agent | undefined
 }
 
 /** At most this many agents run at once, across all boards. */
@@ -87,7 +89,7 @@ export class CommentRunner {
   }
 
   private async answer(t: CommentThread) {
-    const agent = this.pick()
+    const agent = this.host.session?.(t.via) ?? this.pick()
     if (agent.id === 'none') return
     // Claim the thread before anything slow, so a second change doesn't start a second run.
     const placeholder: Running = { done: Promise.resolve({ text: '' }), stop: () => {} }
@@ -112,7 +114,8 @@ export class CommentRunner {
       }
       const fresh = this.store.get(t.id)
       if (!fresh || this.running.get(t.id) !== placeholder) return
-      const mcp = agent.tools ? riffMcpCommand(this.host.url()) : null
+      const mcp = agent.tools && !agent.run ? riffMcpCommand(this.host.url()) : null
+      const tools = !!mcp || !!agent.run
       // The agent remembers this conversation: send only the new message and what changed.
       const stateFile = join(cwd, 'state.json')
       let saved: { agent?: string; session?: string; sent?: SentContext } = {}
@@ -123,12 +126,12 @@ export class CommentRunner {
       }
       const board = this.host.boardName()
       const resume = agent.resumes && saved.agent === agent.id && saved.session && saved.sent && fresh.messages.some((m) => m.who === 'agent') ? saved.session : null
-      const prompt = resume ? followUpPrompt(this.store, fresh, board, saved.sent!, { image, tools: !!mcp }) : commentPrompt(this.store, fresh, board, { image, tools: !!mcp })
+      const prompt = resume ? followUpPrompt(this.store, fresh, board, saved.sent!, { image, tools }) : commentPrompt(this.store, fresh, board, { image, tools })
       const sent = contextSignature(commentContext(this.store, fresh, board))
       writeFileSync(join(cwd, 'prompt.txt'), prompt)
       const started = Date.now()
       this.host.log(`comment ${t.id}: asking ${agentLabel(agent)}${resume ? ' (follow-up)' : ''}`)
-      const req = { prompt, cwd, image, mcp, resume, sessionName: `riff-${t.id}` }
+      const req = { prompt, say: lastPersonMessage(fresh)?.text, cwd, image, mcp, resume, sessionName: `riff-${t.id}` }
       current = runAgent(agent, req)
       this.running.set(t.id, current)
       let reply
@@ -138,7 +141,7 @@ export class CommentRunner {
         if (!resume || this.running.get(t.id) !== current) throw e
         // The agent lost the conversation: start it again with the full context.
         this.host.log(`comment ${t.id}: follow-up failed (${(e as Error).message}), sending everything again`)
-        const prompt2 = commentPrompt(this.store, this.store.get(t.id) ?? fresh, board, { image, tools: !!mcp })
+        const prompt2 = commentPrompt(this.store, this.store.get(t.id) ?? fresh, board, { image, tools })
         writeFileSync(join(cwd, 'prompt.txt'), prompt2)
         current = runAgent(agent, { ...req, prompt: prompt2, resume: null })
         this.running.set(t.id, current)

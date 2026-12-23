@@ -9,7 +9,7 @@
 import type { App } from '../app'
 import type { Item } from '../core/board'
 import { LOCAL_ORIGIN } from '../core/board'
-import { STROKE_SIZES, type ToolId } from '../core/state'
+import { STROKE_SIZES, TOOL_IDS, type ToolId } from '../core/state'
 import { applyOps, type BoardOp } from '../agent/boardTools'
 import { isHosted } from '../sync/hosted'
 import { menuSections, type Entry } from '../ui/menu'
@@ -77,7 +77,6 @@ export interface ItemContext {
 
 export type ExtensionStatus = { name: string; state: 'on' | 'off' | 'failed'; error?: string }
 
-const TOOLS: ToolId[] = ['select', 'draw', 'highlight', 'eraser', 'hand', 'shape', 'arrow', 'line', 'text', 'note', 'comment']
 
 const plain = <T>(v: T): T => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)))
 
@@ -495,7 +494,7 @@ export class Mold {
     }
     if (id.startsWith('tool:')) {
       const t = id.slice(5) as ToolId
-      if (!TOOLS.includes(t)) return false
+      if (!TOOL_IDS.includes(t)) return false
       this.app.state.tool.value = t
       return true
     }

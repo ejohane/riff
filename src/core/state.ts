@@ -4,7 +4,9 @@ import type { ShapeKind } from './arrows'
 import type { FillStyle } from './board'
 import type { Attach } from './attach'
 
-export type ToolId = 'select' | 'draw' | 'highlight' | 'eraser' | 'hand' | 'shape' | 'arrow' | 'line' | 'text' | 'note' | 'comment'
+/** Every tool on the toolbar. Agents pick from the same list (`set_tool`). */
+export const TOOL_IDS = ['select', 'draw', 'highlight', 'eraser', 'hand', 'shape', 'arrow', 'line', 'text', 'note', 'comment'] as const
+export type ToolId = (typeof TOOL_IDS)[number]
 
 /** The tools on keys 1 to 9 and 0, in the order they sit on the toolbar. */
 export const NUMBERED_TOOLS: ToolId[] = ['select', 'hand', 'draw', 'highlight', 'eraser', 'shape', 'arrow', 'line', 'text', 'note']

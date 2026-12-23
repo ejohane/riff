@@ -16,6 +16,7 @@ import { Board } from '../core/board'
 import { byRelevance, searchOtherBoards, type BoardHit, type OtherBoard } from '../nav/everywhere'
 import { Graph, type Around, type Ref } from '../graph/graph'
 import { checkBoardName } from './names'
+import { viaParam } from '../sync/via'
 
 export const IDB_PREFIX = 'riff:'
 
@@ -308,5 +309,5 @@ export class Library {
 
 export const recency = (b: BoardEntry) => Math.max(b.edited, b.opened)
 
-export const boardUrl = (name: string) => `${location.pathname}?board=${encodeURIComponent(name)}`
-export const libraryUrl = () => `${location.pathname}?library`
+export const boardUrl = (name: string) => `${location.pathname}?board=${encodeURIComponent(name)}${viaParam()}`
+export const libraryUrl = () => `${location.pathname}?library${viaParam()}`

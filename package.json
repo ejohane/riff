@@ -11,8 +11,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "bench": "node scripts/bench.mjs",
-    "build:server": "esbuild server/riff-mcp.ts server/riff.ts server/riff-tool.ts --bundle --platform=node --format=esm --target=node20 --packages=external --outdir=dist-server --out-extension:.js=.mjs",
+    "build:server": "esbuild server/riff-mcp.ts server/riff.ts server/riff-tool.ts server/copilot.ts server/copilot-install.ts --bundle --platform=node --format=esm --target=node20 --packages=external --outdir=dist-server --out-extension:.js=.mjs",
     "start": "node dist-server/riff.mjs",
+    "copilot": "npm run build && node dist-server/copilot-install.mjs",
+    "tool": "node dist-server/riff-tool.mjs",
     "mcp": "node dist-server/riff-mcp.mjs"
   },
   "dependencies": {
@@ -47,6 +49,7 @@
     "vitest": "^5.1.2"
   },
   "bin": {
+    "riff": "dist-server/riff-tool.mjs",
     "riff-mcp": "dist-server/riff-mcp.mjs"
   }
 }
