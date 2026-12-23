@@ -56,6 +56,7 @@ export const APP_COMMANDS: Record<string, CommandSpec> = {
   // Finding things
   search: { args: '{query?}', help: 'Open search (/) with this query typed in: this board first, then their other boards. The person sees the results; Enter in `keys` goes to the first.' },
   close_search: { help: 'Close search.' },
+  follow_connections: { args: '{id?, board?}', help: 'Show the person what an item connects to, on every board (X): it sits in the middle with its connections around it. Without id: the board itself. To read connections yourself use the follow_connections tool.' },
   bookmark: { args: '{name?}', help: 'Bookmark the current view (B).' },
   go_to_bookmark: { args: '{name}', help: 'Fly to a bookmark by name.' },
   comment: { help: 'Start a comment on the selection (Shift+C).' },

@@ -413,6 +413,11 @@ export class Mold {
       select: (ids: string[]) => app.state.select(ids.filter((id) => board.has(id))),
       zoomToFit: () => app.zoomToFit(),
       zoomToSelection: () => app.zoomToSelection(),
+      connections: async (id = '', board = app.boardName) => {
+        const [a] = (await app.boards?.around([{ board, id }], { name: app.boardName, board: app.board }, 60)) ?? []
+        return a ? a.near.map((n) => ({ ...n.thing, why: n.why })) : []
+      },
+      followConnections: (id = '', board = app.boardName) => void app.travel.open({ board, id }),
       notify: (text: string) => this.toast(String(text)),
       addStyle: (css: string) => {
         const st = document.createElement('style')

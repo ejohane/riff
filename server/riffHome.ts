@@ -132,6 +132,9 @@ The riff object (version 0, small on purpose):
 - apply(ops): the same operations agents use (riff-mcp apply_ops): create,
   update, delete, move, with "$name" references between new items.
 - select(ids), zoomToFit(), zoomToSelection().
+- connections(id, board?): a promise of what an item connects to, on every board:
+  [{ board, id, type, title, text, why: [{ kind, dir, label? }] }]. Without id: the board itself.
+- followConnections(id, board?): open the connections view there.
 - notify(text): a short message at the top of the board.
 
 Item types: an extension can add a new kind of item. Riff's own sticky note is

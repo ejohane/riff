@@ -36,6 +36,7 @@ import { LibraryScreen } from './ui/library'
 import { BoardChip } from './ui/boardChip'
 import { Ingest } from './ingest/ingest'
 import { Navigator } from './nav/navigator'
+import { Travel } from './graph/travel'
 import { CommentLayer } from './comments/ui'
 import { CommentTool } from './comments/tool'
 import { Buddy } from './buddy/buddy'
@@ -77,6 +78,8 @@ export class App {
   ingest!: Ingest
   /** Search, minimap, links and bookmarks. */
   nav!: Navigator
+  /** Following connections from thing to thing, across every board. */
+  travel!: Travel
   /** Comments you and the agent talk in, pinned on the board. */
   comments!: CommentLayer
   /** Your companion: the glowing cursor you talk to, which can use the whole app. */
@@ -205,6 +208,8 @@ export class App {
     this.menu = new ContextMenu(this.container, this)
     this.sheet = new ShortcutSheet(this.container)
     this.mold = new Mold(this, this.container)
+    // Before the rest: while it is open, its keys come first.
+    this.travel = new Travel(this.container, this)
     this.nav = new Navigator(this, this.container)
     this.comments = new CommentLayer(this, this.container)
     if (!this.opts.bench || new URLSearchParams(location.search).has('buddy')) {
@@ -1411,6 +1416,8 @@ export class App {
       } else if (mod && k === 'x') {
         this.copy()
         this.deleteSelection()
+      } else if (k === 'x' && !mod && !e.altKey && !e.shiftKey) {
+        void this.travel.open()
       } else if (k === 'f' && !mod && !e.altKey && !e.shiftKey) {
         this.toggleFullscreen()
       } else if (k === 'enter' && this.state.selection.peek().size === 1) {

@@ -39,6 +39,7 @@ import { copyItems } from '../src/agent/copyItems'
 import { itemLink, outlineBoard, searchLibrary, type LibraryBoard } from '../src/agent/libraryTools'
 import type { SearchCache } from '../src/nav/search'
 import { searchOtherBoards } from '../src/nav/everywhere'
+import { Graph, describeWalk, type Kind } from '../src/graph/graph'
 
 export const boardsDir = () => resolve(process.env.RIFF_BOARDS ?? join(homedir(), 'boards'))
 export const hostsDir = () => join(process.env.RIFF_HOME ?? join(homedir(), '.riff'), 'hosts')
@@ -262,7 +263,7 @@ export class RiffHost {
   /** Handles /riff/info, /riff/tool, /riff/library and /riff/unfurl. Returns false when the request isn't ours. */
   handle(req: IncomingMessage, res: ServerResponse): boolean {
     const path = (req.url ?? '').split('?')[0]
-    if (path === '/riff/library' || path === '/riff/library/board' || path === '/riff/library/search') return this.library(req, res, path), true
+    if (path === '/riff/library' || path === '/riff/library/board' || path === '/riff/library/search' || path === '/riff/library/graph') return this.library(req, res, path), true
     if (path === '/riff/agents' || path === '/riff/agents/models') return this.agents(req, res, path), true
     if (path === '/riff/home' || path.startsWith('/riff/home/')) return this.home.handle(req, res, path, isSafeName, hostname), true
     if (path === '/riff/unfurl') {
@@ -406,6 +407,19 @@ export class RiffHost {
       const except = u.searchParams.get('except')
       const boards = this.libraryBoards(except)
       return send(200, { boards: boards.map((b) => b.name), hits: searchOtherBoards(boards, u.searchParams.get('q') ?? '') })
+    }
+    // What things connect to, on any board, for following connections: refs=[[board, id], …].
+    if (req.method === 'GET' && path === '/riff/library/graph') {
+      try {
+        const refs = JSON.parse(u.searchParams.get('refs') ?? '[]') as unknown
+        if (!Array.isArray(refs) || refs.length > 60) throw new Error('refs must be a list of at most 60 [board, id] pairs.')
+        const limit = Math.min(60, Math.max(1, Number(u.searchParams.get('limit')) || 14))
+        const from = Math.max(0, Number(u.searchParams.get('from')) || 0)
+        const g = this.connections()
+        return send(200, { around: refs.map((r) => g.around({ board: String(r?.[0] ?? ''), id: String(r?.[1] ?? '') }, { limit, from })) })
+      } catch (e) {
+        return send(400, { error: (e as Error).message })
+      }
     }
     if (req.method === 'GET' && path === '/riff/library/board') {
       const name = u.searchParams.get('name') ?? ''
@@ -554,6 +568,13 @@ export class RiffHost {
     return out
   }
 
+  private graph = new Graph()
+
+  /** Things and connections across the library, as the boards are right now. */
+  private connections() {
+    return this.graph.update(this.libraryBoards())
+  }
+
   /** A board's name as the library has it, forgiving case ("q3 plan" finds "Q3 plan"). */
   private boardName(name: string): string {
     if (this.rooms.has(name) || existsSync(boardPath(this.dir, name))) return name
@@ -695,6 +716,12 @@ export class RiffHost {
       if (name === 'search_boards') {
         const queries = Array.isArray(args.queries) ? args.queries.map(String) : typeof args.query === 'string' ? [args.query] : []
         return json({ ...searchLibrary(this.libraryBoards(), { queries, boards: Array.isArray(args.boards) ? args.boards.map((b: unknown) => this.boardName(String(b))) : undefined, type: args.type, limit: args.limit }), ...LINK_HELP })
+      }
+      if (name === 'follow_connections') {
+        const board = args.board ? this.boardName(String(args.board)) : this.currentBoard()
+        const w = this.connections().walk({ board, id: String(args.id ?? '') }, { steps: Number(args.steps) || 1, kinds: args.kinds as Kind[] | undefined, limit: Number(args.limit) || undefined })
+        if (!w) throw new Error(args.id ? `No thing with id "${args.id}" on "${board}". Ink, arrows and shapes without text have no connections of their own.` : `There is no board called "${board}". list_boards shows them.`)
+        return json({ ...describeWalk(w), ...LINK_HELP })
       }
       if (name === 'copy_items') return await this.copy(args)
       const { board: wanted, ...input } = args

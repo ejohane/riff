@@ -6,11 +6,12 @@ import { frameAABB } from '../core/rotation'
 export const ICON_OPEN = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg>`
 export const ICON_FULLSCREEN = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg>`
 export const ICON_EXIT_FULLSCREEN = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg>`
+export const ICON_CONNECTIONS = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="2.2"/><circle cx="2.8" cy="3.4" r="1.3"/><circle cx="13.2" cy="4" r="1.3"/><circle cx="11.6" cy="13.2" r="1.3"/><path d="M3.8 4.3 6.2 6.5M12 4.7 9.9 6.8M9.1 9.9l1.8 2.2"/></svg>`
 
 /**
  * The visible way into an item: a small pill beside a selected note,
- * document, embed or board. "Open" glides in like a double-click; the second
- * button goes full screen.
+ * document, embed or board. "Open" glides in like a double-click; the other
+ * buttons go full screen and follow what it connects to.
  */
 export class ExpandButton {
   readonly el: HTMLDivElement
@@ -27,12 +28,14 @@ export class ExpandButton {
     el.hidden = true
     el.innerHTML =
       `<button data-testid="expand-open" title="Open (Enter)" aria-label="Open">${ICON_OPEN}<span>Open</span></button>` +
-      `<button data-testid="expand-fullscreen" title="Full screen (F)" aria-label="Full screen">${ICON_FULLSCREEN}</button>`
+      `<button data-testid="expand-fullscreen" title="Full screen (F)" aria-label="Full screen">${ICON_FULLSCREEN}</button>` +
+      `<button data-testid="expand-connections" title="Follow connections (X)" aria-label="Follow connections">${ICON_CONNECTIONS}</button>`
     el.addEventListener('pointerdown', (e) => e.stopPropagation())
     el.addEventListener('dblclick', (e) => e.stopPropagation())
-    const [open, full] = el.querySelectorAll('button')
+    const [open, full, connections] = el.querySelectorAll('button')
     open.addEventListener('click', () => this.id && app.diveInto(this.id))
     full.addEventListener('click', () => this.id && app.enterFullscreen(this.id))
+    connections.addEventListener('click', () => this.id && void app.travel.open())
     container.append(el)
 
     // Out of the way while dragging, resizing or drawing.

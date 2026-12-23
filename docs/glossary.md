@@ -34,6 +34,9 @@ The words we use for Riff, in the app, in the code, in docs and when talking to 
 | **Search** | Cmd+K (or /): finds items by their text on every board in the library, documents included, nearest first (what you are inside, then the rest of this board, then your other boards), and takes you there. |
 | **Bookmark** | A named place on a board: what was on screen and the item you were dived into. Saved in the board. B makes one; Option+1 to 9 (Alt elsewhere) jump back. |
 | **Link** | An item can link to another item or a bookmark, at any depth. A badge on its corner names where it goes; click it to go there. |
+| **Thing** | Anything that can be connected: a note, document, labelled shape, file, nested board or root board. An item is a thing as it sits on one board. Ink, arrows and shapes without text are drawings, not things. (Proposed word.) |
+| **Connection** | What joins two things, on the same board or not: an arrow, a link, a mention of the other's address or name, the same web page or file, or one sitting on the other. Riff reads connections from your boards; nothing extra is saved. (Proposed word.) |
+| **Follow connections** | X, or the button beside a selected item: the thing sits in the middle with everything it connects to around it. Zoom into any of those and it becomes the middle, for as long as you like. Zoom out to go back; Enter opens the thing on its board. |
 | **Map** | The small map of the board you are in, bottom right. Click it to go somewhere, drag its frame to pan. M shows or hides it. |
 | **Back** | Alt+← returns to where you were before a search, link or bookmark took you somewhere. |
 | **Agent** | The AI you work with on a board, from Claude, Copilot or any other MCP client. It connects to a running Riff through `riff-mcp`; Riff never calls a model itself. |

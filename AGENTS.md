@@ -49,6 +49,8 @@ the folder can't do it, or when the person asks for a change to Riff itself.
 
 **Finding your way** (`src/nav/`): search (`search.ts` one board, `everywhere.ts` nearest-first and across the library, `finder.ts` the Cmd+K panel; other boards are searched by the server at `/riff/library/search`, or from the browser's copies in `library/store.ts`), bookmarks, item links, minimap, camera flights.
 
+**Connections** (`src/graph/`): `graph.ts` reads things and the connections between them out of the boards (pure, derived, never saved; runs on the server at `/riff/library/graph` and the `follow_connections` tool, or in the browser through `Library.around`). `travel.ts` is the view (X): the thing in the middle, its connections in a ring, rings around those. `dive.ts` is its zoom math: another thing becomes the middle without moving a pixel. `pictures.ts` draws the small board pictures. Read only.
+
 **Documents** (`src/doc/`): TipTap on Yjs, loaded lazily (`shared.ts` is the light half). Markdown both ways for agents in `src/agent/docText.ts` and `docRead.ts`.
 
 **Paste and drop** (`src/ingest/`): `classify.ts` is pure and decides what things become.
