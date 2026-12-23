@@ -147,7 +147,8 @@ export class Overlay {
 
     const focus = state.focus.peek()
     const fo = focus ? board.get(focus) : undefined
-    if (fo) html += this.outline(fo, 'focus')
+    // Inside a nested board there is no edge to show.
+    if (fo && fo.type !== 'board') html += this.outline(fo, 'focus')
     const hover = state.hover.peek()
     const hv = hover && !state.selection.peek().has(hover) ? board.get(hover) : undefined
     if (hv) html += this.outline(hv, 'hover')

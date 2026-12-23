@@ -274,6 +274,8 @@ export class CommentLayer {
       const inside = t.parentId === f || t.itemId === f || (!!t.parentId && board.ancestors(t.parentId).some((a) => a.id === f))
       if (!inside) return false
     }
+    // Inside a nested board, what is pinned on the board around it is out of sight.
+    if (this.app.renderer.outsidePage({ id: t.parentId ?? t.itemId ?? '' })) return false
     const p = t.parentId ? board.get(t.parentId) : undefined
     if (p && !this.app.renderer.aroundFocus(p)) {
       // From outside a nested board: only once it is big enough, and only what is within its frame.

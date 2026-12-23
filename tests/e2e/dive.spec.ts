@@ -157,7 +157,7 @@ test.describe('semantic zoom and boards inside boards', () => {
     expect((await camera(page)).z).toBeLessThan(1.5)
   })
 
-  test('zooming in by hand snaps into the board under the middle of the screen; zooming out leaves it', async ({ page }) => {
+  test('zooming in by hand snaps into the board under the middle of the screen; zooming out stays in it', async ({ page }) => {
     await demo(page)
     const launch = await byText(page, 'Launch plan')
     const b = await screenBox(page, launch)
@@ -174,13 +174,18 @@ test.describe('semantic zoom and boards inside boards', () => {
     await settle(page)
     expect(await focus(page)).toBe(launch)
     await page.keyboard.down('Control')
-    for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 30)
+    for (let i = 0; i < 20; i++) await page.mouse.wheel(0, 30)
     await page.keyboard.up('Control')
-    await nextFrames(page, 2)
+    await settle(page)
+    expect((await camera(page)).z).toBeCloseTo(0.01, 3) // as far out as Riff goes
+    expect(await focus(page)).toBe(launch)
+    // The breadcrumb is the way out.
+    await page.locator('[data-testid=crumbs] [data-target=board]').click()
+    await settle(page)
     expect(await focus(page)).toBeNull()
   })
 
-  test('inside a nested board it becomes the board, as a document becomes a page; zoom out and the board around it comes back', async ({ page }) => {
+  test('inside a nested board it becomes the board, as a document becomes a page, at any zoom; Escape brings the board around it back', async ({ page }) => {
     await demo(page)
     const launch = await byText(page, 'Launch plan')
     const note = await byText(page, 'Zoom into any card: it opens up. Keep zooming and you are inside it.')
@@ -221,23 +226,22 @@ test.describe('semantic zoom and boards inside boards', () => {
     const mine: string[] = await page.evaluate((id) => (window as any).__riff.app.board.withDescendants([id]).filter((i: string) => i !== id), launch)
     expect(sel.sort()).toEqual(mine.sort())
     await page.keyboard.press('Escape')
-    // Zooming out part way, the board around it starts to come back before you leave.
+    // Zoomed far out, nothing of the board around it comes back.
     await page.evaluate((id) => {
       const a = (window as any).__riff.app
       const it = a.board.get(id)
       const v = a.camera.viewport.peek()
-      const z = (0.62 * v.w) / it.w
+      const z = (0.1 * v.w) / it.w
       a.camera.set({ x: v.w / 2 / z - (it.x + it.w / 2), y: v.h / 2 / z - (it.y + it.h / 2), z })
     }, launch)
     await page.waitForTimeout(400)
     expect(await focus(page)).toBe(launch)
-    const half = await look()
-    expect(half.outside).toBeGreaterThan(0.2)
-    expect(half.outside).toBeLessThan(0.8)
-    await page.keyboard.down('Control')
-    for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 30)
-    await page.keyboard.up('Control')
-    await page.waitForTimeout(600)
+    const far = await look()
+    expect(far.outside).toBe(0)
+    expect(far.bar).toBe(0)
+    expect(far.border).toMatch(/(, 0\)|\/ 0\))$|transparent/)
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(900)
     expect(await focus(page)).toBeNull()
     const after = await look()
     expect(after.outside).toBe(1)
@@ -382,7 +386,7 @@ test.describe('expand and full screen', () => {
     await expect(page.locator('.riff-item:visible')).toHaveCount(3)
   })
 
-  test('F toggles full screen for a board; the breadcrumb button leaves it; zooming out leaves it', async ({ page }) => {
+  test('F toggles full screen for a board; the breadcrumb button leaves it; zooming out stays', async ({ page }) => {
     await start(page)
     const f = await addItem(page, { type: 'board', x: 200, y: 150, w: 480, h: 300, text: 'Plan', color: '#0b7cff' })
     await addItem(page, { type: 'shape', kind: 'rect', x: 250, y: 250, w: 80, h: 60, color: '#1d1d1f', parentId: f })
@@ -414,7 +418,7 @@ test.describe('expand and full screen', () => {
     await settle(page)
     expect(await page.evaluate(() => (window as any).__riff.app.state.fullscreen.peek())).toBe(false)
     expect(await focus(page)).toBe(f)
-    // Full screen again, then zoom far out with the wheel: back on the board.
+    // Full screen again, then zoom far out with the wheel: still there.
     await page.keyboard.press('f')
     await settle(page)
     await page.mouse.move(vp.width / 2, vp.height / 2)
@@ -422,8 +426,8 @@ test.describe('expand and full screen', () => {
     for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 30)
     await page.keyboard.up('Control')
     await nextFrames(page, 2)
-    expect(await page.evaluate(() => (window as any).__riff.app.state.fullscreen.peek())).toBe(false)
-    expect(await focus(page)).toBeNull()
+    expect(await page.evaluate(() => (window as any).__riff.app.state.fullscreen.peek())).toBe(true)
+    expect(await focus(page)).toBe(f)
   })
 
   test('right-click a note: Open and Full screen are in the menu', async ({ page }) => {
