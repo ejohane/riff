@@ -16,7 +16,8 @@ import { homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export type AgentId = 'claude' | 'copilot' | 'pi' | 'command' | 'none'
+/** `session:<id>`: a chat Riff is shown in (sessions.ts), never one of AGENTS. */
+export type AgentId = 'claude' | 'copilot' | 'pi' | 'command' | 'none' | `session:${string}`
 
 export interface AgentRequest {
   prompt: string
@@ -28,6 +29,8 @@ export interface AgentRequest {
   mcp: { command: string; args: string[] } | null
   /** Carry on an earlier conversation with this agent (from a previous reply), when it supports that. */
   resume?: string | null
+  /** What the person typed, without everything Riff adds. */
+  say?: string
   /** A stable name for this comment's conversation, for agents that let us pick one. */
   sessionName?: string
   /** Which model the agent should use; empty or missing means the agent's own default. */
@@ -61,6 +64,8 @@ export interface Agent {
   resumes: boolean
   /** How to call it. The prompt goes on stdin when `stdin` is set. */
   call(req: AgentRequest): { cmd: string; args: string[]; stdin?: string; shell?: boolean; env?: Record<string, string> }
+  /** For an agent that is already running: ask it, instead of starting a command. */
+  run?(req: AgentRequest): Running
   /** The reply text from what it printed. Throws with a readable message when it failed. */
   read(stdout: string, stderr: string, code: number | null, req: AgentRequest): AgentReply
   /** After a failure: another way to ask once more (e.g. for an older version), or null to give up. */
@@ -456,6 +461,7 @@ export interface Running {
 export const runAgent = (agent: Agent, req: AgentRequest, timeoutMs = 5 * 60_000): Running => {
   // The model picked in Riff, unless the caller said otherwise.
   if (req.model === undefined) req = { ...req, model: chosenModel(agent.id) || null }
+  if (agent.run) return agent.run(req)
   let stopped = false
   let cur = runOnce(agent, req, timeoutMs)
   const done = cur.done.catch((e: Error) => {

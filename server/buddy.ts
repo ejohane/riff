@@ -52,6 +52,8 @@ export interface AskWhere {
   view: { visible: { x: number; y: number; w: number; h: number }; open?: { x: number; y: number; w: number; h: number }; zoom: number; focus: string | null; selection: string[] } | null
   /** A PNG (base64) of what you see, or rejects. */
   picture: () => Promise<string>
+  /** Who answers, when that isn't the agent picked in Riff: the chat this panel is in. */
+  agent?: Agent
 }
 
 export interface BuddyHost {
@@ -120,6 +122,16 @@ export class BuddyRunner {
     return { ...this.state, agent: agent ? agentLabel(agent) : this.state.agent, tools: agent ? agent.tools || agent.id === 'none' : undefined, agents }
   }
 
+  /** Whether an agent is answering right now. */
+  get busy() {
+    return this.state.status === 'thinking'
+  }
+
+  /** The state for a panel inside a chat: that chat answers there, so there is nothing to pick. */
+  snapshotFor(agent: Agent): BuddyState {
+    return { ...this.state, agent: agent.name, tools: true }
+  }
+
   /** Someone picked another agent: show it in every tab, and don't carry the old agent's conversation on. */
   agentChanged() {
     this.host.broadcast(this.snapshot())
@@ -172,7 +184,7 @@ export class BuddyRunner {
   }
 
   async ask(text: string, ctx: AskContext, where: AskWhere) {
-    const agent = this.pick()
+    const agent = where.agent ?? this.pick()
     const history = this.state.messages.filter((m) => m.who === 'person' || m.who === 'agent').slice(-12)
     this.add('person', text)
     this.state.agent = agentLabel(agent)
@@ -194,12 +206,13 @@ export class BuddyRunner {
         this.host.log(`buddy: no picture (${(e as Error).message})`)
       }
       if (run !== this.runId) return
-      const mcp = agent.tools ? riffMcpCommand(this.host.url()) : null
+      const mcp = agent.tools && !agent.run ? riffMcpCommand(this.host.url()) : null
+      const tools = !!mcp || !!agent.run
       const resume = agent.resumes && this.session?.agent === agent.id ? this.session.id : null
-      const prompt = buddyPrompt(text, ctx, where, { image, tools: !!mcp, history: resume ? [] : history, followUp: !!resume })
+      const prompt = buddyPrompt(text, ctx, where, { image, tools, history: resume ? [] : history, followUp: !!resume })
       writeFileSync(join(cwd, 'prompt.txt'), prompt)
       this.host.log(`buddy: asking ${agentLabel(agent)}${resume ? ' (carrying on)' : ''}`)
-      const req = { prompt, cwd, image, mcp, resume, sessionName: 'riff-buddy' }
+      const req = { prompt, say: text, cwd, image, mcp, resume, sessionName: 'riff-buddy' }
       this.running = runAgent(agent, req)
       let reply
       try {
@@ -208,7 +221,7 @@ export class BuddyRunner {
         if (!resume || run !== this.runId) throw e
         // It lost the conversation: start again, with the recent messages.
         this.host.log(`buddy: carrying on failed (${(e as Error).message}), starting again`)
-        const prompt2 = buddyPrompt(text, ctx, where, { image, tools: !!mcp, history, followUp: false })
+        const prompt2 = buddyPrompt(text, ctx, where, { image, tools, history, followUp: false })
         this.running = runAgent(agent, { ...req, prompt: prompt2, resume: null })
         reply = await this.running.done
       }

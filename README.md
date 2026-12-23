@@ -120,6 +120,23 @@ Solid lines are arrows you drew; dashed lines are ones Riff noticed because a te
 
 Measured with 40 boards of 1,000 items (Node, in the cloud): `scripts/bench-travel.ts`.
 
+## Riff in the GitHub Copilot app
+
+Riff opens as a canvas beside your Copilot chat. It uses no MCP, so it works where MCP is turned off.
+
+```bash
+npm install
+npm run copilot
+```
+
+Then start a new session in the Copilot app and say "open Riff". You get a board named after the project you're in.
+
+- **Copilot sees what you see.** Select something and say "add a step before this". It draws while you watch, and can do everything the other agents can.
+- **The board talks back to the chat.** A comment on the board, or a message to the agent in the corner, is answered by the same Copilot chat, not a second agent.
+- **Same boards as everywhere.** They're the files in `~/boards`. If Riff is already running, the canvas uses it; otherwise it starts one quietly and stops it when you're done.
+
+`npm run copilot -- --remove` takes it out again. If your organization only allows extensions that come in plugins, Copilot won't load this one yet. Checked against the real Copilot runtime (1.0.112) with a scripted model; not yet tried in the desktop app itself.
+
 ## Work on a board with any agent
 
 Run Riff however you like, and your agent connects to it. `riff-mcp` is a small local [MCP](https://modelcontextprotocol.io) server that any agent can use (Claude Code, Claude Desktop, the GitHub Copilot CLI and app, VS Code). It finds the Riff running on this computer and works on the board you have open, live, both ways. Riff never calls a model itself: the agent comes from wherever you already are.
@@ -137,7 +154,9 @@ Then add it to your agent, once:
 | Claude Code | `claude mcp add riff -- node /path/to/riff/dist-server/riff-mcp.mjs` |
 | Claude Desktop | Settings > Developer > Edit Config, add `"riff": { "command": "node", "args": ["/path/to/riff/dist-server/riff-mcp.mjs"] }` under `mcpServers` |
 | VS Code (Copilot) | `.vscode/mcp.json`: `{ "servers": { "riff": { "type": "stdio", "command": "node", "args": ["/path/to/riff/dist-server/riff-mcp.mjs"] } } }` |
-| Copilot CLI / Copilot app | `/mcp add` in the CLI (command `node`, the same args); the Copilot app picks up CLI servers |
+| Copilot app | `npm run copilot`, no MCP needed ([above](#riff-in-the-github-copilot-app)) |
+| Copilot CLI | `/mcp add` (command `node`, the same args) |
+| Anything with a shell | `npm run tool -- <tool> '<json>'`, for example `npm run tool -- read_board` |
 
 The pill in the top right of the board says **Live** while the tab is connected and flashes when the agent changes something.
 

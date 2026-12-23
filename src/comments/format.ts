@@ -1,4 +1,5 @@
 import { parseItemLink } from '../agent/libraryTools'
+import { viaParam } from '../sync/via'
 
 /**
  * Agent replies as DOM: paragraphs, - and 1. lists, **bold**, _italic_ and
@@ -16,8 +17,9 @@ const link = (label: string, href: string): HTMLElement | Text => {
   a.textContent = label
   const ref = parseItemLink(href)
   if (ref) {
+    const via = viaParam()
     const live = new URLSearchParams(location.search).has('live') ? '&live=1' : ''
-    a.href = `${location.pathname}?board=${encodeURIComponent(ref.board)}${live}${ref.id ? `#item=${encodeURIComponent(ref.id)}` : ''}`
+    a.href = `${location.pathname}?board=${encodeURIComponent(ref.board)}${live}${via}${ref.id ? `#item=${encodeURIComponent(ref.id)}` : ''}`
     a.className = 'riff-ref'
     a.dataset.board = ref.board
     if (ref.id) a.dataset.item = ref.id

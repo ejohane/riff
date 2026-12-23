@@ -5,7 +5,9 @@
  *
  * - /riff/sync?board=name  a WebSocket that keeps a browser tab and the board in step
  * - /riff/info             which boards are open here, and where
- * - /riff/tool             runs a board tool for an agent
+ * - /riff/tools            Riff's tools (tools.ts) as JSON, for any program that wants to offer them
+ * - /riff/tool             runs one of them
+ * - /riff/session          attaches a chat Riff is shown in (sessions.ts)
  * - /riff/library          lists, creates, renames and deletes boards (for Riff's own pages)
  * - /riff/unfurl?url=      a link card's title, summary and picture, for the page
  * - /riff/agents           which agent answers comments, and with which model (for Riff's own pages)
@@ -15,6 +17,7 @@
  * Boards are files in one folder (~/boards unless RIFF_BOARDS says otherwise).
  * A small note in ~/.riff/hosts tells agents where each running Riff is.
  */
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
@@ -33,6 +36,8 @@ import { commentContext } from '../src/comments/prompt'
 import { CommentStore } from '../src/comments/model'
 import { BuddyRunner } from './buddy'
 import { RiffHome } from './riffHome'
+import { Sessions } from './sessions'
+import { checkToolInput, toolManifest } from './tools'
 import { Board, itemBox } from '../src/core/board'
 import { boxUnion } from '../src/core/geom'
 import { copyItems } from '../src/agent/copyItems'
@@ -77,15 +82,20 @@ const frame = (kind: number, update: Uint8Array) => {
   return out
 }
 
+/** The panel the tool call being answered was made for, if any: its board and view are the ones meant. */
+const calledFrom = new AsyncLocalStorage<string>()
+
 /** One open board: its file, and the browser tabs showing it. */
 class Room {
   readonly file: BoardFile
   readonly views = new Map<WebSocket, ViewState | null>()
+  /** Tabs that are a panel in another app's chat, and which one. */
+  readonly panels = new Map<WebSocket, string>()
   lastView: ViewState | null = null
   /** Answers comments on this board with the chosen agent. */
   comments?: CommentRunner
   /** Messages for the companion (buddy-ask, buddy-stop, buddy-new), and a hello for each tab that joins. */
-  buddy?: { message: (msg: any, room: Room) => void; hello: (ws: WebSocket) => void }
+  buddy?: { message: (msg: any, room: Room, ws: WebSocket) => void; hello: (ws: WebSocket) => void }
   private pending = new Map<string, { ws: WebSocket; resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>()
   private seq = 0
 
@@ -109,8 +119,9 @@ class Room {
     return Math.max(0, ...[...this.views.values()].map((v) => v?.at ?? 0))
   }
 
-  join(ws: WebSocket) {
+  join(ws: WebSocket, panel: string | null = null) {
     this.views.set(ws, null)
+    if (panel) this.panels.set(ws, panel)
     ws.send(frame(MSG_UPDATE, Y.encodeStateAsUpdate(this.board.doc)))
     this.buddy?.hello(ws)
     ws.on('message', (data, isBinary) => {
@@ -132,7 +143,7 @@ class Room {
         // Speaking counts as using this tab: it is the one the agent works in.
         const v = this.views.get(ws)
         if (v) v.at = Date.now()
-        this.buddy?.message(msg, this)
+        this.buddy?.message(msg, this, ws)
       } else if (msg.t === 'reply' && this.pending.has(msg.req)) {
         const p = this.pending.get(msg.req)!
         this.pending.delete(msg.req)
@@ -144,6 +155,7 @@ class Room {
     ws.on('error', () => ws.terminate())
     ws.on('close', () => {
       this.views.delete(ws)
+      this.panels.delete(ws)
       for (const [req, p] of this.pending)
         if (p.ws === ws) {
           this.pending.delete(req)
@@ -153,8 +165,16 @@ class Room {
     })
   }
 
-  /** The view the person most recently used. */
+  /** The tab that is this panel. */
+  panelView(panel: string | undefined): WebSocket | null {
+    if (panel) for (const [ws, p] of this.panels) if (p === panel && ws.readyState === ws.OPEN) return ws
+    return null
+  }
+
+  /** The view a tool call means: its own panel, else the one the person most recently used. */
   activeView(): WebSocket | null {
+    const own = this.panelView(calledFrom.getStore())
+    if (own) return own
     let best: WebSocket | null = null
     let at = -1
     for (const [ws, v] of this.views) if (ws.readyState === ws.OPEN && (v?.at ?? 0) > at) (best = ws), (at = v?.at ?? 0)
@@ -197,6 +217,9 @@ export class RiffHost {
   private onExit = () => this.close()
   /** Your companion's conversation: one for this Riff, whichever board you are on. */
   readonly buddy: BuddyRunner
+  /** Chats that have Riff open in a panel. */
+  readonly sessions = new Sessions(() => this.buddy.agentChanged())
+  private lastUsed = Date.now()
   /** ~/.riff: settings and extensions, watched, with a history. */
   readonly home: RiffHome
 
@@ -210,7 +233,12 @@ export class RiffHost {
       log: (m) => this.log(m),
       broadcast: (state) => {
         const msg = JSON.stringify({ t: 'buddy', state })
-        for (const r of this.rooms.values()) for (const ws of r.views.keys()) if (ws.readyState === ws.OPEN) ws.send(msg)
+        for (const r of this.rooms.values())
+          for (const ws of r.views.keys()) {
+            if (ws.readyState !== ws.OPEN) continue
+            const chat = this.sessions.agent(r.panels.get(ws))
+            ws.send(chat ? JSON.stringify({ t: 'buddy', state: this.buddy.snapshotFor(chat) }) : msg)
+          }
       },
     })
     this.home = new RiffHome(log)
@@ -233,7 +261,12 @@ export class RiffHost {
         this.log((e as Error).message)
         return void socket.destroy()
       }
-      this.wss.handleUpgrade(req, socket, head, (ws) => room.join(ws))
+      const panel = u.searchParams.get('via')
+      this.wss.handleUpgrade(req, socket, head, (ws) => {
+        room.join(ws, panel)
+        const chat = this.sessions.get(panel)
+        if (chat) chat.board = room.name
+      })
     })
   }
 
@@ -252,6 +285,7 @@ export class RiffHost {
     process.off('exit', this.onExit)
     if (this.note) rmSync(this.note, { force: true })
     this.buddy.stop()
+    this.sessions.close()
     this.home.close()
     for (const r of this.rooms.values()) {
       r.comments?.close()
@@ -270,7 +304,7 @@ export class RiffHost {
       this.unfurlRequest(req, res)
       return true
     }
-    if (path !== '/riff/info' && path !== '/riff/tool') return false
+    if (!['/riff/info', '/riff/tool', '/riff/tools', '/riff/session'].includes(path)) return false
     const send = (code: number, body: unknown) => void res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body))
     // For programs on this computer only. Browsers always say where a cross-site
     // request comes from, so anything with an Origin is turned away.
@@ -280,6 +314,18 @@ export class RiffHost {
     }
     if (path === '/riff/info') {
       send(200, this.info())
+      return true
+    }
+    this.lastUsed = Date.now()
+    if (path === '/riff/tools') {
+      send(200, { tools: toolManifest() })
+      return true
+    }
+    if (path === '/riff/session' && req.method === 'GET') {
+      const q = new URL(req.url ?? '/', 'http://x').searchParams
+      const id = q.get('id')
+      if (!id || id.length > 400) return send(400, { error: 'Needs an id.' }), true
+      this.sessions.attach(res, { id, name: (q.get('name') || 'The chat').slice(0, 40), board: this.boardName(q.get('board') || DEFAULT_BOARD) })
       return true
     }
     if (req.method !== 'POST' || !req.headers['content-type']?.startsWith('application/json')) {
@@ -295,11 +341,19 @@ export class RiffHost {
       } catch {
         return send(400, { error: 'Bad JSON.' })
       }
+      if (path === '/riff/session') return send(200, { ok: this.sessions.answer(msg) })
       // riff-mcp, started for one agent run, saying the agent has the tools.
       if (msg.name === 'tools_ready') return send(200, { ok: toolsReady(String(msg.args?.run ?? '')) })
-      void this.tool(msg.name, msg.args ?? {}).then((r) => send(200, r))
+      void this.tool(msg.name, msg.args ?? {}, msg.via).then((r) => send(200, r))
     })
     return true
+  }
+
+  /** Whether anyone is using this Riff: a tab, a chat's panel, an agent at work, or a tool call in the last `ms`. */
+  inUse(ms: number): boolean {
+    if (this.sessions.size || this.buddy.busy || Date.now() - this.lastUsed < ms) return true
+    for (const r of this.rooms.values()) if (r.views.size) return (this.lastUsed = Date.now()), true
+    return false
   }
 
   private unfurls = new Map<string, { at: number; value: Promise<Unfurl> }>()
@@ -354,21 +408,27 @@ export class RiffHost {
         url: () => this.url,
         snapshot: (region) => room.ask({ t: 'snapshot', region, maxSize: 1200 }, this.boardUrl(room.name), 10_000).then((x) => x.png as string),
         log: this.log,
+        session: (via) => this.sessions.agent(via),
       })
       room.buddy = {
-        hello: (ws) => ws.send(JSON.stringify({ t: 'buddy', state: this.buddy.snapshot() })),
-        message: (msg, at) => {
+        hello: (ws) => {
+          const chat = this.sessions.agent(room.panels.get(ws))
+          ws.send(JSON.stringify({ t: 'buddy', state: chat ? this.buddy.snapshotFor(chat) : this.buddy.snapshot() }))
+        },
+        message: (msg, at, ws) => {
           if (msg.t === 'buddy-stop') return this.buddy.stop()
           if (msg.t === 'buddy-new') return this.buddy.reset()
           if (msg.t !== 'buddy-ask') return
           const text = String(msg.text ?? '').trim().slice(0, 8000)
           if (!text) return
+          const chat = this.sessions.agent(at.panels.get(ws))
           const v = at.activeView()
           const view = (v && at.views.get(v)) ?? at.lastView
           void this.buddy.ask(text, msg.ctx ?? {}, {
             boardName: at.name,
             board: at.board,
             view,
+            agent: chat,
             picture: () => at.ask({ t: 'snapshot', maxSize: 1200 }, this.boardUrl(at.name), 10_000).then((x) => x.png as string),
           })
         },
@@ -485,7 +545,10 @@ export class RiffHost {
       if (!a) return send(404, { error: 'Unknown agent.' })
       return void agentModels(a).then((models) => send(200, { agent: a.id, models }))
     }
-    if (req.method === 'GET') return send(200, agentList())
+    if (req.method === 'GET') {
+      const chat = this.sessions.get(new URL(req.url ?? '', 'http://x').searchParams.get('via'))
+      return send(200, { ...agentList(), ...(chat ? { session: { name: chat.name } } : {}) })
+    }
     if (req.method !== 'POST' || !req.headers['content-type']?.startsWith('application/json')) return send(405, { error: 'POST JSON.' })
     const chunks: Buffer[] = []
     req.on('data', (c) => chunks.push(c))
@@ -585,7 +648,8 @@ export class RiffHost {
 
   /** Boards showing in a browser right now. */
   private looking(): string[] {
-    return [...this.rooms.values()].filter((r) => r.views.size).map((r) => r.name)
+    // A chat's panel counts from the moment it opens, before its page has loaded.
+    return [...new Set([...[...this.rooms.values()].filter((r) => r.views.size).map((r) => r.name), ...this.sessions.boards()])]
   }
 
   /**
@@ -595,7 +659,7 @@ export class RiffHost {
    */
   canChange(name: string): boolean {
     const room = this.rooms.get(name)
-    if (room?.views.size) return true
+    if (room?.views.size || this.sessions.boards().includes(name)) return true
     if (room?.comments?.store.all().some((t) => t.status === 'thinking' || t.status === 'waiting')) return true
     return this.looking().length === 0
   }
@@ -674,12 +738,39 @@ export class RiffHost {
 
   /** The board an agent means when it doesn't say: the one the person used last. */
   private currentBoard(): string {
+    const chat = this.sessions.get(calledFrom.getStore())
+    if (chat) return chat.board
     const open = [...this.rooms.values()].filter((r) => r.views.size).sort((a, b) => b.lastActive - a.lastActive)
     return open[0]?.name ?? this.saved()[0]?.name ?? DEFAULT_BOARD
   }
 
-  async tool(name: string, args: Record<string, any>): Promise<ToolResult> {
+  /** The panel a call was made for may only just have opened: give its page a moment to load. */
+  private async panelReady(panel: string) {
+    for (let i = 0; i < 100; i++) {
+      const chat = this.sessions.get(panel)
+      if (!chat) return
+      // Its page is up once it has said what it shows.
+      const room = this.rooms.get(chat.board)
+      const ws = room?.panelView(panel)
+      if (ws && room!.views.get(ws)) return
+      await new Promise((r) => setTimeout(r, 100))
+    }
+  }
+
+  /**
+   * Run one of Riff's tools (tools.ts). Every way in ends here. `via` is the
+   * panel it is for, when the call comes from a chat with Riff open in it.
+   */
+  async tool(name: string, args: Record<string, any>, via?: string): Promise<ToolResult> {
+    if (via) return calledFrom.run(via, () => this.runTool(name, args))
+    return this.runTool(name, args)
+  }
+
+  private async runTool(name: string, args: Record<string, any>): Promise<ToolResult> {
     try {
+      checkToolInput(name, args)
+      const panel = calledFrom.getStore()
+      if (panel && VIEW_TOOLS.has(name)) await this.panelReady(panel)
       if (name === 'list_boards') {
         const names = new Map(this.saved().map((b) => [b.name, new Date(b.modified).toISOString()] as [string, string | null]))
         for (const n of this.rooms.keys()) if (!names.has(n)) names.set(n, null)
@@ -868,6 +959,8 @@ const coveredByChat = (view: { x: number; y: number; w: number; h: number }, ope
 
 const READ_TOOLS = new Set(['read_board', 'find_items', 'list_comments'])
 const WRITE_TOOLS = new Set(['apply_ops'])
+/** Answered by the page itself, or from what it last reported. */
+const VIEW_TOOLS = new Set(['get_view', 'show', 'snapshot', 'use_app', 'point_at', 'get_screen', 'copy_items'])
 const LINK_HELP = { linkAs: 'In your answer, link anything you used from a board as [short label](riff://<board name>/<item id>), e.g. the cite of a search hit. The person clicks it to fly there.' }
 
 const json = (v: unknown): ToolResult => ({ content: [{ type: 'text', text: JSON.stringify(v, null, 1) }] })
