@@ -63,18 +63,62 @@ test('from outside only what is in its frame shows; going in shows all of it; le
   expect(await box(page, nb)).toEqual(NB)
 })
 
-test('zooming out inside it keeps going until everything on it is in view, then leaves', async ({ page }) => {
-  const { nb } = await setup(page)
+test('zooming inside it never leaves it, and never opens what is on the board around it', async ({ page }) => {
+  const { nb, beside, far } = await setup(page)
   await app(page, (a, id) => a.diveInto(id), nb)
   await page.waitForTimeout(700)
-  const at = (z: number) => app(page, (a, z) => { const v = a.camera.viewport.peek(); a.camera.set({ x: v.w / 2 / z - 900, y: v.h / 2 / z - 500, z }) }, z)
-  // Its frame alone is down to a third of the window, but what is on it fills it.
-  await at(0.8)
-  await nextFrames(page, 3)
+  const wheel = async (dy: number, times: number) => {
+    await page.keyboard.down('Control')
+    for (let i = 0; i < times; i++) await page.mouse.wheel(0, dy)
+    await page.keyboard.up('Control')
+    await page.waitForTimeout(500)
+  }
+  await page.mouse.move(640, 400)
+  await wheel(30, 20)
+  expect(await app(page, (a) => a.camera.z)).toBeCloseTo(0.01, 3)
   expect(await focus(page)).toBe(nb)
-  await at(0.3)
-  await page.waitForTimeout(400)
+  expect(await app(page, (a, id) => a.renderer.hidden(id), far)).toBe(false)
+  // Zoom in on empty space, where a note sits on the board around it: nothing there to snap into.
+  await app(page, (a) => { const v = a.camera.viewport.peek(); a.camera.set({ x: v.w / 2 / 0.5 - 740, y: v.h / 2 / 0.5 - 250, z: 0.5 }) })
+  const v = page.viewportSize()!
+  await page.mouse.move(v.width / 2, v.height / 2)
+  await wheel(-30, 8)
+  expect(await app(page, (a) => a.camera.z)).toBeGreaterThan(5)
+  expect(await focus(page)).toBe(nb)
+  await expect(el(page, beside)).toHaveCSS('opacity', '0')
+  // What you draw out here belongs to it.
+  await page.keyboard.press('r')
+  await drag(page, [{ x: 300, y: 300 }, { x: 420, y: 400 }])
+  await nextFrames(page, 2)
+  expect(await app(page, (a, nb) => a.board.all().filter((i: any) => i.parentId === nb).length, nb)).toBe(3)
+  // Escape is the way out (the first one drops the selection).
+  await app(page, (a) => a.state.select([]))
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(900)
   expect(await focus(page)).toBeNull()
+  await expect(el(page, beside)).toHaveCSS('opacity', '1')
+})
+
+test('zooming out of a document on it lands on it, not on the board around it', async ({ page }) => {
+  const { nb, beside } = await setup(page)
+  const doc = await addItem(page, { type: 'doc', parentId: nb, x: 150, y: 150, w: 300, h: 200 })
+  await app(page, (a, id) => a.diveInto(id), nb)
+  await page.waitForTimeout(700)
+  await app(page, (a, id) => a.diveInto(id), doc)
+  await page.waitForTimeout(700)
+  expect(await focus(page)).toBe(doc)
+  await page.keyboard.down('Control')
+  for (let i = 0; i < 4; i++) {
+    await page.mouse.wheel(0, 8)
+    // Part way out, only the board it sits on comes back.
+    await page.waitForTimeout(300)
+    await expect(el(page, beside)).toHaveCSS('opacity', '0')
+  }
+  for (let i = 0; i < 15; i++) await page.mouse.wheel(0, 30)
+  await page.keyboard.up('Control')
+  await page.waitForTimeout(500)
+  expect(await focus(page)).toBe(nb)
+  await expect(el(page, beside)).toHaveCSS('opacity', '0')
 })
 
 test('a board nested deeper, past the edge of its parent, still opens', async ({ page }) => {

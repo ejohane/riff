@@ -48,10 +48,6 @@ export const CARD_WIDTH: Partial<Record<Item['type'], number>> = { doc: 160, emb
 export const cardWidth = (it: Item): number | undefined => CARD_WIDTH[it.type] ?? itemTypeOf(it)?.cardWidth
 /** Grid spacing in world units. */
 export const GRID = 20
-/** Inside a nested board: how much of the window it fills when the board around it has fully gone... */
-export const BOARD_PAGE_FULL = 0.75
-/** ...and when zooming out leaves it, with the board around it fully back. */
-export const BOARD_PAGE_LEAVE = 0.5
 /** How long a nested board takes to open up to everything on it as you go in, and to close to its frame as you leave. */
 const OPEN_MS = 260
 const CARD_KIND: Partial<Record<Item['type'], string>> = { doc: 'Document', embed: 'Embed', link: 'Link', file: 'File', media: 'Video' }
@@ -150,16 +146,7 @@ export class Renderer {
       }),
     )
     this.disposers.push(effect(() => this.showPage(state.page.value, state.pageHeight.value)))
-    this.disposers.push(effect(() => this.showBoardPage(this.focusedBoard(state.focus.value))))
-    // How much of the board around a nested board you are in shows: none once
-    // it fills the window, all of it by the time zooming out leaves it.
-    this.disposers.push(
-      effect(() => {
-        void camera.state.value
-        void camera.viewport.value
-        this.showAway()
-      }),
-    )
+    this.disposers.push(effect(() => this.showBoardPage(this.boardAround(state.focus.value))))
     let prevEditing: string | null = null
     this.disposers.push(
       effect(() => {
@@ -266,7 +253,6 @@ export class Renderer {
     if (c.local) for (const id of c.added) if (this.isInOverscan(id)) this.mountNow(id)
     if (c.removed.size || changed.length) {
       // What is on the nested board you are in may reach further (or less far) now.
-      this.showAway()
       this.cullDirty = true
       this.overlayLayer.invalidate()
       this.schedule()
@@ -452,10 +438,16 @@ export class Renderer {
     return focus && this.board.get(focus)?.type === 'board' ? focus : null
   }
 
+  /** The nested board you are on: the item you are in, or the nearest one it sits in. */
+  private boardAround(focus: string | null): string | null {
+    if (!focus) return null
+    return this.focusedBoard(focus) ?? this.board.ancestors(focus).find((a) => a.type === 'board')?.id ?? null
+  }
+
   /**
    * Inside a nested board, it becomes the board: its edges, tint and title
    * bar go and the board around it fades away, as a document becomes a page.
-   * Zoom out and the board around it comes back as you leave.
+   * However far you zoom, it stays that way until you leave it.
    */
   private showBoardPage(id: string | null) {
     const prev = this.boardShown
@@ -463,7 +455,6 @@ export class Renderer {
     if (prev) this.views.get(prev)?.el.classList.remove('page-board')
     this.boardShown = id
     this.root.classList.toggle('board-page', !!id)
-    if (!id) this.root.style.removeProperty('--away')
     this.root.classList.add('page-fx')
     clearTimeout(this.pageFxTimer)
     this.pageFxTimer = window.setTimeout(() => this.root.classList.remove('page-fx'), 450)
@@ -475,17 +466,6 @@ export class Renderer {
     this.schedule()
   }
 
-  private showAway() {
-    const it = this.boardShown ? this.board.get(this.boardShown) : undefined
-    if (!it) return
-    const z = this.camera.z
-    const { w, h } = this.camera.viewport.peek()
-    const b = this.viewBox(it)
-    const fill = Math.max((b.w * z) / w, (b.h * z) / h)
-    const away = Math.min(1, Math.max(0, (BOARD_PAGE_FULL - fill) / (BOARD_PAGE_FULL - BOARD_PAGE_LEAVE)))
-    this.root.style.setProperty('--away', away.toFixed(3))
-  }
-
   /**
    * The item you are inside, and everything it sits in: the ground you are
    * drawing on, not something to select, snap to or attach an arrow to.
@@ -495,8 +475,8 @@ export class Renderer {
     return !!f && (it.id === f || this.board.ancestors(f).some((a) => a.id === it.id))
   }
 
-  /** Items outside the nested board you are in can't be picked, as in full screen. */
-  outsidePage(it: Item) {
+  /** Items outside the nested board you are in don't show and can't be picked, as in full screen. */
+  outsidePage(it: Pick<Item, 'id'>) {
     const b = this.boardShown
     return !!b && !this.state.page.peek() && it.id !== b && !this.board.ancestors(it.id).some((a) => a.id === b)
   }

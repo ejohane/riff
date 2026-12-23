@@ -9,7 +9,7 @@ const PAGE_TEXT_SCALE = 1.1
 import { resolveEmbed } from './core/embeds'
 import { ARROW_LABEL_SIZES, AppState, LABEL_SIZES, NUMBERED_TOOLS, TEXT_SIZES, type TextSize, type ToolId } from './core/state'
 import { alignPatches, distributePatches, type AlignKind } from './core/arrange'
-import { boxIntersects, boxUnion } from './core/geom'
+import { boxUnion } from './core/geom'
 import { movePatches } from './core/transform'
 import { itemBox, type Align, type ArrowHead, type ArrowRoute, type Dash } from './core/board'
 import { exportSvg, svgToPng } from './export/svg'
@@ -17,7 +17,7 @@ import { ContextMenu, ShortcutSheet } from './ui/menu'
 import { Mold } from './mold/mold'
 import { perf } from './perf/monitor'
 import { PerfOverlay } from './perf/overlay'
-import { BOARD_PAGE_LEAVE, Renderer } from './render/renderer'
+import { Renderer } from './render/renderer'
 import { seedBench, seedDive, seedWelcome } from './seed'
 import { InputManager } from './tools/input'
 import { ArrowTool, DrawTool, EraserTool, HandTool, NoteTool, SelectTool, ShapeTool, TextTool, type ToolContext } from './tools/tools'
@@ -649,7 +649,7 @@ export class App {
   }
 
   private watchFullscreen() {
-    // Leaving the item any other way (zooming out, the breadcrumb) ends full screen.
+    // Leaving the item any other way (zooming out of a document, the breadcrumb) ends full screen.
     let fsId: string | null = null
     effect(() => {
       const on = this.state.fullscreen.value
@@ -697,7 +697,9 @@ export class App {
 
   /**
    * Zooming by hand: once a document, embed or board under the middle of the
-   * screen fills most of it, snap into it; zoom back out and you leave it.
+   * screen fills most of it, snap into it. Zoom back out of a document, embed
+   * or note and you are on the board it sits on. A nested board is infinite,
+   * so zooming never leaves one: Esc or the breadcrumb does.
    */
   private watchZoomForDive() {
     let lastZ = this.camera.z
@@ -711,24 +713,16 @@ export class App {
       if (this.camera.isAnimating) return
       const { w, h } = this.camera.viewport.peek()
       const fillOf = (b: { w: number; h: number }) => Math.max((b.w * z) / w, (b.h * z) / h)
-      // Going in, what counts is the size it has here; once inside, everything on it.
       const fill = (it: Item) => fillOf(it)
-      const fillInside = (it: Item) => fillOf(this.renderer.viewBox(it))
       // Leaving: the item you are in has shrunk well below the screen.
       const f = this.state.focus.peek()
       const fi = f ? this.board.get(f) : undefined
       // A page sits at reading size, often narrower than the window, so it leaves by zoom instead.
-      const away = fi && (fi.type === 'doc' ? z < this.pageView(fi).z * 0.6 : fillInside(fi) < BOARD_PAGE_LEAVE)
+      const away = fi && fi.type !== 'board' && (fi.type === 'doc' ? z < this.pageView(fi).z * 0.6 : fill(fi) < 0.5)
       if (fi && away) {
         this.diveStack = this.diveStack.filter((d) => d.id !== f)
         this.state.editing.value = null
-        // Zoomed out past more than one level at once: land on the first board that still fills the window.
-        const parent = this.board.ancestors(f!).find((a) => canDive(a) && (a.type !== 'board' || fillInside(a) >= BOARD_PAGE_LEAVE))
-        this.state.focus.value = parent?.id ?? null
-        // What was picked past the board's edge is out of sight from here.
-        const sel = this.state.selection.peek()
-        const seen = [...sel].filter((id) => fi.type !== 'board' || !this.board.ancestors(id).some((a) => a.id === f) || boxIntersects(itemBox(this.board.get(id)!), itemBox(fi)))
-        if (seen.length !== sel.size) this.state.select(seen)
+        this.state.focus.value = this.board.ancestors(f!).find((a) => canDive(a))?.id ?? null
       }
       clearTimeout(timer)
       if (!zoomedIn) return
@@ -746,6 +740,8 @@ export class App {
           if (!it || !canDive(it) || it.id === this.state.focus.peek()) continue
           // Already inside it: the board around the open item is not somewhere to dive.
           if (inside.has(it.id)) continue
+          // Nor is anything outside the board you are in: it isn't showing.
+          if (this.renderer.outsidePage(it)) continue
           if (this.renderer.hidden(it.id) || !this.renderer.showsAt(it.id, c)) continue
           const b = itemBox(it)
           if (c.x < b.x || c.y < b.y || c.x > b.x + b.w || c.y > b.y + b.h) continue

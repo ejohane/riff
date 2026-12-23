@@ -53,7 +53,7 @@ Useful URLs:
 | Stacking order | ] bring to front, [ send to back | | |
 | Zoom to | Shift+1 everything, Shift+2 the selection | | |
 | Export | Shift+Cmd+E PNG of the selection (or the whole board), SVG from the menu, Shift+Cmd+C copies a PNG | | |
-| Dive in | Double-click a document, embed or board, or just zoom in on it: the camera glides until it fills the screen. Inside, type or click into it, or draw on it; what you make belongs to it and moves with it. Esc or zoom out to leave; the breadcrumb jumps back out | Pinch in / out | Pinch |
+| Dive in | Double-click a document, embed or board, or just zoom in on it: the camera glides until it fills the screen. Inside, type or click into it, or draw on it; what you make belongs to it and moves with it. Esc or the breadcrumb takes you back out. Zooming out leaves a document or embed too, but never a nested board: zoom as far as you like and you stay in it | Pinch in / out | Pinch |
 | Boards inside boards | The board button adds a board you can dive into, as deep as you like. Far away, documents, embeds and boards turn into title cards | | |
 | Undo / redo | Cmd+Z, Shift+Cmd+Z | | |
 | Library: all your boards | The board button (top left) or Cmd+O. Newest first, each with a picture of what is on it. Type to search names and everything written on the boards; arrows and Enter open one (Cmd+O, Enter goes back to the board you were on). New board, Rename (F2 or the card's menu) and Delete (with Undo; files go to `~/boards/.trash`). Esc goes back to your board | | Tap the board button |
