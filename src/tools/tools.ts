@@ -307,8 +307,9 @@ export class SelectTool implements Tool {
       if (this.pendingEdit) {
         this.c.state.select([this.pressed.id])
         // Double-clicking a document, embed or board dives into it; once
-        // inside, a double-click edits it.
-        if (canDive(this.pressed) && this.c.dive && this.c.state.focus.peek() !== this.pressed.id) this.c.dive(this.pressed.id)
+        // inside, a double-click edits it. An app big enough to use is used
+        // where it is, so what it changes on the board stays in sight.
+        if (canDive(this.pressed) && this.c.dive && this.c.state.focus.peek() !== this.pressed.id && !this.usableHere(this.pressed)) this.c.dive(this.pressed.id)
         else this.c.state.editing.value = this.pressed.id
       } else if (this.pressed.groupId === undefined || this.pressed.groupId === null) {
         // Clicking one item of a multi-selection without dragging selects just it.
@@ -316,6 +317,15 @@ export class SelectTool implements Tool {
       }
     }
     this.finish()
+  }
+
+  private usableHere(it: Item) {
+    if (it.type !== 'app' || this.c.camera.z * (it.s ?? 1) < 0.6) return false
+    // Clear of Riff's own bars at the top and bottom, or its buttons there couldn't be reached.
+    const { h, w } = this.c.camera.viewport.peek()
+    const a = this.c.camera.worldToScreen(it)
+    const b = this.c.camera.worldToScreen({ x: it.x + it.w, y: it.y + it.h })
+    return a.x >= 0 && a.y >= 60 && b.x <= w && b.y <= h - 130
   }
 
   /**

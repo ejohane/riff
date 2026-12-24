@@ -41,6 +41,8 @@ import { CommentLayer } from './comments/ui'
 import { CommentTool } from './comments/tool'
 import { Buddy } from './buddy/buddy'
 import { Commands } from './buddy/commands'
+import { AppHost } from './apps/host'
+import { setAppServices } from './render/items/app'
 import { writeClipboardText } from './core/clipboard'
 import { clearAttr, markOn, runsOf, setMark, storedRuns, type Mark } from './core/richText'
 import { activeRich, shortcutMark, sizeStep } from './render/items/richEdit'
@@ -213,6 +215,7 @@ export class App {
     // Before the rest: while it is open, its keys come first.
     this.travel = new Travel(this.container, this)
     this.nav = new Navigator(this, this.container)
+    setAppServices(new AppHost(this))
     this.comments = new CommentLayer(this, this.container)
     if (!this.opts.bench || new URLSearchParams(location.search).has('buddy')) {
       this.buddy = new Buddy(this, this.container)

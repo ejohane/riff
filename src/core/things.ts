@@ -17,9 +17,9 @@ import type { Item, ItemType } from './board'
 
 /** What a thing takes with it, by type. Everything else belongs to the board it is on. */
 export const SHARED_KEYS: Partial<Record<ItemType, readonly string[]>> = {
-  doc: ['title'],
-  note: ['text', 'runs', 'color'],
-  app: ['title', 'html', 'state'],
+  doc: ['title', 'fields'],
+  note: ['text', 'runs', 'color', 'fields'],
+  app: ['title', 'html', 'state', 'fields'],
 }
 
 /** Only these can be on several boards: the rest is drawing, or carries files that live in one board. */

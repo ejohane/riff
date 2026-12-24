@@ -40,6 +40,8 @@ export class LiveSync {
   readonly things: TabThings
   /** Something was put on a board or taken off: where things are may have changed. */
   onPlaced: (() => void) | null = null
+  /** Another board changed, for apps that read them all. */
+  onLibraryChanged: (() => void) | null = null
 
   constructor(
     private app: App,
@@ -128,7 +130,10 @@ export class LiveSync {
         this.app.boardGone(msg.event === 'renamed' ? msg.to : null)
         return
       }
+      // What an agent does in one call is one step to undo, however close the next one is.
+      if (msg.t === 'step') return void (this.app.board.undo.captureTimeout !== Infinity && this.app.board.stopCapturing())
       if (msg.t === 'placed') return void this.onPlaced?.()
+      if (msg.t === 'library-changed') return void this.onLibraryChanged?.()
       void this.handle(msg)
     }
     ws.onclose = () => {

@@ -706,7 +706,8 @@ export class Renderer {
       const item = this.board.get(id)
       if (!item || (item.type !== 'embed' && !itemTypeOf(item)?.live)) continue
       const onScreen = boxIntersects(itemBox(item), vp)
-      const bigEnough = item.w * z >= LIVE_MIN_SCREEN_WIDTH && !this.cards.has(id)
+      // Small apps (a number, a progress bar) run for as long as they show at all: others may be wired to them.
+      const bigEnough = (item.type === 'app' || item.w * z >= LIVE_MIN_SCREEN_WIDTH) && !this.cards.has(id)
       if (id === editing) candidates.push({ id, area: Infinity })
       else if (onScreen && bigEnough) candidates.push({ id, area: item.w * item.h })
     }

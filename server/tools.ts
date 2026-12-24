@@ -91,6 +91,7 @@ export const RIFF_TOOLS: RiffTool[] = [
       text: z.string().optional(),
       type: z.enum(['shape', 'arrow', 'text', 'note', 'board', 'doc', 'embed', 'link', 'image', 'pdf', 'media', 'file', 'ink', 'custom', 'app']).optional(),
       inside: z.string().optional().describe('Only items inside this item, at any depth.'),
+      fields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe('Only items with these fields, e.g. {"status": "Doing"}; true matches any value.'),
     },
   },
   {

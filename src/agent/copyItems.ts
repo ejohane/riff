@@ -157,7 +157,7 @@ export const copyItems = (src: Board, dst: Board, ids: string[], opts: CopyOptio
 }
 
 /** The point nearest `c` where a w x h box overlaps none of `avoid` (rings of candidates, a gap apart). */
-const freeSpot = (c: Vec, w: number, h: number, avoid: Box[], within?: Box): Vec | null => {
+export const freeSpot = (c: Vec, w: number, h: number, avoid: Box[], within?: Box): Vec | null => {
   const gap = Math.max(w, h) * 0.08
   const clear = (p: Vec) => {
     const b = { x: p.x - w / 2 - gap, y: p.y - h / 2 - gap, w: w + gap * 2, h: h + gap * 2 }

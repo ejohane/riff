@@ -1,0 +1,22 @@
+<!doctype html>
+<style>
+  body { font: 13px system-ui, sans-serif; padding: 14px; }
+  b { font-size: 34px; }
+  .bar { display: flex; height: 16px; border-radius: 8px; overflow: hidden; background: #ececf0; margin: 10px 0; }
+  .bar i { transition: width .35s; }
+  p { margin: 5px 0; } .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; }
+</style>
+<b id="pct">–</b> done
+<div class="bar" id="bar"></div>
+<div id="legend"></div>
+<script>
+  // How far along whatever is wired in is.
+  const COLORS = { Done: '#30a46c', Doing: '#0b7cff', 'To do': '#c8c8cc' }
+  riff.onInputs((inputs) => {
+    const list = inputs.flatMap((i) => (Array.isArray(i.output) ? i.output : i.things ? i.things.map((t) => t.fields) : []))
+    const count = (s) => list.filter((t) => t.status === s).length
+    document.getElementById('pct').textContent = list.length ? Math.round((count('Done') / list.length) * 100) + '%' : '–'
+    document.getElementById('bar').innerHTML = Object.entries(COLORS).map(([s, c]) => `<i style="background:${c};width:${list.length ? (count(s) / list.length) * 100 : 0}%"></i>`).join('')
+    document.getElementById('legend').innerHTML = Object.entries(COLORS).map(([s, c]) => `<p><span class="dot" style="background:${c}"></span>${s} <span data-count="${s}">${count(s)}</span></p>`).join('')
+  })
+</script>

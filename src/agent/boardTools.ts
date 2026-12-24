@@ -1,3 +1,5 @@
+import { checkFields, mergeFields, type FieldValue } from '../core/fields'
+import { hasFields } from '../apps/things'
 import type { Board, Item, NewItem } from '../core/board'
 import { isCustomType, itemTypeNamed } from '../core/itemTypes'
 import { itemBox, LEGACY_BOARD_TYPE } from '../core/board'
@@ -89,6 +91,7 @@ export const summarize = (board: Board, it: Item, opts: { docText?: boolean } = 
   if (it.groupId) out.group = it.groupId
   // The same thing is on other boards: changing what it says changes it there too.
   if (it.thing) out.shared = true
+  if (it.fields && Object.keys(it.fields).length) out.fields = it.fields
   switch (it.type) {
     case 'shape':
       Object.assign(out, { kind: it.kind, text: it.text, color: it.color, fill: it.fill })
@@ -121,7 +124,7 @@ export const summarize = (board: Board, it: Item, opts: { docText?: boolean } = 
       Object.assign(out, { custom: it.custom, data: it.data })
       break
     case 'app':
-      Object.assign(out, { title: it.title, state: it.state, html: it.html.length > APP_HTML_MAX ? it.html.slice(0, APP_HTML_MAX) + `\n…(truncated: ${it.html.length} characters; replace it whole with update html)` : it.html })
+      Object.assign(out, { title: it.title, state: it.state, ...(it.output != null ? { output: it.output } : {}), html: it.html.length > APP_HTML_MAX ? it.html.slice(0, APP_HTML_MAX) + `\n…(truncated: ${it.html.length} characters; replace it whole with update html)` : it.html })
       break
     case 'embed':
       Object.assign(out, { url: it.url, title: it.title })
@@ -216,6 +219,8 @@ export interface FindInput {
   text?: string
   type?: string
   inside?: string | null
+  /** Fields it must have: a value, or true for any. */
+  fields?: Record<string, FieldValue>
 }
 
 export const findItems = (board: Board, q: FindInput) => {
@@ -225,12 +230,14 @@ export const findItems = (board: Board, q: FindInput) => {
   for (const it of board.all()) {
     if (q.type && it.type !== ((q.type as string) === LEGACY_BOARD_TYPE ? 'board' : q.type)) continue
     if (within && (!within.has(it.id) || it.id === q.inside)) continue
+    if (q.fields && !hasFields(it, q.fields)) continue
     if (needle) {
       const hay = [
         'text' in it ? it.text : '',
         it.type === 'embed' || it.type === 'link' ? it.title + ' ' + it.url + ' ' + ((it.type === 'link' && it.description) || '') : '',
         'name' in it ? it.name : '',
         it.type === 'doc' ? docMarkdown(board.docContent(it.id)) : '',
+        ...Object.values(it.fields ?? {}).map(String),
       ]
         .join(' ')
         .toLowerCase()
@@ -262,6 +269,8 @@ export type CreateOp = {
   data?: Record<string, unknown>
   /** Put it inside this board, document or embed (coordinates become that item's own). Left out while the person is inside a nested board: it goes in that board, with x, y in top-level coordinates. null: the top level. */
   parent?: Ref | null
+  /** Small facts about it: {status: 'Doing', owner: 'Priya'}. */
+  fields?: Record<string, FieldValue | null>
   x?: number
   y?: number
   w?: number
@@ -290,6 +299,8 @@ export type CreateOp = {
 export type UpdateOp = {
   op: 'update'
   id: Ref
+  /** Fields to change (null removes one); the others stay. */
+  fields?: Record<string, FieldValue | null>
   x?: number
   y?: number
   w?: number
@@ -422,6 +433,7 @@ export const applyOps = (
           if (op.dash) check(DASHES.has(op.dash), `dash must be one of ${[...DASHES].join(', ')}`)
           if (op.fill) check(FILLS.has(op.fill), `fill must be one of ${[...FILLS].join(', ')}`)
           colorOf(op.color, '#000000', op.type === 'note')
+          if (op.fields !== undefined) checkFields(op.fields)
           if (op.ref) {
             check(/^[\w-]+$/.test(op.ref), 'ref names use letters, digits, _ and -')
             check(!names.has(op.ref), `ref "${op.ref}" used twice`)
@@ -438,6 +450,7 @@ export const applyOps = (
           if (op.fill) check(FILLS.has(op.fill), `bad fill "${op.fill}"`)
           for (const e of [op.from, op.to]) if (typeof e === 'string') check(exists(e), `"${e}" not found`)
           if (op.color) colorOf(op.color, '#000000', true)
+          if (op.fields !== undefined) checkFields(op.fields)
           break
         }
         case 'move':
@@ -646,6 +659,7 @@ const create = (board: Board, op: CreateOp, resolve: (r: Ref) => string, inside:
     }
   }
   if (runs) (item! as { runs?: TextRun[] }).runs = runs
+  if (op.fields) item!.fields = mergeFields(undefined, op.fields)
   const newId = board.create(item!)
   if (op.type === 'doc' && op.markdown) setDocMarkdown(board.docContent(newId)!, op.markdown)
   return newId
@@ -690,6 +704,7 @@ const update = (board: Board, op: UpdateOp, resolve: (r: Ref) => string) => {
   if (op.startHead !== undefined) patch.startHead = op.startHead
   if (op.endHead !== undefined) patch.endHead = op.endHead
   if (op.locked !== undefined) patch.locked = op.locked
+  if (op.fields !== undefined) patch.fields = mergeFields(it.fields, op.fields)
   if (it.type === 'app') {
     if (op.html !== undefined) patch.html = String(op.html)
     if (op.state !== undefined) {

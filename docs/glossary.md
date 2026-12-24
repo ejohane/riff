@@ -36,6 +36,9 @@ The words we use for Riff, in the app, in the code, in docs and when talking to 
 | **Link** | An item can link to another item or a bookmark, at any depth. A badge on its corner names where it goes; click it to go there. |
 | **Thing** | Anything that can be connected: a note, document, labelled shape, file, nested board or root board. An item is a thing as it sits on one board. Ink, arrows and shapes without text are drawings, not things. (Proposed word.) |
 | **Shared thing** | One document, note or app that is on several boards. What it says is the same everywhere; its place, its size, and the arrows and ink around it belong to each board. "Also put on…" does it; a small number on its corner says how many places it is in. **Make separate** ends it for one of them. (Proposed word.) |
+| **App** | A small web page saved on a board, usually made by your agent: a tracker, a poll, a dashboard. It can show and change the things on your board. |
+| **Field** | A small fact about an item: status, owner, due. It shows as a label on the item, and it is how apps and agents tell things apart. (Proposed word.) |
+| **Wire** | An arrow into an app. It brings the app what is at the other end: a note, a document, a nested board, or what another app puts out. (Proposed word.) |
 | **Connection** | What joins two things, on the same board or not: an arrow, a link, a mention of the other's address or name, the same web page or file, or one sitting on the other. Riff reads connections from your boards; nothing extra is saved. (Proposed word.) |
 | **Follow connections** | X, or the button beside a selected item: the thing sits in the middle with everything it connects to around it. Zoom into any of those and it becomes the middle, for as long as you like. Zoom out to go back; Enter opens the thing on its board. |
 | **Map** | The small map of the board you are in, bottom right. Click it to go somewhere, drag its frame to pan. M shows or hides it. |

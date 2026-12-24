@@ -34,7 +34,7 @@ test('an agent makes an app; you use it; the agent sees and changes its state; u
   await page.evaluate(() => (window as any).__riff.app.board.delete((window as any).__riff.app.board.ids()))
   const id = await make()
   const el = page.locator(`[data-id="${id}"]`)
-  const app = page.frameLocator(`[data-id="${id}"] iframe`)
+  const app = page.frameLocator(`[data-id="${id}"] iframe`).frameLocator('iframe')
   await expect(app.locator('.card')).toHaveText([/Write the pricing page/, /Email beta users/])
 
   // Use it: double-click, move a card, add one.
@@ -80,7 +80,7 @@ test('an agent makes an app; you use it; the agent sees and changes its state; u
 test('an app is locked in: no network, no Riff page, no other boards', async ({ page }) => {
   await open(page, dev)
   const id = await make()
-  const app = page.frameLocator(`[data-id="${id}"] iframe`)
+  const app = page.frameLocator(`[data-id="${id}"] iframe`).frameLocator('iframe')
   await expect(app.locator('.card')).toHaveCount(2)
   const frame = page.locator(`[data-id="${id}"] iframe`)
   expect(await frame.getAttribute('sandbox')).toBe('allow-scripts allow-forms allow-modals')
@@ -135,7 +135,7 @@ test('no way out: not through a <header>, a form or a page change', async ({ pag
 </script>`
     const r = await dev.tool('apply_ops', { board: 'mold', ops: [{ op: 'create', ref: 'k', type: 'app', title: 'Tricky', x: 0, y: 0, html, state: {} }], show: true })
     const id = r.created.k
-    const app = page.frameLocator(`[data-id="${id}"] iframe`)
+    const app = page.frameLocator(`[data-id="${id}"] iframe`).frameLocator('iframe')
     await expect(app.locator('header')).toHaveText('Tricky')
     // The policy is in the real head, even though the app starts with <header>.
     expect(await app.locator('head meta[http-equiv="Content-Security-Policy"]').count()).toBe(1)
@@ -144,13 +144,13 @@ test('no way out: not through a <header>, a form or a page change', async ({ pag
     expect(await app.locator('body').evaluate(() => typeof (window as any).RTCPeerConnection)).toBe('undefined')
     await page.waitForTimeout(500)
     expect(hits).toEqual([])
-    // Browsers give a page no way to stop a frame navigating itself, so that one request
-    // can go out (a known limit, in the README). Riff notices and stops the app.
+    // Going to another address is refused before anything is sent, and Riff stops the app.
     await app.locator('body').evaluate(() => (window as any).tryLeave()).catch(() => {})
     // Leaving its page stops the app.
     await expect(page.locator(`[data-id="${id}"] iframe`)).toHaveCount(0)
     await expect(page.locator(`[data-id="${id}"]`)).toContainText('was stopped')
-    expect(hits.filter((h) => !h.startsWith('/leave'))).toEqual([])
+    await page.waitForTimeout(300)
+    expect(hits).toEqual([])
     // New HTML from the agent starts it again.
     await dev.tool('apply_ops', { board: 'mold', ops: [{ op: 'update', id, html: '<p id="ok">Fixed</p>' }] })
     await expect(app.locator('#ok')).toHaveText('Fixed')

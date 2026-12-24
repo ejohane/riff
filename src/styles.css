@@ -534,6 +534,10 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 .riff-app-bar { height: 28px; flex: none; padding: 0 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #3a3a3c; background: #ececf0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .riff-app-bar::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #8e4ec6; flex: none; }
 .riff-app-bar[data-error]::after { content: '⚠'; color: #e5484d; margin-left: auto; }
+.riff-app-ask { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; background: #fff7e0; color: #5c4400; border-bottom: 1px solid rgba(0,0,0,0.06); }
+.riff-viewport[data-tool='select'] .riff-app-ask button { pointer-events: auto; }
+.riff-app-ask button { all: unset; margin-left: auto; padding: 3px 10px; border-radius: 6px; background: #1d1d1f; color: #fff; font-weight: 600; cursor: pointer; }
+.riff-app-ask button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .riff-app-body { position: relative; flex: 1; }
 .riff-app-body iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; pointer-events: none; }
 .riff-app.editing iframe { pointer-events: auto; }
