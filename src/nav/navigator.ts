@@ -4,6 +4,12 @@ import { canDive, itemTypeOf } from '../core/itemTypes'
 import { MAX_ZOOM, MIN_ZOOM, type CameraState } from '../core/camera'
 import { itemBox, type Item } from '../core/board'
 import { boxContainsBox, clamp, type Box } from '../core/geom'
+import { RIFF_LINK, parseItemLink } from '../agent/libraryTools'
+import type { Ref, Thing } from '../graph/graph'
+import { LinkMenu } from './linkMenu'
+import { LinkHover } from './linkHover'
+import { LinkedFrom } from './linkedFrom'
+import { docUi, linkUi } from '../doc/shared'
 import { BOOKMARK_LINK, Bookmarks, type Bookmark } from './bookmarks'
 import { easeInOut, flight, flightMs, type View } from './flight'
 import { itemTitle } from './search'
@@ -22,6 +28,8 @@ interface Place {
   label: string
   /** Set when the place is on another board. */
   board?: string
+  /** `focus` was open as a page. */
+  page?: boolean
 }
 
 /** Left in the tab's session when a jump opens another board (a page load): where to land, and the way back. */
@@ -29,6 +37,8 @@ const ARRIVING = 'riff:arriving'
 interface Arriving {
   board: string
   at?: Place
+  /** A document to open as a page. */
+  page?: string
   history: Place[]
 }
 
@@ -53,6 +63,7 @@ export class Navigator {
   readonly finder: Finder
   readonly minimap: Minimap
   readonly links: LinkBadges
+  readonly linkedFrom: LinkedFrom
   private history: Place[] = []
   private backEl: HTMLButtonElement
   private backTimer = 0
@@ -70,6 +81,16 @@ export class Navigator {
     this.links = new LinkBadges(container, this)
     new FieldChips(container, this)
     this.shared = new SharedBadges(container, this)
+    this.linkedFrom = new LinkedFrom(container, this)
+    linkUi.menu = new LinkMenu(this)
+    new LinkHover(container, this)
+    docUi.linkName = async (href) => {
+      const ref = parseItemLink(href)
+      const t = ref && (await this.find({ board: ref.board, id: ref.id ?? '' }))
+      return t ? (t.board === app.boardName || !t.id ? t.title : `${t.title} · ${t.board}`) : null
+    }
+    docUi.follow = (href) => void this.follow(href)
+    app.input.onLink = (href) => void this.follow(href)
     if (app.live) app.live.onPlaced = this.shared.refresh
 
     this.backEl = document.createElement('button')
@@ -125,7 +146,7 @@ export class Navigator {
 
   private here(): Place {
     const focus = this.app.state.focus.peek()
-    return { focus, cam: { ...this.app.camera.state.peek() }, label: this.placeLabel(focus) }
+    return { focus, cam: { ...this.app.camera.state.peek() }, label: this.placeLabel(focus), ...(focus && this.app.state.page.peek() === focus ? { page: true } : {}) }
   }
 
   private record() {
@@ -143,10 +164,12 @@ export class Navigator {
     }
     this.backEl.innerHTML = `${NAV_ICONS.back}<span></span><kbd>${navigator.platform.includes('Mac') ? '⌥' : 'Alt+'}←</kbd>`
     this.backEl.querySelector('span')!.textContent = `Back to ${last.label}`
-    this.backEl.title = `Back to where you were (Alt+←)`
+    const page = !!this.app.state.page.peek()
+    this.backEl.querySelector('kbd')!.hidden = page
+    this.backEl.title = page ? 'Back to where you were' : 'Back to where you were (Alt+←)'
     this.backEl.hidden = false
-    // It stays a while, then gets out of the way; Alt+← still works.
-    this.backTimer = window.setTimeout(() => (this.backEl.hidden = true), 9000)
+    // It stays a while, then gets out of the way; Alt+← still works. On a page those keys move by words, so there it stays.
+    this.backTimer = window.setTimeout(() => (this.app.state.page.peek() ? this.showBack() : (this.backEl.hidden = true)), 9000)
   }
 
   /** Back to where you were before the last jump. */
@@ -157,11 +180,25 @@ export class Navigator {
       this.openBoard({ board: p.board, at: p, history: this.history })
       return true
     }
-    this.app.setFocus(p.focus && this.app.board.has(p.focus) ? p.focus : null)
-    this.app.state.select([])
-    this.flyTo(p.cam)
+    this.returnTo(p)
     this.showBack()
     return true
+  }
+
+  private returnTo(p: Place) {
+    const focus = p.focus && this.app.board.has(p.focus) ? p.focus : null
+    if (p.page && focus) return this.openPage(focus)
+    this.app.setFocus(focus)
+    this.app.state.select([])
+    this.flyTo(p.cam)
+  }
+
+  /** Open a document as a page, from wherever you are. */
+  private openPage(id: string) {
+    const around = this.app.board.ancestors(id).find((a) => canDive(a))
+    this.app.setFocus(around?.id ?? null)
+    this.app.diveInto(id)
+    this.showBack()
   }
 
   /** Open another board in this tab, at an item or a place, with the way back kept. */
@@ -177,8 +214,34 @@ export class Navigator {
   }
 
   /** Go to an item on another board, or to the board itself. */
-  goToBoard(board: string, item?: string) {
-    this.openBoard({ board, history: [...this.history, this.here()].slice(-40) }, item)
+  goToBoard(board: string, item?: string, page = false) {
+    this.openBoard({ board, history: [...this.history, this.here()].slice(-40), ...(page && item ? { page: item } : {}) }, item)
+  }
+
+  /** Where a thing on any board is now, and what it says. Null when it is gone. */
+  async find(ref: Ref): Promise<Thing | null> {
+    const { app } = this
+    return (await app.boards?.around([ref], { name: app.boardName, board: app.board }, 1).catch(() => null))?.[0]?.thing ?? null
+  }
+
+  /** Go to a thing on any board. From an open page, a document opens as a page too: reading goes on. */
+  async goToRef(ref: Ref) {
+    const { app } = this
+    const reading = !!app.state.page.peek()
+    const here = ref.board === app.boardName && ref.id && app.board.has(ref.id)
+    const t = here ? { ...ref, type: app.board.get(ref.id)!.type } : ((await this.find(ref)) ?? (app.board.has(ref.id) ? { board: app.boardName, id: ref.id, type: app.board.get(ref.id)!.type } : null))
+    if (!t) return void this.toast('What this linked to has been deleted')
+    const page = reading && t.type === 'doc'
+    if (t.board !== app.boardName) return this.goToBoard(t.board, t.id || undefined, page)
+    if (!t.id) {
+      this.record()
+      app.setFocus(null)
+      app.zoomToFit()
+    } else if (page) {
+      if (app.state.focus.peek() === t.id) return
+      this.record()
+      this.openPage(t.id)
+    } else this.goToItem(t.id)
   }
 
   /** Just opened by a jump from another board: pick up the way back, and land where Back left from. */
@@ -193,9 +256,12 @@ export class Navigator {
     if (!a || a.board !== this.app.boardName) return false
     this.history = a.history
     this.showBack()
+    if (a.page && this.app.board.get(a.page)?.type === 'doc') {
+      this.openPage(a.page)
+      return true
+    }
     if (!a.at) return false
-    this.app.setFocus(a.at.focus && this.app.board.has(a.at.focus) ? a.at.focus : null)
-    this.flyTo(a.at.cam)
+    this.returnTo(a.at)
     return true
   }
 
@@ -273,10 +339,32 @@ export class Navigator {
     return true
   }
 
-  /** Follow a link: an item id, or `bookmark:<id>`. */
+  /** Follow a link: an item id, `bookmark:<id>`, or `riff://<board>/<id>` for a thing on any board. */
   follow(link: string) {
+    const ref = parseItemLink(link)
+    if (ref) return void this.goToRef({ board: ref.board, id: ref.id ?? '' })
     if (link.startsWith(BOOKMARK_LINK)) return this.goToBookmark(link.slice(BOOKMARK_LINK.length))
     return this.goToItem(link)
+  }
+
+  /** Names of what links to other boards lead to, asked for once and again when a board changes. */
+  private farNames = new Map<string, { label: string; missing: boolean }>()
+  forgetNames() {
+    this.farNames.clear()
+  }
+
+  private farTarget(link: string) {
+    let t = this.farNames.get(link)
+    if (!t) {
+      const ref = parseItemLink(link)!
+      this.farNames.set(link, (t = { label: ref.board, missing: false }))
+      void this.find({ board: ref.board, id: ref.id ?? '' }).then((f) => {
+        if (this.farNames.get(link) !== t) return
+        this.farNames.set(link, f ? { label: f.title, missing: false } : this.app.boards ? { label: 'Deleted item', missing: true } : t!)
+        this.links.refresh()
+      })
+    }
+    return t
   }
 
   /** What a link points at, for its badge. */
@@ -285,6 +373,7 @@ export class Navigator {
       const b = this.bookmarks.get(link.slice(BOOKMARK_LINK.length))
       return { label: b?.name ?? 'Deleted bookmark', kind: 'bookmark', missing: !b }
     }
+    if (link.startsWith(RIFF_LINK)) return { ...this.farTarget(link), kind: 'item' }
     const it = this.app.board.get(link)
     return { label: it ? itemTitle(this.app.board, it) : 'Deleted item', kind: 'item', missing: !it }
   }
@@ -297,11 +386,11 @@ export class Navigator {
     this.finder.open('link')
   }
 
-  linkSelection(target: string) {
+  linkSelection(target: string, name = this.linkTarget(target).label) {
     const items = this.app.selectedItems().filter((i) => i.id !== target)
     if (!items.length) return
     this.app.commit(new Map(items.map((i) => [i.id, { link: target }])))
-    this.toast(`Linked to ${this.linkTarget(target).label}`)
+    this.toast(`Linked to ${name}`)
   }
 
   unlinkSelection() {

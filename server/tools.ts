@@ -37,6 +37,8 @@ export const RIFF_GUIDE =
   'The library holds all of the person\'s boards and you can read every one of them, but only change the board they are on (it is read only across boards). ' +
   'list_boards with outline: true gives each board\'s outline; search_boards searches every board at once by words, so send several phrasings (synonyms, singular and plural, related terms); ' +
   'follow_connections walks from an item or board to what it connects to, on every board: arrows, links, mentions; ' +
+  'to see what links to a note, call it with kinds ["link","mention"]: each one found has the words around the link (says), and says whether it points in or out; ' +
+  'link things you write to what they are about, as [words](riff://<board>/<item id>) in the markdown of a document or note: links are how the person\'s notes hang together, on any board; ' +
   'read_board and find_items read any board by name; copy_items brings items from another board onto the one they are on, as copies or (shared: true) as the same thing on both. ' +
   'When you answer with something from a board, link it as [short label](riff://<board>/<item id>) (search hits carry it as cite) so the person can click to fly there. ' +
   'The person can also leave comments on the board: list_comments shows them, reply_comment answers one. ' +
@@ -116,7 +118,7 @@ export const RIFF_TOOLS: RiffTool[] = [
       'Start at a thing (a note, document, labelled shape, file, nested board or whole board) and walk what it connects to, on every board: arrows (with their words), links, ' +
       'mentions of it, its name in other text, the same web page or file elsewhere, and what it sits on or holds. ' +
       'Use it for questions like "what does the launch depend on?" or "where else does this come up?"; use search_boards to find where to start. ' +
-      'Nearest first, strongest connection first. Each result says how it is connected, how many connections it has itself, and has a cite link. Changes nothing.',
+      'Nearest first, strongest connection first. Each result says how it is connected (for links in text, also the line the link is in), how many connections it has itself, and has a cite link. Changes nothing.',
     input: {
       board: boardArg,
       id: z.string().optional().describe('The item to start from. Leave out to start from the board itself.'),

@@ -131,8 +131,15 @@ export class InputManager {
     return !!t?.closest?.('.riff-doc ul[data-type="taskList"] > li > label')
   }
 
+  /** A click on a link to something in Riff, in text on the board or in a document. */
+  onLink?: (href: string) => void
+  private link: { href: string; x: number; y: number } | null = null
+
   private down(e: PointerEvent) {
     if (this.insideEditing(e) || this.onDocCheckbox(e)) return
+    // Pressing a link can still be the start of a drag: it is followed on letting go in the same spot.
+    const href = e.button === 0 && !e.shiftKey && this.state.tool.peek() === 'select' ? (e.target as HTMLElement | null)?.closest?.('.riff-item a[href^="riff:"]')?.getAttribute('href') : null
+    this.link = href ? { href, x: e.clientX, y: e.clientY } : null
     // Clicking the margin of an open page keeps you writing, like any document editor.
     const page = this.state.page.peek()
     if (page && this.state.editing.peek() === page && this.state.tool.peek() === 'select' && e.button === 0 && e.pointerType !== 'touch') {
@@ -316,6 +323,9 @@ export class InputManager {
       this.toolPointer = null
       if (cancelled) this.getTool().cancel()
       else this.getTool().onPointerUp(this.info(e))
+      const l = this.link
+      this.link = null
+      if (l && !cancelled && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 5) this.onLink?.(l.href)
     }
   }
 

@@ -53,6 +53,7 @@ export const DOC_BLOCKS: DocBlock[] = [
   { id: 'quote', label: 'Quote', hint: '>', icon: DOC_ICONS.quote, keywords: 'blockquote callout', run: (c) => c.toggleBlockquote(), active: (e) => e.isActive('blockquote') },
   { id: 'code', label: 'Code block', hint: '```', icon: DOC_ICONS.code, keywords: 'code snippet pre fence', run: (c) => c.toggleCodeBlock(), active: (e) => e.isActive('codeBlock') },
   { id: 'table', label: 'Table', hint: '', icon: DOC_ICONS.table, keywords: 'grid rows columns spreadsheet', run: (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }), active: (e) => e.isActive('table') },
+  { id: 'thing', label: 'Link to a note', hint: '[[', icon: DOC_ICONS.link, keywords: 'link reference mention page document board', run: (c) => c.insertContent('[[') },
   { id: 'divider', label: 'Divider', hint: '---', icon: DOC_ICONS.divider, keywords: 'horizontal rule line separator hr', run: (c) => c.setHorizontalRule() },
 ]
 

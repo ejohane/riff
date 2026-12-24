@@ -14,6 +14,8 @@
  * - `on`: one sits on (or inside) the other
  * - `also`: it is the same thing, on another board (or twice on one)
  *
+ * Links and mentions find what they point to after its board is renamed.
+ *
  * Nothing here is saved: it is worked out from the boards and always agrees
  * with them. Pure, so it runs the same in the browser, on Riff's server and in tests.
  */
@@ -21,6 +23,8 @@ import type { Board, Item } from '../core/board'
 import { docMarkdown } from '../agent/docText'
 import { RIFF_LINK, itemLink, parseItemLink } from '../agent/libraryTools'
 import { itemText, itemTitle } from '../nav/search'
+import { runsOf, toMarkdown } from '../core/richText'
+import { formerNames } from '../core/names'
 
 /** A thing, by where it is. An empty `id` is the root board itself. */
 export interface Ref {
@@ -48,6 +52,20 @@ export interface Reason {
   dir: 'out' | 'in' | 'both'
   /** What an arrow says. */
   label?: string
+  /** The line of text a link or mention is in. */
+  says?: string
+}
+
+/** Something that refers to a thing, and the words around where it does. */
+export interface Backlink {
+  thing: Thing
+  says: string
+}
+export interface Backlinks {
+  /** Links made on purpose: in text, or "Link to…". */
+  links: Backlink[]
+  /** Text that only says its name. */
+  names: Backlink[]
 }
 
 export interface Neighbour {
@@ -91,6 +109,13 @@ interface Edge {
   both?: boolean
   label?: string
 }
+interface Mention {
+  from: string
+  board: string
+  to: string
+  kind: 'mention' | 'link'
+  says?: string
+}
 /** What one board adds to the graph. Kept until that board changes. */
 interface Part {
   /** Whose names its things say, kept while the set of names stays the same: finding them is most of the work. */
@@ -98,7 +123,7 @@ interface Part {
   entries: Map<string, Entry>
   edges: Edge[]
   /** Links in text, to any board. An empty board means this one. */
-  mentions: { from: string; board: string; to: string }[]
+  mentions: Mention[]
   /** Web pages and files, by address or content hash. */
   shows: { id: string; what: string }[]
 }
@@ -138,6 +163,22 @@ export const linksIn = (text: string): Ref[] => {
   return out.filter((r) => r.board)
 }
 
+/** A line of markdown as it reads: link words without their addresses, no list or heading signs. */
+const plainLine = (l: string) =>
+  l
+    .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+\.\s+)+/, '')
+    .replace(/\[((?:\\.|[^[\]\\])*)\]\([^)\s]*\)/g, '$1')
+    .replace(/<\/?(?:u|span)\b[^>]*>/g, '')
+    .replace(/(?<!\\)(?:\*\*|~~|==|`|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}]))/gu, '')
+    .replace(/\\([\\`*_~=<[\]])/g, '$1')
+    .trim()
+/** A long line cut down around a phrase in it. */
+const around = (line: string, phrase: string, n = 180) => {
+  if (line.length <= n) return line
+  const from = Math.max(0, Math.min(line.toLowerCase().indexOf(phrase.toLowerCase()) - Math.floor(n / 3), line.length - n))
+  return (from ? '…' : '') + line.slice(from, from + n).trim() + (from + n < line.length ? '…' : '')
+}
+
 /** Names worth spotting in text. Short or stock ones would connect everything to everything. */
 const STOCK = new Set(['new board', 'untitled', 'untitled board', 'untitled document', 'board', 'document', 'default', 'notes'])
 const nameKey = (title: string): string | undefined => {
@@ -169,8 +210,13 @@ const readPart = (board: Board): Part => {
       name: it.type === 'doc' || it.type === 'board' ? nameKey(title) : undefined,
     })
     // A document's links can hide behind other words, so read it as markdown.
-    const linked = linksIn(it.type === 'doc' ? docMarkdown(board.docContent(it.id)) : text)
-    for (const l of linked) part.mentions.push({ from: it.id, board: l.board, to: l.id })
+    const written = it.type === 'doc' ? docMarkdown(board.docContent(it.id)) : 'runs' in it && it.runs ? toMarkdown(runsOf(it)) : text
+    if (/riff:\/\/|[?&]board=/.test(written))
+      for (const l of written.split('\n')) {
+        const links = linksIn(l)
+        const says = links.length ? plainLine(l) : ''
+        for (const to of links) part.mentions.push({ from: it.id, board: to.board, to: to.id, kind: 'mention', says: around(says, /\[((?:\\.|[^[\]\\])*)\]\(/.exec(l)?.[1] ?? '') })
+      }
     if (it.type === 'link' || it.type === 'embed') {
       const page = pageKey(it.url)
       if (page) part.shows.push({ id: it.id, what: 'page ' + page })
@@ -199,6 +245,9 @@ const readPart = (board: Board): Part => {
       .reverse()
     part.edges.push({ from: it.id, to: holder(it), kind: 'on' })
     if (it.link && part.entries.has(it.link)) part.edges.push({ from: it.id, to: it.link, kind: 'link' })
+    // "Link to…" something on another board.
+    const far = it.link ? parseItemLink(it.link) : null
+    if (far) part.mentions.push({ from: it.id, board: far.board, to: far.id ?? '', kind: 'link' })
   }
   return part
 }
@@ -224,9 +273,13 @@ const namesIn = (hay: string, byFirstWord: Map<string, { name: string; keys: str
 export class Graph {
   private parts = new WeakMap<Board, Part>()
   private watched = new WeakSet<Board>()
-  private now: { name: string; part: Part }[] = []
+  private now: { name: string; part: Part; board: Board }[] = []
   private adj = new Map<string, { to: string; r: Reason }[]>()
   private at = new Map<string, { board: string; e: Entry }>()
+  /** Where an item is by its id alone, for links whose board has another name now. */
+  private byId = new Map<string, string>()
+  /** Board names as people and links may write them (lower case, names they had before) to what they are now. */
+  private boardNames = new Map<string, string>()
 
   private part(board: Board): Part {
     let p = this.parts.get(board)
@@ -243,7 +296,7 @@ export class Graph {
 
   /** Take in the boards as they are now. Only boards that changed are read again. */
   update(boards: GraphBoard[]) {
-    const next = boards.map((b) => ({ name: b.name, part: this.part(b.board) }))
+    const next = boards.map((b) => ({ name: b.name, board: b.board, part: this.part(b.board) }))
     if (next.length === this.now.length && next.every((n, i) => n.name === this.now[i].name && n.part === this.now[i].part)) return this
     this.now = next
     this.join()
@@ -254,12 +307,14 @@ export class Graph {
     const { at, adj } = this
     at.clear()
     adj.clear()
-    const boardNames = new Map(this.now.map((n) => [n.name.toLowerCase(), n.name]))
-    const add = (a: string, b: string, kind: Kind, both = false, label?: string) => {
+    this.byId.clear()
+    // A name a board has now beats one another board used to have.
+    this.boardNames = new Map([...this.now.flatMap((n) => formerNames(n.board.doc).map((f) => [f.toLowerCase(), n.name] as const)), ...this.now.map((n) => [n.name.toLowerCase(), n.name] as const)])
+    const add = (a: string, b: string, kind: Kind, both = false, label?: string, says?: string) => {
       if (a === b || !at.has(a) || !at.has(b)) return
       const put = (x: string, y: string, dir: Reason['dir']) => {
         const list = adj.get(x)
-        const v = { to: y, r: { kind, dir, ...(label ? { label } : {}) } }
+        const v = { to: y, r: { kind, dir, ...(label ? { label } : {}), ...(says ? { says } : {}) } }
         list ? list.push(v) : adj.set(x, [v])
       }
       put(a, b, both ? 'both' : 'out')
@@ -278,6 +333,7 @@ export class Graph {
       for (const e of part.entries.values()) {
         const k = refKey({ board: name, id: e.id })
         at.set(k, { board: name, e })
+        if (!this.byId.has(e.id)) this.byId.set(e.id, k)
         named(e.name, k)
       }
     }
@@ -295,7 +351,7 @@ export class Graph {
     for (const { name, part } of this.now) {
       const key = (id: string) => refKey({ board: name, id })
       for (const e of part.edges) add(key(e.from), key(e.to), e.kind, e.both, e.label)
-      for (const m of part.mentions) add(key(m.from), refKey({ board: boardNames.get(m.board.toLowerCase()) ?? m.board, id: m.to }), 'mention')
+      for (const m of part.mentions) add(key(m.from), refKey(this.resolve({ board: m.board, id: m.to })), m.kind, false, undefined, m.says)
       for (const s of part.shows) {
         const l = shown.get(s.what)
         l ? l.push(key(s.id)) : shown.set(s.what, [key(s.id)])
@@ -340,6 +396,71 @@ export class Graph {
     return this.at.has(refKey(ref))
   }
 
+  /** Where a link leads now: its board may have been renamed since it was written. The same ref when nothing is known. */
+  resolve(ref: Ref): Ref {
+    if (this.at.has(refKey(ref))) return ref
+    const now = { board: this.boardNames.get(ref.board.toLowerCase()) ?? ref.board, id: ref.id }
+    if (this.at.has(refKey(now))) return now
+    const k = ref.id ? this.byId.get(ref.id) : undefined
+    return k ? { board: this.at.get(k)!.board, id: ref.id } : ref
+  }
+
+  /** This thing everywhere it is: a shared thing is linked to when any one of its places is. */
+  private everywhere(key: string): string[] {
+    const own = this.at.get(key)?.e.thing
+    return own ? [key, ...(this.adj.get(key) ?? []).filter((a) => a.r.kind === 'also').map((a) => a.to)] : [key]
+  }
+
+  /** What refers to a thing, each once, those on its own board first. */
+  private referrers(key: string, board: string) {
+    const own = new Set(this.everywhere(key))
+    const found = new Map<string, { k: string; board: string; r: Reason }>()
+    for (const o of own)
+      for (const { to, r } of this.adj.get(o) ?? []) {
+        if (r.dir !== 'in' || own.has(to) || (r.kind !== 'link' && r.kind !== 'mention' && r.kind !== 'name')) continue
+        const src = this.at.get(to)!
+        const id = src.e.thing ?? to
+        const had = found.get(id)
+        const better = !had || (had.r.kind === 'name' && r.kind !== 'name') || ((had.r.kind === 'name') === (r.kind === 'name') && had.board !== board && src.board === board)
+        if (better) found.set(id, { k: to, board: src.board, r })
+      }
+    return [...found.values()].sort((a, b) => Number(b.board === board) - Number(a.board === board) || a.board.localeCompare(b.board))
+  }
+
+  /** What links to a thing, from any board, with the words around each link; and what only says its name. */
+  backlinks(at: Ref, max = 60): Backlinks {
+    const ref = this.resolve(at)
+    const key = refKey(ref)
+    const out: Backlinks = { links: [], names: [] }
+    if (!this.at.has(key)) return out
+    const name = this.at.get(key)!.e.title
+    for (const { k, board, r } of this.referrers(key, ref.board)) {
+      const list = r.kind === 'name' ? out.names : out.links
+      if (list.length >= max) continue
+      const { e } = this.at.get(k)!
+      list.push({ thing: this.thing({ board, id: e.id })!, says: r.says ?? (r.kind === 'name' ? this.lineWith(board, e.id, name) : '') })
+    }
+    return out
+  }
+
+  private lineWith(board: string, id: string, name: string) {
+    const b = this.now.find((n) => n.name === board)?.board
+    const it = b?.get(id)
+    if (!b || !it) return ''
+    const line = itemText(b, it).split('\n').find((l) => l.toLowerCase().replace(/\s+/g, ' ').includes(name.toLowerCase()))
+    return line ? around(line.trim(), name) : ''
+  }
+
+  /** How many things link to each item of a board, for those that have any. */
+  linkedOn(board: string): Record<string, number> {
+    const out: Record<string, number> = {}
+    for (const e of this.now.find((n) => n.name === board)?.part.entries.values() ?? []) {
+      const n = this.referrers(refKey({ board, id: e.id }), board).filter((f) => f.r.kind !== 'name').length
+      if (n) out[e.id] = n
+    }
+    return out
+  }
+
   /** Why each neighbour is one, merged per neighbour. */
   private nearKeys(key: string) {
     const out = new Map<string, Reason[]>()
@@ -352,7 +473,8 @@ export class Graph {
     return out
   }
 
-  thing(ref: Ref): Thing | null {
+  thing(at: Ref): Thing | null {
+    const ref = this.resolve(at)
     const f = this.at.get(refKey(ref))
     if (!f) return null
     const { e } = f
@@ -363,7 +485,8 @@ export class Graph {
    * A thing and what it connects to, strongest first: what you drew or linked,
    * then what Riff noticed, then what it sits on and what sits on it.
    */
-  around(ref: Ref, opts: { limit?: number; from?: number; kinds?: Kind[] } = {}): Around | null {
+  around(at: Ref, opts: { limit?: number; from?: number; kinds?: Kind[] } = {}): Around | null {
+    const ref = this.resolve(at)
     const thing = this.thing(ref)
     if (!thing) return null
     const kinds = opts.kinds?.length ? new Set(opts.kinds) : null
@@ -398,7 +521,8 @@ export class Graph {
   }
 
   /** Walk outwards from a thing, for agents: every thing within `steps`, each with how it was reached. */
-  walk(ref: Ref, opts: { steps?: number; kinds?: Kind[]; limit?: number } = {}) {
+  walk(at: Ref, opts: { steps?: number; kinds?: Kind[]; limit?: number } = {}) {
+    const ref = this.resolve(at)
     const start = this.thing(ref)
     if (!start) return null
     const steps = Math.min(4, Math.max(1, opts.steps ?? 1))
@@ -450,6 +574,7 @@ export const describeWalk = (w: NonNullable<ReturnType<Graph['walk']>>) => ({
     step: f.step,
     ...line(f.thing),
     ...(f.thing.text ? { text: clip(f.thing.text, 160) } : {}),
+    ...((says) => (says ? { says } : {}))(f.why.find((r) => r.says)?.says),
     how: f.why.map((r) => (r.kind === 'arrow' ? `arrow ${r.dir === 'out' ? 'to it' : r.dir === 'in' ? 'from it' : 'between them'}${r.label ? `: "${r.label}"` : ''}` : reasonText(r))),
     ...(f.step > 1 ? { via: { board: f.via.board, id: f.via.id, title: f.via.title } } : {}),
     connections: f.thing.links,

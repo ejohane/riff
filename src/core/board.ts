@@ -40,7 +40,8 @@ export interface ItemBase {
    */
   s?: number
   /**
-   * Where this item links to: another item's id, or `bookmark:<id>`.
+   * Where this item links to: another item's id, `bookmark:<id>`,
+   * or `riff://<board>/<id>` for something on another board.
    * Following the link takes you there, through any nested boards.
    */
   link?: string | null

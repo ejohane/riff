@@ -120,6 +120,17 @@ Put a document, note or app on another board and it is the same one, not a copy:
 
 Your agent can do the same (`copy_items` with `shared: true`) and an edit it makes to a shared thing shows everywhere. What shared things say is kept in `.things` in your boards folder, so keep that folder with your boards. This needs Riff's server (the dev server or `npm start`).
 
+## Linked notes
+
+Type `[[` anywhere you write (a document, a note, a shape, plain text) and a few letters of a name. The list finds things on this board and every other one; Enter links to the one you pick. No such thing yet? Pick **New document** and it's made beside the one you're writing in. `[[Name]]` typed out in full does the same without the list.
+
+- **Follow a link** by clicking it. A document on another board opens as a page, and Back brings you to where you were. Rest on a link to see what it says there.
+- **Linked from.** A thing that others link to has a small count on its corner. Click it for the list, from every board, each with the sentence the link is in. Beside a document open as a page the list is simply there, along with places that only say its name.
+- **Link words you already wrote**: select them and press Cmd+K in a document, then type a name or paste an address. To link a whole item, right-click it, **Link to…**.
+- Links keep working when the thing moves on its board, or its board gets a new name.
+
+Your agent makes the same links (`[words](riff://<board>/<id>)` in anything it writes) and finds what links to a thing with `follow_connections`. What other boards link here needs Riff's server or boards kept in this browser.
+
 ## Follow connections
 
 Press **X** on anything (or the button beside a selected item, or right-click, **Follow connections**). It moves to the middle, with everything it connects to around it, from every board: arrows and what they say, links, places that mention it by name or address, the same page or file elsewhere, and what it sits on. Around each of those is what *it* connects to.

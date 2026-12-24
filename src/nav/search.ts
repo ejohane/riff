@@ -184,6 +184,7 @@ const snippetOf = (line: string, terms: string[], width = 90): { text: string; m
 export const searchBoard = (board: Board, query: string, limit = 50, cache?: SearchCache): SearchHit[] => {
   const terms = queryTerms(query)
   if (!terms.length) return []
+  const phrase = norm(query).trim().replace(/\s+/g, ' ')
   const hits: SearchHit[] = []
   for (const it of board.all()) {
     let entry = cache?.get(it.id)
@@ -209,6 +210,8 @@ export const searchBoard = (board: Board, query: string, limit = 50, cache?: Sea
         score += isWordStart(hay, bi) ? 20 : 8
       }
     }
+    // The words together, in this order, beat the same words here and there; exactly this name beats everything.
+    if (terms.length > 1) score += lt.trim() === phrase ? 60 * terms.length : lt.includes(phrase) ? 30 : 0
     if (it.type === 'board') score += 12
     else if (it.type === 'doc') score += 6
     const path = itemPath(board, it.id)

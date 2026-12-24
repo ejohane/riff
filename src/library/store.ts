@@ -14,7 +14,8 @@ import * as Y from 'yjs'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import { Board } from '../core/board'
 import { byRelevance, searchOtherBoards, type BoardHit, type OtherBoard } from '../nav/everywhere'
-import { Graph, type Around, type Ref } from '../graph/graph'
+import { Graph, type Around, type Backlinks, type Ref } from '../graph/graph'
+import { rememberName } from '../core/names'
 import type { ThingQuery, ThingRow } from '../apps/things'
 import { checkBoardName } from './names'
 import { viaParam } from '../sync/via'
@@ -251,9 +252,25 @@ export class Library {
       const r = await this.server<{ around: (Around | null)[] }>(undefined, `/graph?${new URLSearchParams({ refs: JSON.stringify(refs.map((x) => [x.board, x.id])), limit: String(limit), from: String(from) })}`).catch(() => null)
       if (r) return r.around
     }
+    const graph = await this.localGraph(here)
+    return refs.map((r) => graph.around(r, { limit, from }))
+  }
+
+  private async localGraph(here: { name: string; board: Board }) {
     const others = (await Promise.all((await localNames()).filter((n) => n !== here.name).map((n) => this.copy(n)))).filter((b) => b !== null)
-    this.graph.update([here, ...others])
-    return refs.map((r) => this.graph.around(r, { limit, from }))
+    return this.graph.update([here, ...others])
+  }
+
+  /** What links to a thing, from any board. */
+  async linksTo(ref: Ref, here: { name: string; board: Board }): Promise<Backlinks> {
+    const r = this.hosted ? await this.server<Backlinks>(undefined, `/links?${new URLSearchParams({ board: ref.board, id: ref.id })}`).catch(() => null) : null
+    return r ?? (await this.localGraph(here)).backlinks(ref)
+  }
+
+  /** How many things link to each item on the board you are on, for those that have any. */
+  async linkCounts(here: { name: string; board: Board }): Promise<Record<string, number>> {
+    const r = this.hosted ? await this.server<{ counts: Record<string, number> }>(undefined, `/links?${new URLSearchParams({ board: here.name })}`).catch(() => null) : null
+    return r?.counts ?? (await this.localGraph(here)).linkedOn(here.name)
   }
 
   /** Every place each of these shared things is. */
@@ -300,7 +317,11 @@ export class Library {
     // The browser's copy moves with it, so it never brings the old name back.
     const bytes = await readLocal(from)
     if (bytes) {
-      await writeLocal(to, bytes)
+      const doc = new Y.Doc()
+      Y.applyUpdate(doc, bytes)
+      if (!this.hosted) rememberName(doc, from)
+      await writeLocal(to, Y.encodeStateAsUpdate(doc))
+      doc.destroy()
       await deleteLocal(from)
     }
     moveRecent(from, to)

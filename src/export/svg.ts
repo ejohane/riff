@@ -176,14 +176,14 @@ const richLine = (runs: readonly TextRun[], start: number, end: number, size: nu
     pos += r.t.length
     if (a >= b) continue
     const t = esc(r.t.slice(a - (pos - r.t.length), b - (pos - r.t.length)))
-    const deco = [r.u && 'underline', r.s && 'line-through'].filter(Boolean).join(' ')
+    const deco = [(r.u || r.link) && 'underline', r.s && 'line-through'].filter(Boolean).join(' ')
     const attrs =
       (r.b ? ' font-weight="700"' : '') +
       (r.i ? ' font-style="italic"' : '') +
       (deco ? ` text-decoration="${deco}"` : '') +
       (r.code ? ` font-family="ui-monospace, Menlo, Consolas, monospace"` : '') +
       (r.size ? ` font-size="${size * RUN_SIZES[r.size]}"` : '') +
-      (r.color ? ` fill="${esc(r.color)}"` : '')
+      (r.color || r.link ? ` fill="${esc(r.color ?? '#0b63ce')}"` : '')
     out += attrs ? `<tspan${attrs}>${t}</tspan>` : t
   }
   return out || ' '

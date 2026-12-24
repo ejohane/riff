@@ -289,6 +289,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['Follow connections, on every board', 'X'],
       ['Put a search result here too', `${MOD}K, then ${SHIFT}Enter`],
       ['Link an item somewhere', 'Right-click › Link to…'],
+      ['Link to a note or document while writing', '[['],
     ],
   ],
   [

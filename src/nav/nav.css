@@ -95,3 +95,25 @@
 /* Fields on an item: status, owner, due… */
 .riff-field-row { position: absolute; left: 0; top: 0; display: flex; gap: 4px; overflow: hidden; padding: 3px; box-sizing: border-box; }
 .riff-field-row span { flex: 0 1 auto; min-width: 0; height: 20px; line-height: 20px; padding: 0 8px; border-radius: 6px; background: #fff; color: #3a3a3c; box-shadow: 0 0 0 1px rgba(0,0,0,0.1), 0 1px 3px rgba(0,0,0,0.12); font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: auto; }
+
+/* Links to things in text, the list [[ opens, and what links here. */
+.riff-item a[href^='riff:'] { color: #0b63ce; font-weight: 550; text-decoration: none; background: rgba(11,124,255,0.09); border-radius: 4px; padding: 0 3px; margin: 0 -1px; cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.riff-item a[href^='riff:']:hover { background: rgba(11,124,255,0.18); }
+.riff-rich a:not([href^='riff:']), .riff-note-text a:not([href^='riff:']) { color: #0b63ce; }
+.riff-viewport[data-tool='select'] .riff-item a[href^='riff:'] { pointer-events: auto; }
+.riff-linkmenu { width: 340px; max-height: min(420px, 60vh); }
+.riff-linkmenu-item { gap: 10px; text-align: left; }
+.riff-linkmenu .riff-finder-body { align-items: stretch; }
+.riff-linkmenu mark { background: rgba(245,165,36,0.32); color: inherit; border-radius: 3px; }
+.riff-linkhover { position: absolute; left: 0; top: 0; z-index: 37; max-width: 320px; box-sizing: border-box; padding: 10px 13px; background: #fff; color: #1c1c1e; border-radius: 12px; box-shadow: var(--shadow); font-size: 13px; pointer-events: none; animation: riff-fade 100ms ease-out; }
+.riff-linkhover[hidden] { display: none; }
+.riff-linkhover-title { font-weight: 650; }
+.riff-linkhover-where { color: #6e6e73; font-size: 12px; }
+.riff-linkhover-text { margin-top: 5px; line-height: 1.4; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.riff-linkedfrom-panel { width: 290px; max-height: min(440px, calc(100% - 140px)); overflow-y: auto; overscroll-behavior: contain; }
+.riff-linkedfrom-panel.docked { background: none; box-shadow: none; animation: riff-fade 200ms ease-out; }
+.riff-linkedfrom-panel button { display: flex; gap: 10px; align-items: flex-start; }
+.riff-linkedfrom-panel .riff-finder-glyph { width: 24px; height: 24px; border-radius: 6px; font-size: 13px; margin-top: 1px; }
+.riff-linkedfrom-panel b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.riff-linkedfrom-panel button > div { flex: 1; min-width: 0; }
+.riff-linkedfrom-panel p { margin: 1px 0; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

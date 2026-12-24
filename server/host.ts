@@ -50,6 +50,7 @@ import { copyItems } from '../src/agent/copyItems'
 import { itemLink, outlineBoard, searchLibrary, type LibraryBoard } from '../src/agent/libraryTools'
 import type { SearchCache } from '../src/nav/search'
 import { searchOtherBoards } from '../src/nav/everywhere'
+import { rememberName } from '../src/core/names'
 import { Graph, describeWalk, type Kind } from '../src/graph/graph'
 
 export const boardsDir = () => resolve(process.env.RIFF_BOARDS ?? join(homedir(), 'boards'))
@@ -339,7 +340,7 @@ export class RiffHost {
   /** Handles /riff/info, /riff/tool, /riff/library and /riff/unfurl. Returns false when the request isn't ours. */
   handle(req: IncomingMessage, res: ServerResponse): boolean {
     const path = (req.url ?? '').split('?')[0]
-    if (path === '/riff/library' || path === '/riff/library/board' || path === '/riff/library/search' || path === '/riff/library/graph' || path === '/riff/library/places' || path === '/riff/library/things') return this.library(req, res, path), true
+    if (path === '/riff/library' || path === '/riff/library/board' || path === '/riff/library/search' || path === '/riff/library/graph' || path === '/riff/library/links' || path === '/riff/library/places' || path === '/riff/library/things') return this.library(req, res, path), true
     if (path === '/riff/agents' || path === '/riff/agents/models') return this.agents(req, res, path), true
     if (path === '/riff/home' || path.startsWith('/riff/home/')) return this.home.handle(req, res, path, isSafeName, hostname), true
     if (path === '/riff/unfurl') {
@@ -523,6 +524,13 @@ export class RiffHost {
         return send(400, { error: (e as Error).message })
       }
     }
+    // What links to one thing (id, empty for the board itself), or how many link to each item on a board (no id).
+    if (req.method === 'GET' && path === '/riff/library/links') {
+      const g = this.connections()
+      const board = u.searchParams.get('board') ?? ''
+      const id = u.searchParams.get('id')
+      return send(200, id === null ? { counts: g.linkedOn(board) } : g.backlinks({ board, id }))
+    }
     // What apps the person allowed read from their other boards.
     if (req.method === 'GET' && path === '/riff/library/things') {
       try {
@@ -562,7 +570,11 @@ export class RiffHost {
             const from = String(msg.name ?? '')
             // The open board is written out and let go of before its file moves.
             let views: WebSocket[] = []
-            const r = renameBoardFile(this.dir, from, msg.to, open, () => (views = this.closeRoom(from)))
+            const r = renameBoardFile(this.dir, from, msg.to, open, () => {
+              // Links written with the old name keep leading here.
+              if (existsSync(boardPath(this.dir, from)) || this.rooms.has(from)) rememberName(this.room(from).board.doc, from)
+              views = this.closeRoom(from)
+            })
             this.tell(views, { t: 'library', event: 'renamed', to: r.name })
             this.log(`renamed board "${from}" to "${r.name}"`)
             return send(200, r)
@@ -857,7 +869,7 @@ export class RiffHost {
       ...(covered ? [covered] : []),
       ...(o.at ? [] : dst.all().filter((i) => (i.parentId ?? null) === parent && i.type !== 'ink').map(itemBox)),
     ]
-    return { ...copyItems(src, dst, ids, { parent, center, fit, avoid, things, origin: o.origin }), already, things, parent }
+    return { ...copyItems(src, dst, ids, { parent, center, fit, avoid, things, origin: o.origin, from: o.from }), already, things, parent }
   }
 
   /** Copy items from any board onto the board the person is on (read from the source, never changed), or put the same things there. */

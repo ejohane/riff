@@ -9,6 +9,7 @@ import { itemBox, type Board, type Item, type NewItem } from '../core/board'
 import { boxIntersects, boxUnion, type Box, type Vec } from '../core/geom'
 import { assetMap, assetsOf } from '../core/assets'
 import { copyContent } from '../core/things'
+import { RIFF_LINK, itemLink } from './libraryTools'
 import { AGENT_ORIGIN } from './origin'
 
 export interface CopyOptions {
@@ -25,6 +26,8 @@ export interface CopyOptions {
   /** Source id to shared thing: these land as the same thing, not a copy, without the marks made on them on the source board. */
   things?: Map<string, string>
   origin?: unknown
+  /** The source board's name, so links to what stays behind keep leading there. */
+  from?: string
 }
 
 export interface CopyResult {
@@ -144,8 +147,8 @@ export const copyItems = (src: Board, dst: Board, ids: string[], opts: CopyOptio
         if (!groupMap.has(it.groupId)) groupMap.set(it.groupId, newId())
         out.groupId = groupMap.get(it.groupId)
       }
-      // Links to other copied items follow them; links to things left behind would lead nowhere here.
-      if (it.link) out.link = idMap.get(it.link) ?? null
+      // Links to other copied items follow them; links to things left behind lead back to their board.
+      if (it.link) out.link = idMap.get(it.link) ?? (it.link.startsWith(RIFF_LINK) ? it.link : opts.from && src.has(it.link) ? (src === dst ? it.link : itemLink(opts.from, it.link)) : null)
       const nid = dst.create(out as NewItem)
       if (it.type === 'doc') copyContent(src.docContent(id), dst.docContent(nid))
       if (same.has(id)) dst.setThing(nid, same.get(id)!)

@@ -122,7 +122,7 @@ test.describe('documents worth writing in', () => {
     const menu = page.getByTestId('doc-menu')
     await k.type('/')
     await expect(menu).toBeVisible()
-    await expect(menu.locator('.riff-docmenu-item')).toHaveCount(11)
+    await expect(menu.locator('.riff-docmenu-item')).toHaveCount(12)
     await k.type('chec')
     await expect(menu.locator('.riff-docmenu-item')).toHaveCount(1)
     await expect(menu.locator('.riff-docmenu-item')).toHaveText(/Checklist/)

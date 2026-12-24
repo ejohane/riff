@@ -22,7 +22,9 @@ export const LIBRARY_GUIDE =
   '(search hits give it as cite), so they can click it to fly there.'
 
 /** The link to an item on a board (or to the board itself), as agents write it. */
-export const itemLink = (board: string, id?: string) => `${RIFF_LINK}${encodeURIComponent(board)}${id ? `/${encodeURIComponent(id)}` : ''}`
+export const itemLink = (board: string, id?: string) => `${RIFF_LINK}${part(board)}${id ? `/${part(id)}` : ''}`
+/** Brackets too: they would end a markdown link early. */
+const part = (s: string) => encodeURIComponent(s).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'))
 
 /** `riff://<board>/<id>` back into its parts. Lenient: agents sometimes leave spaces unencoded. */
 export const parseItemLink = (href: string): { board: string; id: string | null } | null => {

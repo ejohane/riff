@@ -40,6 +40,11 @@ export class LinkBadges {
     })
   }
 
+  /** A name it shows was looked up. */
+  refresh() {
+    this.schedule()
+  }
+
   private schedule() {
     if (this.raf) return
     this.raf = requestAnimationFrame(() => {
