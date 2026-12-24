@@ -53,6 +53,9 @@ export const menuSections = (a: App): Entry[][] => {
       { id: 'follow-link', label: 'Follow link', show: () => n === 1 && !!sel[0].link, run: () => void a.nav.follow(sel[0].link!) },
       { id: 'unlink', label: 'Remove link', show: () => sel.some((i) => i.link), run: () => a.nav.unlinkSelection() },
       { id: 'copy-link', label: 'Copy link to this item', show: () => n === 1, run: () => void a.nav.copyLink(sel[0].id) },
+      { id: 'put-on', label: 'Also put on…', show: () => a.nav.shareable().length > 0, run: () => a.nav.finder.open('place') },
+      { id: 'places', label: 'Where else this is', show: () => n === 1 && !!sel[0].thing, run: () => a.nav.shared.open(sel[0].id) },
+      { id: 'separate', label: 'Make separate', show: () => sel.some((i) => i.thing), run: () => void a.nav.separate(sel.map((i) => i.id)) },
       { id: 'comment', label: 'Comment', keys: `${SHIFT}C`, show: any, run: () => a.comments.commentOnSelection() },
     ],
     [
@@ -284,6 +287,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['Back to where you were', `${ALT}←`],
       ['Show or hide the map', 'M'],
       ['Follow connections, on every board', 'X'],
+      ['Put a search result here too', `${MOD}K, then ${SHIFT}Enter`],
       ['Link an item somewhere', 'Right-click › Link to…'],
     ],
   ],

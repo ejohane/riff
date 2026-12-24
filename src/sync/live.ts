@@ -6,11 +6,13 @@ import { boxUnion, type Box } from '../core/geom'
 import { MAX_ZOOM } from '../core/camera'
 import { exportSvg, svgToPng } from '../export/svg'
 import { AGENT_ORIGIN } from '../agent/origin'
+import { MSG_AGENT_THING, MSG_AGENT_UPDATE, MSG_PLACED, MSG_THING, MSG_UPDATE, frame, readThingFrame, thingFrame } from './frames'
+import { TabThings, REMOTE_THING } from './things'
 import { viaParam } from './via'
 
-const MSG_UPDATE = 0
-const MSG_AGENT_UPDATE = 1
 const REMOTE = 'riff-remote'
+/** Put on this board by the person, but written by Riff's server (from another board): theirs to undo. */
+const PLACED = 'riff-placed'
 
 /**
  * Keeps a browser tab in sync with the Riff server that served the page, which
@@ -34,6 +36,10 @@ export class LiveSync {
   buddyState: import('../buddy/buddy').BuddyState | null = null
   /** The next close is a planned reconnect (a rename), not the server going away. */
   private quiet = false
+  /** The things on this board that are on others too. */
+  readonly things: TabThings
+  /** Something was put on a board or taken off: where things are may have changed. */
+  onPlaced: (() => void) | null = null
 
   constructor(
     private app: App,
@@ -41,8 +47,15 @@ export class LiveSync {
   ) {
     this.ready = new Promise((r) => (this.resolveReady = r))
     app.board.undo.trackedOrigins.add(AGENT_ORIGIN)
+    app.board.undo.trackedOrigins.add(PLACED)
+    this.things = new TabThings(
+      (ids) => this.sendJson({ t: 'things', ids }),
+      (id, u) => this.sendBytes(thingFrame(MSG_THING, id, u)),
+    )
+    app.board.undoThings = true
+    app.board.resolveThing = this.things.get
     app.board.doc.on('update', (u: Uint8Array, origin: unknown) => {
-      if (origin === REMOTE || origin === AGENT_ORIGIN) return
+      if (origin === REMOTE || origin === AGENT_ORIGIN || origin === PLACED) return
       this.send(MSG_UPDATE, u)
     })
     this.status = document.createElement('div')
@@ -68,12 +81,15 @@ export class LiveSync {
       this.setStatus('live', 'Live')
       // After a reconnect, hand over anything made while offline.
       this.send(MSG_UPDATE, Y.encodeStateAsUpdate(this.app.board.doc))
+      this.things.connected()
       this.reportView()
     }
     ws.onmessage = (e) => {
       if (e.data instanceof ArrayBuffer) {
         const buf = new Uint8Array(e.data)
-        const origin = buf[0] === MSG_AGENT_UPDATE ? AGENT_ORIGIN : REMOTE
+        const byAgent = buf[0] === MSG_AGENT_UPDATE || buf[0] === MSG_AGENT_THING
+        const forThing = buf[0] === MSG_THING || buf[0] === MSG_AGENT_THING
+        const origin = byAgent ? AGENT_ORIGIN : buf[0] === MSG_PLACED ? PLACED : REMOTE
         // What the agent touched, so the companion can go and show it.
         const added = new Set<string>()
         const touched = new Set<string>()
@@ -85,11 +101,14 @@ export class LiveSync {
               })
             : null
         try {
-          Y.applyUpdate(this.app.board.doc, buf.subarray(1), origin)
+          if (forThing) {
+            const { id, update } = readThingFrame(buf)
+            this.things.receive(id, update, byAgent ? AGENT_ORIGIN : REMOTE_THING)
+          } else Y.applyUpdate(this.app.board.doc, buf.subarray(1), origin)
         } finally {
           off?.()
         }
-        this.resolveReady()
+        if (!forThing) this.resolveReady()
         if (origin === AGENT_ORIGIN) {
           this.flash('Agent changed the board')
           if (touched.size) this.app.buddy?.agentChanged([...touched], added.size)
@@ -109,6 +128,7 @@ export class LiveSync {
         this.app.boardGone(msg.event === 'renamed' ? msg.to : null)
         return
       }
+      if (msg.t === 'placed') return void this.onPlaced?.()
       void this.handle(msg)
     }
     ws.onclose = () => {
@@ -142,11 +162,11 @@ export class LiveSync {
   }
 
   private send(kind: number, update: Uint8Array) {
-    if (this.ws?.readyState !== WebSocket.OPEN) return
-    const out = new Uint8Array(update.length + 1)
-    out[0] = kind
-    out.set(update, 1)
-    this.ws.send(out)
+    this.sendBytes(frame(kind, update))
+  }
+
+  private sendBytes(bytes: Uint8Array) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(bytes as Uint8Array<ArrayBuffer>)
   }
 
   /** For the companion's conversation, which lives on Riff's server. */

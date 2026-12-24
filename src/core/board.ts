@@ -4,6 +4,8 @@ import type { Box, Vec } from './geom'
 import type { ElbowPath } from './elbow'
 import { arrowFrame, arrowGeometry, resolveArrow, type Anchor, type ArrowHead, type ArrowRoute, type BindTarget, type ShapeKind } from './arrows'
 import { frameAABB } from './rotation'
+import { History } from './history'
+import { SHARED_KEYS, canShare, copyContent, type Thing } from './things'
 // Riff's own sticky note is defined like any extension's item type.
 import '../items/note'
 import '../items/app'
@@ -41,6 +43,8 @@ export interface ItemBase {
    * Following the link takes you there, through any nested boards.
    */
   link?: string | null
+  /** Set when this is also on other boards: what it says is kept in this thing's own document (see core/things.ts). */
+  thing?: string
 }
 
 export type Dash = 'solid' | 'dashed' | 'dotted'
@@ -280,9 +284,15 @@ export const itemBox = (i: ItemBase): Box => frameAABB(i)
 export class Board {
   readonly doc: Y.Doc
   readonly items: Y.Map<Y.Map<unknown>>
-  readonly undo: Y.UndoManager
+  readonly undo: History
   private cache = new Map<string, Item>()
   private listeners = new Set<(c: BoardChange) => void>()
+  private contentListeners = new Set<() => void>()
+  private things = new Map<string, { thing: Thing; stop: () => void }>()
+  /** Where things shared with other boards come from. Without it (a plain copy of a board) each item shows what this board last kept. */
+  resolveThing: ((id: string) => Thing | undefined) | null = null
+  /** Undo covers shared things too. Only the board someone is working on needs it. */
+  undoThings = false
   private _maxZ = 0
   /** New items without an explicit parent belong to this item (the one dived into). */
   defaultParent: string | null = null
@@ -290,11 +300,9 @@ export class Board {
   constructor(doc = new Y.Doc()) {
     this.doc = doc
     this.items = doc.getMap('items')
-    this.undo = new Y.UndoManager(this.items, {
-      trackedOrigins: new Set([LOCAL_ORIGIN]),
-      captureTimeout: UNDO_PAUSE_MS,
-    })
+    this.undo = new History([this.items], [LOCAL_ORIGIN], UNDO_PAUSE_MS)
     this.items.observeDeep((events, txn) => this.onDeep(events, txn))
+    doc.on('update', () => this.contentListeners.forEach((l) => l()))
     this.items.forEach((_, id) => this.trackZ(id))
   }
 
@@ -342,6 +350,108 @@ export class Board {
     for (const l of this.listeners) l(change)
   }
 
+  // ---- Things that are on other boards too (core/things.ts)
+
+  /** The shared document behind an item, once it is here. */
+  private thingOf(m: Y.Map<unknown> | undefined): Thing | undefined {
+    const id = m?.get('thing') as string | undefined
+    if (!id) return undefined
+    let t = this.things.get(id)
+    if (!t) {
+      const thing = this.resolveThing?.(id)
+      if (!thing) return undefined
+      this.things.set(id, (t = this.watchThing(thing)))
+    }
+    return t.thing.loaded ? t.thing : undefined
+  }
+
+  private watchThing(thing: Thing) {
+    const onMap = (_e: unknown, txn: Y.Transaction) => {
+      const updated = new Set<string>()
+      this.items.forEach((m, id) => {
+        if (m.get('thing') !== thing.id) return
+        this.cache.delete(id)
+        updated.add(id)
+      })
+      if (!updated.size) return
+      const change = { added: new Set<string>(), updated, removed: new Set<string>(), local: txn.origin === LOCAL_ORIGIN }
+      for (const l of this.listeners) l(change)
+    }
+    const onUpdate = () => this.contentListeners.forEach((l) => l())
+    thing.map.observe(onMap)
+    thing.doc.on('update', onUpdate)
+    const forget = this.undoThings ? this.undo.add([thing.map, thing.body]) : null
+    return {
+      thing,
+      stop: () => {
+        thing.map.unobserve(onMap)
+        thing.doc.off('update', onUpdate)
+        forget?.()
+      },
+    }
+  }
+
+  /** Let go of shared things: this board is no longer used. */
+  release() {
+    for (const t of this.things.values()) t.stop()
+    this.things.clear()
+  }
+
+  /** The ids of every shared thing on this board. */
+  thingIds(): Set<string> {
+    const out = new Set<string>()
+    this.items.forEach((m) => {
+      const t = m.get('thing') as string | undefined
+      if (t) out.add(t)
+    })
+    return out
+  }
+
+  /** Put what an item says into a new shared thing. The item itself is not touched; see `setThing`. */
+  fillThing(id: string, thing: Thing, origin?: unknown) {
+    const it = this.get(id)
+    if (!it || !canShare(it)) return false
+    thing.doc.transact(() => {
+      thing.map.set('type', it.type)
+      for (const k of SHARED_KEYS[it.type]!) {
+        const v = (it as unknown as Record<string, unknown>)[k]
+        if (v !== undefined) thing.map.set(k, v)
+      }
+      if (it.type === 'doc') copyContent(this.docContent(id), thing.body)
+    }, origin)
+    return true
+  }
+
+  /** From now on this item is that thing, the same one as on other boards. */
+  setThing(id: string, thing: string, origin: unknown = LOCAL_ORIGIN) {
+    this.transact(() => this.items.get(id)?.set('thing', thing), origin)
+    this.cache.delete(id)
+  }
+
+  /** Make an item its own again: it keeps what it says now, and no longer changes with the others. */
+  separate(id: string) {
+    const m = this.items.get(id)
+    if (!m?.get('thing')) return
+    const it = this.get(id)! as unknown as Record<string, unknown>
+    const from = this.docContent(id)
+    this.transact(() => {
+      for (const k of SHARED_KEYS[it.type as ItemType] ?? []) if (m.get(k) !== it[k]) it[k] === undefined ? m.delete(k) : m.set(k, it[k])
+      if (it.type === 'doc' && from !== m.get('content')) {
+        const own = new Y.XmlFragment()
+        m.set('content', own)
+        copyContent(from, own)
+      }
+      m.delete('thing')
+      this.cache.delete(id)
+    })
+  }
+
+  /** Hear about any change to what is on this board, the words in documents and shared things included. */
+  onContent(fn: () => void) {
+    this.contentListeners.add(fn)
+    return () => this.contentListeners.delete(fn)
+  }
+
   onChange(fn: (c: BoardChange) => void) {
     this.listeners.add(fn)
     return () => this.listeners.delete(fn)
@@ -372,6 +482,8 @@ export class Board {
     m.forEach((v, k) => {
       if (k !== 'content') obj[k] = v
     })
+    const thing = this.thingOf(m)
+    if (thing) for (const k of SHARED_KEYS[thing.map.get('type') as ItemType] ?? []) thing.map.has(k) ? (obj[k] = thing.map.get(k)) : delete obj[k]
     // Boards saved before the rename call a nested board a "frame".
     if (obj.type === LEGACY_BOARD_TYPE) obj.type = 'board'
     item = obj as unknown as Item
@@ -422,22 +534,32 @@ export class Board {
 
   /** The rich-text fragment for a document item. */
   docContent(id: string): Y.XmlFragment | undefined {
-    return this.items.get(id)?.get('content') as Y.XmlFragment | undefined
+    const m = this.items.get(id)
+    const own = m?.get('content') as Y.XmlFragment | undefined
+    return own && (this.thingOf(m)?.body ?? own)
+  }
+
+  /** Change a document's rich text as part of what `transact` is doing, wherever the text is kept. */
+  editContent(id: string, fn: (content: Y.XmlFragment) => void, origin: unknown = this.origin) {
+    const content = this.docContent(id)
+    content?.doc?.transact(() => fn(content), origin)
   }
 
   private depth = 0
+  /** Who the current transaction is for, so changes to a shared thing are marked the same. */
+  private origin: unknown = LOCAL_ORIGIN
   /** Items whose frame changed in the current transaction; arrows bound to them need re-resolving. */
   private moved = new Set<string>()
 
   transact(fn: () => void, origin: unknown = LOCAL_ORIGIN) {
-    this.depth++
+    if (!this.depth++) this.origin = origin
     try {
       this.doc.transact(() => {
         fn()
         if (this.depth === 1 && this.moved.size) this.flushArrows()
       }, origin)
     } finally {
-      this.depth--
+      if (!--this.depth) this.origin = LOCAL_ORIGIN
     }
   }
 
@@ -511,7 +633,7 @@ export class Board {
     if (z > this._maxZ) this._maxZ = z
     this.transact(() => {
       const m = new Y.Map<unknown>()
-      for (const [k, v] of Object.entries(input)) if (k !== 'id' && k !== 'z') m.set(k, v)
+      for (const [k, v] of Object.entries(input)) if (k !== 'id' && k !== 'z' && k !== 'thing') m.set(k, v)
       if (input.parentId === undefined && this.defaultParent && this.items.has(this.defaultParent)) m.set('parentId', this.defaultParent)
       m.set('z', z)
       if (input.type === 'doc') m.set('content', new Y.XmlFragment())
@@ -534,8 +656,14 @@ export class Board {
     const m = this.items.get(id)
     if (!m) return
     this.transact(() => {
+      const thing = this.thingOf(m)
+      const shared = thing && (SHARED_KEYS[thing.map.get('type') as ItemType] ?? [])
+      if (thing) {
+        const words = Object.entries(patch).filter(([k, v]) => shared!.includes(k) && thing.map.get(k) !== v)
+        if (words.length) thing.doc.transact(() => words.forEach(([k, v]) => thing.map.set(k, v)), this.origin)
+      }
       for (const [k, v] of Object.entries(patch)) {
-        if (k === 'id' || k === 'type') continue
+        if (k === 'id' || k === 'type' || k === 'thing' || shared?.includes(k)) continue
         if (m.get(k) !== v) {
           m.set(k, v)
           if (GEOMETRY_KEYS.has(k)) this.moved.add(id)
@@ -591,10 +719,9 @@ export class Board {
   endGesture(keep = true) {
     if (this.undo.captureTimeout !== Infinity) return
     this.undo.captureTimeout = UNDO_PAUSE_MS
-    // lastChange is 0 right after stopCapturing, until something changes.
-    if (!keep && this.undo.lastChange > 0) {
+    if (!keep && this.undo.changed) {
       this.undo.undo()
-      this.undo.redoStack.pop()
+      this.undo.dropRedo()
     }
     this.undo.stopCapturing()
   }
@@ -606,6 +733,22 @@ export class Board {
 
   encode(): Uint8Array {
     return Y.encodeStateAsUpdate(this.doc)
+  }
+
+  /** The board as a file that needs nothing else: things shared with other boards are written into it, as they are now. */
+  encodeAlone(): Uint8Array {
+    if (!this.thingIds().size) return this.encode()
+    const copy = new Board()
+    copy.load(this.encode())
+    copy.resolveThing = (id) => {
+      this.items.forEach((m) => m.get('thing') === id && this.thingOf(m))
+      return this.things.get(id)?.thing
+    }
+    copy.items.forEach((m, id) => m.get('thing') && copy.separate(id))
+    copy.release()
+    const bytes = copy.encode()
+    copy.doc.destroy()
+    return bytes
   }
 
   load(update: Uint8Array) {

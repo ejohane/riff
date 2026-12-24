@@ -40,6 +40,7 @@ const CAPTIONS: Record<string, string> = {
   select_all: 'Selecting everything',
   delete_selection: 'Deleting',
   duplicate: 'Duplicating',
+  make_separate: 'Making it separate',
   group: 'Grouping',
   ungroup: 'Ungrouping',
   lock: 'Locking',
@@ -177,6 +178,12 @@ export class Commands {
       case 'delete_selection':
         await simple(() => app.deleteSelection())
         break
+      case 'make_separate': {
+        const ids: string[] = Array.isArray(args.ids) ? args.ids.map(String) : app.selectedItems().map((i) => i.id)
+        const ok = await b.act(this.at(ids), 'Making it separate', () => app.nav.separate(ids))
+        if (!ok) throw new CommandError('None of those are on other boards.')
+        break
+      }
       case 'duplicate':
         await simple(() => app.duplicate())
         break

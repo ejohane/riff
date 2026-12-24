@@ -31,6 +31,7 @@ export const APP_COMMANDS: Record<string, CommandSpec> = {
   select_all: { help: 'Select everything on the current level (Cmd+A).' },
   delete_selection: { help: 'Delete the selection (Delete).' },
   duplicate: { help: 'Duplicate the selection (Cmd+D).' },
+  make_separate: { args: '{ids?: string[]}', help: 'Items that are also on other boards (shared: true in read_board) keep what they say and stop changing with the others. Without ids: the selection.' },
   group: { help: 'Group the selection (Cmd+G).' },
   ungroup: { help: 'Ungroup the selection (Shift+Cmd+G).' },
   lock: { help: 'Lock or unlock the selection (Shift+Cmd+L).' },

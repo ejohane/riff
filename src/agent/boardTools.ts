@@ -87,6 +87,8 @@ export const summarize = (board: Board, it: Item, opts: { docText?: boolean } = 
   if (it.rot) out.rot = r1(it.rot)
   if (it.locked) out.locked = true
   if (it.groupId) out.group = it.groupId
+  // The same thing is on other boards: changing what it says changes it there too.
+  if (it.thing) out.shared = true
   switch (it.type) {
     case 'shape':
       Object.assign(out, { kind: it.kind, text: it.text, color: it.color, fill: it.fill })
@@ -719,9 +721,9 @@ const update = (board: Board, op: UpdateOp, resolve: (r: Ref) => string) => {
   }
   if (Object.keys(patch).length) board.update(itemId, patch as Partial<Item>)
   if (it.type === 'doc') {
-    const frag = board.docContent(itemId)!
-    if (op.markdown !== undefined) setDocMarkdown(frag, op.markdown)
-    if (op.appendMarkdown !== undefined) appendDocMarkdown(frag, op.appendMarkdown)
+    const { markdown, appendMarkdown } = op
+    if (markdown !== undefined) board.editContent(itemId, (c) => setDocMarkdown(c, markdown))
+    if (appendMarkdown !== undefined) board.editContent(itemId, (c) => appendDocMarkdown(c, appendMarkdown))
   }
 }
 

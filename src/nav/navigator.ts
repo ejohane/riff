@@ -3,13 +3,15 @@ import type { App } from '../app'
 import { canDive, itemTypeOf } from '../core/itemTypes'
 import { MAX_ZOOM, MIN_ZOOM, type CameraState } from '../core/camera'
 import { itemBox, type Item } from '../core/board'
-import { clamp, type Box } from '../core/geom'
+import { boxContainsBox, clamp, type Box } from '../core/geom'
 import { BOOKMARK_LINK, Bookmarks, type Bookmark } from './bookmarks'
 import { easeInOut, flight, flightMs, type View } from './flight'
 import { itemTitle } from './search'
 import { Finder } from './finder'
 import { Minimap } from './minimap'
 import { LinkBadges } from './links'
+import { SharedBadges } from './shared'
+import { canShare } from '../core/things'
 import { writeClipboardText } from '../core/clipboard'
 import { boardUrl } from '../library/store'
 
@@ -53,6 +55,7 @@ export class Navigator {
   private history: Place[] = []
   private backEl: HTMLButtonElement
   private backTimer = 0
+  readonly shared: SharedBadges
   private toastEl: HTMLDivElement
   private toastTimer = 0
 
@@ -64,6 +67,8 @@ export class Navigator {
     this.finder = new Finder(container, this)
     this.minimap = new Minimap(container, this)
     this.links = new LinkBadges(container, this)
+    this.shared = new SharedBadges(container, this)
+    if (app.live) app.live.onPlaced = this.shared.refresh
 
     this.backEl = document.createElement('button')
     this.backEl.className = 'riff-nav-back'
@@ -299,6 +304,63 @@ export class Navigator {
 
   unlinkSelection() {
     this.app.commit(new Map(this.app.selectedItems().filter((i) => i.link).map((i) => [i.id, { link: null }])))
+  }
+
+  // ---- The same thing on several boards ----
+
+  /** What in the selection can be on other boards too. */
+  shareable() {
+    return this.app.canShare ? this.app.selectedItems().filter(canShare) : []
+  }
+
+  /** Put the selection on another board as well. */
+  async putOn(to: string, create = false) {
+    const items = this.shareable()
+    if (!items.length) return
+    try {
+      if (create) to = await this.app.boards!.create(to)
+      const { top } = await this.app.boards!.place(this.app.boardName, items.map((i) => i.id), to)
+      const what = items.length === 1 ? `“${itemTitle(this.app.board, items[0])}” is` : `${items.length} items are`
+      this.toast(top.length ? `${what} now on ${to} too` : `${what} already on ${to}`)
+    } catch (e) {
+      this.toast((e as Error).message)
+    }
+  }
+
+  /** Bring something from another board here: the same thing, not a copy. */
+  async putHere(from: string, id: string) {
+    try {
+      this.app.board.stopCapturing()
+      const { top, already } = await this.app.boards!.place(from, [id], this.app.boardName)
+      if (!top.length) {
+        this.goToItem(already[id])
+        return this.toast('Already on this board')
+      }
+      // It comes over the live connection, which may be a moment behind the answer.
+      for (let i = 0; i < 50 && !this.app.board.has(top[0]); i++) await new Promise((ok) => setTimeout(ok, 20))
+      this.app.board.stopCapturing()
+      const it = this.app.board.get(top[0])
+      if (it) {
+        this.app.state.select(top)
+        // It lands in a free spot, in view when there is one.
+        if (!boxContainsBox(this.app.camera.viewportWorld(), itemBox(it))) this.goToItem(it.id)
+      }
+      this.toast(`Also here now. Changes show on ${from} too`)
+    } catch (e) {
+      this.toast((e as Error).message)
+    }
+  }
+
+  /** These keep what they say now, and stop changing with the ones on other boards. */
+  separate(ids: string[]) {
+    const { board } = this.app
+    const shared = ids.filter((id) => board.get(id)?.thing)
+    if (!shared.length) return false
+    board.stopCapturing()
+    board.transact(() => shared.forEach((id) => board.separate(id)))
+    board.stopCapturing()
+    this.toast(shared.length === 1 ? 'Separate now. Changes here stay here' : `${shared.length} items are separate now`)
+    return true
   }
 
   /** A web address that opens this board at an item. */

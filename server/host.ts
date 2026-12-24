@@ -17,6 +17,7 @@
  * Boards are files in one folder (~/boards unless RIFF_BOARDS says otherwise).
  * A small note in ~/.riff/hosts tells agents where each running Riff is.
  */
+import { randomBytes } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
@@ -28,6 +29,10 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import * as Y from 'yjs'
 import { AGENT_ORIGIN, applyOps, findItems, readBoard, summarize, type BoardOp } from '../src/agent/boardTools'
 import { BoardFile } from './boardFile'
+import { ThingFiles } from './things'
+import { MSG_AGENT_UPDATE, MSG_PLACED, MSG_THING, MSG_UPDATE, frame, readThingFrame } from '../src/sync/frames'
+import { canShare, isThingId } from '../src/core/things'
+import { itemPath, itemTitle } from '../src/nav/search'
 import { LibraryError, boardPath, createBoardFile, listSaved, renameBoardFile, restoreBoardFile, trashBoardFile } from './library'
 import { allowsFraming, bareUnfurl, parseUnfurl, type Unfurl } from '../src/core/unfurl'
 import { CommentRunner } from './comments'
@@ -73,14 +78,10 @@ interface ViewState {
 
 type ToolResult = { isError?: boolean; content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[] }
 
-const MSG_UPDATE = 0
-const MSG_AGENT_UPDATE = 1
-const frame = (kind: number, update: Uint8Array) => {
-  const out = new Uint8Array(update.length + 1)
-  out[0] = kind
-  out.set(update, 1)
-  return out
-}
+/** Origin of marking an item as shared. Not something to undo: the other board has it by now. */
+const SHARED = 'riff-shared'
+/** Origin of what the person put on a board from another one, through the server. */
+const PLACED = 'riff-placed'
 
 /** The panel the tool call being answered was made for, if any: its board and view are the ones meant. */
 const calledFrom = new AsyncLocalStorage<string>()
@@ -96,6 +97,10 @@ class Room {
   comments?: CommentRunner
   /** Messages for the companion (buddy-ask, buddy-stop, buddy-new), and a hello for each tab that joins. */
   buddy?: { message: (msg: any, room: Room, ws: WebSocket) => void; hello: (ws: WebSocket) => void }
+  /** Send every tab here something. */
+  say(msg: object) {
+    for (const ws of this.views.keys()) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg))
+  }
   private pending = new Map<string, { ws: WebSocket; resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>()
   private seq = 0
 
@@ -103,11 +108,26 @@ class Room {
     readonly name: string,
     path: string,
     log: (msg: string) => void,
+    private things: ThingFiles,
+    placed: () => void,
   ) {
     this.file = new BoardFile(path, log)
+    this.board.resolveThing = things.get
     this.board.doc.on('update', (update: Uint8Array, origin: unknown) => {
-      const kind = origin === AGENT_ORIGIN ? MSG_AGENT_UPDATE : MSG_UPDATE
+      const kind = origin === AGENT_ORIGIN ? MSG_AGENT_UPDATE : origin === PLACED ? MSG_PLACED : MSG_UPDATE
       for (const ws of this.views.keys()) if (ws !== origin && ws.readyState === ws.OPEN) ws.send(frame(kind, update))
+    })
+    // Shared things put on this board or taken off it: every tab says how many boards a thing is on.
+    const now = () => [...this.board.all()].flatMap((i) => (i.thing ? [`${i.id} ${i.thing}`] : [])).sort().join()
+    let had = now()
+    let timer: NodeJS.Timeout | undefined
+    this.board.onChange(() => {
+      timer ??= setTimeout(() => {
+        timer = undefined
+        const has = now()
+        if (has !== had) placed()
+        had = has
+      }, 200).unref()
     })
   }
 
@@ -122,12 +142,18 @@ class Room {
   join(ws: WebSocket, panel: string | null = null) {
     this.views.set(ws, null)
     if (panel) this.panels.set(ws, panel)
+    // Things that are on other boards too go first, so nothing is ever shown out of date.
+    this.things.show(ws, this.board.thingIds())
     ws.send(frame(MSG_UPDATE, Y.encodeStateAsUpdate(this.board.doc)))
     this.buddy?.hello(ws)
     ws.on('message', (data, isBinary) => {
       if (isBinary) {
         const buf = new Uint8Array(data as Buffer)
         if (buf[0] === MSG_UPDATE) Y.applyUpdate(this.board.doc, buf.subarray(1), ws)
+        else if (buf[0] === MSG_THING) {
+          const { id, update } = readThingFrame(buf)
+          this.things.receive(ws, id, update)
+        }
         return
       }
       let msg: any
@@ -136,7 +162,9 @@ class Room {
       } catch {
         return
       }
-      if (msg.t === 'view') {
+      if (msg.t === 'things') {
+        if (Array.isArray(msg.ids)) this.things.show(ws, msg.ids.map(String))
+      } else if (msg.t === 'view') {
         this.lastView = { visible: msg.visible, ...(msg.open ? { open: msg.open } : {}), zoom: msg.zoom, focus: msg.focus ?? null, selection: msg.selection ?? [], at: Date.now() }
         this.views.set(ws, this.lastView)
       } else if (typeof msg.t === 'string' && msg.t.startsWith('buddy-')) {
@@ -156,6 +184,7 @@ class Room {
     ws.on('close', () => {
       this.views.delete(ws)
       this.panels.delete(ws)
+      this.things.left(ws)
       for (const [req, p] of this.pending)
         if (p.ws === ws) {
           this.pending.delete(req)
@@ -222,6 +251,8 @@ export class RiffHost {
   private lastUsed = Date.now()
   /** ~/.riff: settings and extensions, watched, with a history. */
   readonly home: RiffHome
+  /** Things that are on more than one board. */
+  private things: ThingFiles
 
   constructor(
     readonly kind: HostKind,
@@ -241,6 +272,7 @@ export class RiffHost {
           }
       },
     })
+    this.things = new ThingFiles(dir, log)
     this.home = new RiffHome(log)
     void this.home.start().catch((e) => log(`can't use ${this.home.dir}: ${(e as Error).message}`))
   }
@@ -292,12 +324,13 @@ export class RiffHost {
       r.file.close()
       for (const ws of r.views.keys()) ws.terminate()
     }
+    this.things.close()
   }
 
   /** Handles /riff/info, /riff/tool, /riff/library and /riff/unfurl. Returns false when the request isn't ours. */
   handle(req: IncomingMessage, res: ServerResponse): boolean {
     const path = (req.url ?? '').split('?')[0]
-    if (path === '/riff/library' || path === '/riff/library/board' || path === '/riff/library/search' || path === '/riff/library/graph') return this.library(req, res, path), true
+    if (path === '/riff/library' || path === '/riff/library/board' || path === '/riff/library/search' || path === '/riff/library/graph' || path === '/riff/library/places') return this.library(req, res, path), true
     if (path === '/riff/agents' || path === '/riff/agents/models') return this.agents(req, res, path), true
     if (path === '/riff/home' || path.startsWith('/riff/home/')) return this.home.handle(req, res, path, isSafeName, hostname), true
     if (path === '/riff/unfurl') {
@@ -400,7 +433,7 @@ export class RiffHost {
     if (!r) {
       if (name.length > 120) throw new Error('That board name is too long.')
       // Encoded, so a name can never reach outside the boards folder.
-      r = new Room(name, boardPath(this.dir, name), this.log)
+      r = new Room(name, boardPath(this.dir, name), this.log, this.things, () => this.placed())
       this.rooms.set(name, r)
       const room = r
       room.comments = new CommentRunner(room.board, {
@@ -481,13 +514,15 @@ export class RiffHost {
         return send(400, { error: (e as Error).message })
       }
     }
+    // Where shared things are: things=id,id,…
+    if (req.method === 'GET' && path === '/riff/library/places') return send(200, { places: this.places((u.searchParams.get('things') ?? '').split(',').slice(0, 2000)) })
     if (req.method === 'GET' && path === '/riff/library/board') {
       const name = u.searchParams.get('name') ?? ''
       const room = this.rooms.get(name)
-      let bytes: Uint8Array | null = room ? room.board.encode() : null
+      let bytes: Uint8Array | null = room ? room.board.encodeAlone() : null
       if (!bytes) {
         try {
-          bytes = readFileSync(boardPath(this.dir, name))
+          bytes = this.fromFile(name).board.encodeAlone()
         } catch {
           return send(404, { error: 'No such board.' })
         }
@@ -524,6 +559,12 @@ export class RiffHost {
           }
           case 'restore':
             return send(200, { name: restoreBoardFile(this.dir, msg.trashId, msg.name, open) })
+          // The person puts things on another board, or brings them here from one: the same things, not copies.
+          case 'place': {
+            const ids = Array.isArray(msg.ids) ? msg.ids.map(String) : []
+            const r = this.place({ from: String(msg.from ?? ''), to: String(msg.to ?? ''), ids, shared: true, onlyShared: true, seen: true, origin: PLACED })
+            return send(200, { top: r.top, already: r.already })
+          }
           default:
             return send(400, { error: 'Unknown library request.' })
         }
@@ -578,6 +619,7 @@ export class RiffHost {
     this.rooms.delete(name)
     r.comments?.close()
     r.file.close()
+    r.board.release()
     return [...r.views.keys()]
   }
 
@@ -603,8 +645,13 @@ export class RiffHost {
     if (!r || r.stamp !== stamp) {
       const board = new Board()
       const bytes = readFileSync(path)
+      board.resolveThing = this.things.get
       if (bytes.length) board.load(new Uint8Array(bytes))
-      this.readers.set(name, (r = { stamp, board, cache: new Map() }))
+      r?.board.release()
+      const fresh = (r = { stamp, board, cache: new Map() })
+      // The words of a shared thing change without this board's file changing.
+      board.onContent(() => fresh.cache.clear())
+      this.readers.set(name, r)
     }
     return r
   }
@@ -684,35 +731,93 @@ export class RiffHost {
     return out({ count: all.length, comments: all.map((t) => ({ id: t.id, status: t.status, resolved: !!t.resolved, messages: t.messages.map((m) => ({ who: m.who, text: m.text, at: new Date(m.at).toISOString() })), ...commentContext(store, t, name) })) })
   }
 
-  /** Copy items from any board onto the board the person is on (read from the source, never changed). */
-  private async copy(args: Record<string, any>): Promise<ToolResult> {
-    const fromName = this.boardName(String(args.from ?? ''))
-    if (!args.from) throw new Error('copy_items needs from: the board to copy from.')
-    const ids: string[] = Array.isArray(args.ids) ? args.ids.map(String) : []
-    if (!ids.length) throw new Error('copy_items needs ids: the items to copy (read_board, find_items or search_boards give them).')
-    const toName = args.board ? this.boardName(String(args.board)) : this.currentBoard()
-    this.mustBeAbleToChange(toName)
-    const src = this.rooms.get(fromName)?.board ?? (existsSync(boardPath(this.dir, fromName)) ? this.fromFile(fromName).board : null)
-    if (!src) throw new Error(`There is no board called "${fromName}". list_boards shows them.`)
-    const room = this.room(toName)
+  /** Tell every open tab that things were put on a board or taken off one. */
+  private placed() {
+    for (const r of this.rooms.values()) r.say({ t: 'placed' })
+  }
+
+  /** Every place each of these shared things is, across the library. */
+  private places(things: string[]) {
+    const out: Record<string, { board: string; id: string; path: string[] }[]> = {}
+    for (const t of things) if (isThingId(t)) out[t] = []
+    for (const { name, board } of this.libraryBoards()) {
+      if (!board.thingIds().size) continue
+      for (const it of board.all()) if (it.thing && Object.hasOwn(out, it.thing)) out[it.thing].push({ board: name, id: it.id, path: itemPath(board, it.id).map((p) => itemTitle(board, p)) })
+    }
+    return out
+  }
+
+  private boardToRead(name: string): Board {
+    const b = this.rooms.get(name)?.board ?? (name && existsSync(boardPath(this.dir, name)) ? this.fromFile(name).board : null)
+    if (!b) throw new Error(`There is no board called "${name}". list_boards shows them.`)
+    return b
+  }
+
+  /**
+   * Make items on a board shared things, so they can be on others. What they
+   * say goes into a file of its own; on the board they look the same. The
+   * only change ever made to a board nobody is on.
+   */
+  private share(from: string, ids: string[]): Map<string, string> {
+    const out = new Map<string, string>()
+    for (const id of ids) {
+      const it = this.boardToRead(from).get(id)
+      if (!it || !canShare(it)) continue
+      if (it.thing) {
+        out.set(id, it.thing)
+        continue
+      }
+      const room = this.room(from)
+      const tid = randomBytes(10).toString('hex')
+      const thing = this.things.get(tid)
+      if (!thing || !room.board.fillThing(id, thing)) throw new Error("Riff couldn't make a file for that.")
+      // The words arrive before the item says that is where they are.
+      for (const ws of room.views.keys()) this.things.show(ws, [tid])
+      room.board.setThing(id, tid, SHARED)
+      out.set(id, tid)
+    }
+    return out
+  }
+
+  /** Put items from one board onto another: copies, or the same things. */
+  private place(o: { from: string; to: string; ids: string[]; shared?: boolean; onlyShared?: boolean; seen: boolean; inside?: string; at?: { x: number; y: number }; origin?: unknown }) {
+    // Both boards have to be there before anything is changed.
+    let src = this.boardToRead(o.from)
+    this.boardToRead(o.to)
+    const room = this.room(o.to)
     const dst = room.board
+    if (o.inside && !dst.has(o.inside)) throw new Error(`No item "${o.inside}" on "${o.to}" to copy into.`)
+    let ids = o.ids
+    const already: Record<string, string> = {}
+    let things: Map<string, string> | undefined
+    if (o.shared) {
+      if (o.onlyShared) {
+        ids = ids.filter((id) => src.has(id) && canShare(src.get(id)!))
+        if (!ids.length) throw new Error('Only documents, notes and apps can be on several boards.')
+      }
+      const there = new Map(dst.all().flatMap((i) => (i.thing ? [[i.thing, i.id] as const] : [])))
+      for (const id of ids) {
+        const t = src.get(id)?.thing
+        if (t && there.has(t)) already[id] = there.get(t)!
+      }
+      ids = ids.filter((id) => !already[id])
+      things = this.share(o.from, ids)
+      src = this.boardToRead(o.from)
+      if (!ids.length) return { created: {}, top: [], missing: [], scale: 1, already, things, parent: null }
+    }
     const v = (() => {
       const ws = room.activeView()
       return (ws && room.views.get(ws)) ?? room.lastView
     })()
     // Into what they are inside, when that is a nested board; else the top level.
-    let parent: string | null = null
-    if (typeof args.inside === 'string') {
-      if (!dst.has(args.inside)) throw new Error(`No item "${args.inside}" on "${toName}" to copy into.`)
-      parent = args.inside
-    } else if (v?.focus && dst.get(v.focus)?.type === 'board') parent = v.focus
+    const parent = o.inside ?? (v?.focus && dst.get(v.focus)?.type === 'board' ? v.focus : null)
     const k = parent ? (dst.get(parent)!.s ?? 1) : 1
     const ox = parent ? dst.get(parent)!.x : 0
     const oy = parent ? dst.get(parent)!.y : 0
     let center: { x: number; y: number } | undefined
     let fit: { w: number; h: number } | undefined
-    if (args.at && typeof args.at.x === 'number' && typeof args.at.y === 'number') center = { x: ox + args.at.x * k, y: oy + args.at.y * k }
-    else if (v && v.at > 0 && (args.board == null || this.rooms.get(toName)?.views.size)) {
+    if (o.at) center = { x: ox + o.at.x * k, y: oy + o.at.y * k }
+    else if (v && v.at > 0 && (!o.seen || room.views.size)) {
       // Where they can see it: the view, less the chat panel when it is open.
       const area = v.open ?? v.visible
       center = { x: area.x + area.w / 2, y: area.y + area.h / 2 }
@@ -727,13 +832,43 @@ export class RiffHost {
     const covered = v?.open ? coveredByChat(v.visible, v.open) : null
     const avoid = [
       ...(covered ? [covered] : []),
-      ...(args.at ? [] : dst.all().filter((i) => (i.parentId ?? null) === parent && i.type !== 'ink').map(itemBox)),
+      ...(o.at ? [] : dst.all().filter((i) => (i.parentId ?? null) === parent && i.type !== 'ink').map(itemBox)),
     ]
-    const r = copyItems(src, dst, ids, { parent, center, fit, avoid })
+    return { ...copyItems(src, dst, ids, { parent, center, fit, avoid, things, origin: o.origin }), already, things, parent }
+  }
+
+  /** Copy items from any board onto the board the person is on (read from the source, never changed), or put the same things there. */
+  private async copy(args: Record<string, any>): Promise<ToolResult> {
+    const from = this.boardName(String(args.from ?? ''))
+    if (!args.from) throw new Error('copy_items needs from: the board to copy from.')
+    const ids: string[] = Array.isArray(args.ids) ? args.ids.map(String) : []
+    if (!ids.length) throw new Error('copy_items needs ids: the items to copy (read_board, find_items or search_boards give them).')
+    const to = args.board ? this.boardName(String(args.board)) : this.currentBoard()
+    this.mustBeAbleToChange(to)
+    const shared = args.shared === true
+    // A board that isn't there yet is made by writing on it, as with every other tool.
+    this.room(to)
+    const at = args.at && typeof args.at.x === 'number' && typeof args.at.y === 'number' ? args.at : undefined
+    const r = this.place({ from, to, ids, shared, seen: args.board != null, inside: typeof args.inside === 'string' ? args.inside : undefined, at })
     const n = Object.keys(r.created).length
-    this.buddy.action(`Copied ${n} item${n === 1 ? '' : 's'} from “${fromName}”`)
-    if (args.show !== false && room.views.size) await room.ask({ t: 'app', name: 'select', args: { ids: r.top } }, this.boardUrl(toName), 20_000).catch(() => {})
-    return json({ board: toName, from: fromName, copied: n, created: r.created, top: r.top, scale: r.scale, ...(r.missing.length ? { missing: r.missing } : {}), ...(parent ? { inside: parent } : {}) })
+    const items = `${n} item${n === 1 ? '' : 's'}`
+    if (n) this.buddy.action(shared ? `Put ${items} from “${from}” here too` : `Copied ${items} from “${from}”`)
+    const room = this.room(to)
+    const show = [...r.top, ...Object.values(r.already)]
+    if (args.show !== false && room.views.size) await room.ask({ t: 'app', name: 'select', args: { ids: show } }, this.boardUrl(to), 20_000).catch(() => {})
+    const same = Object.keys(r.created).filter((id) => r.things?.has(id))
+    return json({
+      board: to,
+      from,
+      copied: n - same.length,
+      ...(shared ? { shared: same.length } : {}),
+      created: r.created,
+      top: r.top,
+      scale: r.scale,
+      ...(Object.keys(r.already).length ? { alreadyThere: r.already } : {}),
+      ...(r.missing.length ? { missing: r.missing } : {}),
+      ...(r.parent ? { inside: r.parent } : {}),
+    })
   }
 
   /** The board an agent means when it doesn't say: the one the person used last. */

@@ -110,6 +110,16 @@ The conversation is yours, not a board's: it follows you from board to board, ev
 
 It costs almost nothing: at rest it runs no frames of its own; its cursor only moves (one transform per frame) while it works. Measured on a board with 1,000 items and 10 live embeds, frame times while you pan and the pointer moves are the same with and without it (`node scripts/bench-buddy.mjs`).
 
+## One thing on many boards
+
+Put a document, note or app on another board and it is the same one, not a copy: change it on either board and it changes on both, as you type. Where it sits, its size, and the arrows and ink around it stay with each board.
+
+- From where it is: right-click, **Also put on…**, and pick a board (or type a new name to make one).
+- From where you want it: Cmd+K, find it, then **Put here too** (Shift+Enter).
+- The number on its corner says how many places it is in. Click it to go to the others, or to **Make this one separate**.
+
+Your agent can do the same (`copy_items` with `shared: true`) and an edit it makes to a shared thing shows everywhere. What shared things say is kept in `.things` in your boards folder, so keep that folder with your boards. This needs Riff's server (the dev server or `npm start`).
+
 ## Follow connections
 
 Press **X** on anything (or the button beside a selected item, or right-click, **Follow connections**). It moves to the middle, with everything it connects to around it, from every board: arrows and what they say, links, places that mention it by name or address, the same page or file elsewhere, and what it sits on. Around each of those is what *it* connects to.

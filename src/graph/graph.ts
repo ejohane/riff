@@ -12,6 +12,7 @@
  * - `name`: its text says the other's name (a document or board, on any board)
  * - `same`: both show the same web page, or the same file
  * - `on`: one sits on (or inside) the other
+ * - `also`: it is the same thing, on another board (or twice on one)
  *
  * Nothing here is saved: it is worked out from the boards and always agrees
  * with them. Pure, so it runs the same in the browser, on Riff's server and in tests.
@@ -39,7 +40,7 @@ export interface Thing extends Ref {
   links: number
 }
 
-export type Kind = 'arrow' | 'link' | 'mention' | 'same' | 'name' | 'on'
+export type Kind = 'arrow' | 'link' | 'mention' | 'same' | 'name' | 'on' | 'also'
 
 export interface Reason {
   kind: Kind
@@ -78,6 +79,8 @@ interface Entry {
   path: string[]
   /** What it says, lower-cased, to find names in. */
   hay: string
+  /** The shared thing it is, when it is on several boards. */
+  thing?: string
   /** Other things go by this name in their text. */
   name?: string
 }
@@ -161,6 +164,7 @@ const readPart = (board: Board): Part => {
       text: clip(body.replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim(), TEXT_MAX),
       ...('color' in it && typeof it.color === 'string' ? { color: it.color } : {}),
       path: [],
+      ...(it.thing ? { thing: it.thing } : {}),
       hay: text.toLowerCase().replace(/\s+/g, ' '),
       name: it.type === 'doc' || it.type === 'board' ? nameKey(title) : undefined,
     })
@@ -199,7 +203,7 @@ const readPart = (board: Board): Part => {
   return part
 }
 
-const RANK: Record<Kind, number> = { arrow: 0, link: 1, mention: 2, same: 3, name: 4, on: 5 }
+const RANK: Record<Kind, number> = { also: -1, arrow: 0, link: 1, mention: 2, same: 3, name: 4, on: 5 }
 
 /** The names in `hay`, at word edges, longest first where they start at the same word. */
 const namesIn = (hay: string, byFirstWord: Map<string, { name: string; keys: string[] }[]>) => {
@@ -231,7 +235,7 @@ export class Graph {
       if (!this.watched.has(board)) {
         this.watched.add(board)
         // Any change counts, a document's words too.
-        board.doc.on('update', () => this.parts.delete(board))
+        board.onContent(() => this.parts.delete(board))
       }
     }
     return p
@@ -287,6 +291,7 @@ export class Graph {
     for (const l of byFirstWord.values()) l.sort((a, b) => b.name.length - a.name.length)
     const nameSet = JSON.stringify([...names])
     const shown = new Map<string, string[]>()
+    const placed = new Map<string, string[]>()
     for (const { name, part } of this.now) {
       const key = (id: string) => refKey({ board: name, id })
       for (const e of part.edges) add(key(e.from), key(e.to), e.kind, e.both, e.label)
@@ -294,6 +299,11 @@ export class Graph {
       for (const s of part.shows) {
         const l = shown.get(s.what)
         l ? l.push(key(s.id)) : shown.set(s.what, [key(s.id)])
+      }
+      for (const e of part.entries.values()) {
+        if (!e.thing) continue
+        const l = placed.get(e.thing)
+        l ? l.push(key(e.id)) : placed.set(e.thing, [key(e.id)])
       }
       if (part.said?.names !== nameSet) {
         const by: [string, string[]][] = []
@@ -313,7 +323,11 @@ export class Graph {
         }
       }
     }
-    for (const keys of shown.values()) for (let i = 1; i < Math.min(keys.length, 40); i++) for (let j = 0; j < i; j++) add(keys[j], keys[i], 'same', true)
+    const each = (keys: string[], kind: Kind) => {
+      for (let i = 1; i < Math.min(keys.length, 40); i++) for (let j = 0; j < i; j++) add(keys[j], keys[i], kind, true)
+    }
+    for (const keys of shown.values()) each(keys, 'same')
+    for (const keys of placed.values()) each(keys, 'also')
   }
 
   get size() {
@@ -361,12 +375,26 @@ export class Graph {
     // Among equals, what is itself well connected is more worth seeing.
     const weight = (k: string) => this.adj.get(k)?.length ?? 0
     list.sort((a, b) => a.rank - b.rank || weight(b.k) - weight(a.k) || a.i - b.i)
+    // A thing on several boards is one neighbour: the one nearest to hand (this board's, else the first).
+    const seen = new Map<string, number>()
+    const own = this.at.get(refKey(ref))!.e.thing
+    const once: typeof list = []
+    for (const n of list) {
+      const { e, board } = this.at.get(n.k)!
+      if (!e.thing || e.thing === own) {
+        once.push(n)
+        continue
+      }
+      const had = seen.get(e.thing)
+      if (had === undefined) seen.set(e.thing, once.push(n) - 1)
+      else if (board === ref.board && this.at.get(once[had].k)!.board !== ref.board) once[had] = { ...once[had], k: n.k }
+    }
     const from = Math.max(0, opts.from ?? 0)
-    const near = list.slice(from, from + (opts.limit ?? 14)).map(({ k, why }) => {
+    const near = once.slice(from, from + (opts.limit ?? 14)).map(({ k, why }) => {
       const { board, e } = this.at.get(k)!
       return { thing: this.thing({ board, id: e.id })!, why }
     })
-    return { thing, near, total: list.length }
+    return { thing, near, total: once.length }
   }
 
   /** Walk outwards from a thing, for agents: every thing within `steps`, each with how it was reached. */
@@ -405,6 +433,7 @@ export class Graph {
 /** A reason in words, as seen from the thing you are at. */
 export const reasonText = (r: Reason): string => {
   if (r.kind === 'arrow') return r.label ?? ''
+  if (r.kind === 'also') return 'same thing, also here'
   if (r.kind === 'same') return 'same page or file'
   const words = { link: ['links to', 'linked from'], mention: ['mentions', 'mentioned in'], name: ['mentions', 'mentioned in'], on: ['on', 'holds'] }[r.kind]
   return r.dir === 'in' ? words[1] : words[0]
