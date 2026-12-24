@@ -15,8 +15,10 @@ export type Mark = (typeof MARKS)[number]
 export const RUN_SIZES = { S: 0.75, L: 1.4, XL: 2 } as const
 export type RunSize = keyof typeof RUN_SIZES
 export const isRunSize = (v: unknown): v is RunSize => typeof v === 'string' && v in RUN_SIZES
-/** Values a run can carry besides on/off marks: its size and its colour (a hex colour). */
-export type Attrs = { size?: RunSize; color?: string }
+/** Values a run can carry besides on/off marks: its size, its colour (a hex colour), and where it links to. */
+export type Attrs = { size?: RunSize; color?: string; link?: string }
+/** What a link in text may point to: a thing in Riff (riff://board/id), a web page or a mail address. Never a script. */
+export const isLink = (v: unknown): v is string => typeof v === 'string' && /^(riff:\/\/|https?:\/\/|mailto:)\S+$/i.test(v)
 export type Marks = Partial<Record<Mark, true>> & Attrs
 export type TextRun = { t: string } & Marks
 export type AttrKey = keyof Attrs
@@ -37,12 +39,13 @@ const marksOf = (r: Marks): Marks => {
   for (const k of MARKS) if (r[k]) m[k] = true
   if (isRunSize(r.size)) m.size = r.size
   if (r.color) m.color = r.color
+  if (isLink(r.link)) m.link = r.link
   return m
 }
 
-const sameMarks = (a: Marks, b: Marks) => MARKS.every((k) => !!a[k] === !!b[k]) && a.size === b.size && a.color === b.color
+const sameMarks = (a: Marks, b: Marks) => MARKS.every((k) => !!a[k] === !!b[k]) && a.size === b.size && a.color === b.color && a.link === b.link
 
-export const hasMarks = (r: Marks) => MARKS.some((k) => r[k]) || !!r.size || !!r.color
+export const hasMarks = (r: Marks) => MARKS.some((k) => r[k]) || !!r.size || !!r.color || !!r.link
 
 /** The value of `key` all of [start, end) shares; null when it is mixed. An empty range asks about where typing goes. */
 export const attrOn = <K extends AttrKey>(runs: readonly TextRun[], key: K, start: number, end: number): Attrs[K] | null => {
@@ -144,15 +147,21 @@ export const markOn = (runs: readonly TextRun[], mark: Mark, start: number, end:
   return any
 }
 
-/** Marks that typing at `at` picks up: those of the character before it (or after, at the start). */
+/** Marks that typing at `at` picks up: those of the character before it (or after, at the start). A link only grows from inside. */
 export const marksAt = (runs: readonly TextRun[], at: number): Marks => {
+  const free = (r: Marks) => {
+    const m = marksOf(r)
+    delete m.link
+    return m
+  }
   let pos = 0
-  for (const r of runs) {
+  for (const [i, r] of runs.entries()) {
     const b = pos + r.t.length
-    if (at > pos && at <= b) return marksOf(r)
+    if (at > pos && at < b) return marksOf(r)
+    if (at > pos && at === b) return r.link && runs[i + 1]?.link === r.link ? marksOf(r) : free(r)
     pos = b
   }
-  return runs.length && at === 0 ? marksOf(runs[0]) : {}
+  return runs.length && at === 0 ? free(runs[0]) : {}
 }
 
 /** Set or clear `mark` on [start, end). */
@@ -185,7 +194,7 @@ export const insertText = (runs: readonly TextRun[], start: number, end: number,
 }
 
 // ---- Inline markdown, for agents: **bold** _italic_ <u>underline</u> ~~strike~~ `code` ==highlight==
-// and, for size and colour, <span size="L" color="#e5484d">…</span> (sizes S, L, XL; M is the item's own).
+// [words](riff://board/id) or a web address, and, for size and colour, <span size="L" color="#e5484d">…</span> (sizes S, L, XL; M is the item's own).
 
 const OPEN: [string, Mark][] = [
   ['**', 'b'],
@@ -196,6 +205,7 @@ const OPEN: [string, Mark][] = [
   ['_', 'i'],
 ]
 const CLOSE: Record<string, string> = { '<u>': '</u>' }
+const LINK = /^\[((?:\\.|[^[\]\\\n])+)\]\(((?:riff:\/\/|https?:\/\/|mailto:)[^\s)]+)\)/i
 const word = (c: string | undefined) => !!c && /[\p{L}\p{N}]/u.test(c)
 
 /** Read inline markdown into runs. Markers without a partner are kept as typed. */
@@ -213,7 +223,7 @@ export const fromMarkdown = (md: string): TextRun[] => {
   let i = 0
   while (i < md.length) {
     const c = md[i]
-    if (c === '\\' && i + 1 < md.length && /[\\*_~=`<]/.test(md[i + 1])) {
+    if (c === '\\' && i + 1 < md.length && /[\\*_~=`<[\]]/.test(md[i + 1])) {
       buf += md[i + 1]
       i += 2
       continue
@@ -226,6 +236,13 @@ export const fromMarkdown = (md: string): TextRun[] => {
         i = close + 1
         continue
       }
+    }
+    const link = c === '[' && !marks.link ? LINK.exec(md.slice(i)) : null
+    if (link) {
+      flush()
+      for (const r of fromMarkdown(link[1])) runs.push({ ...marks, ...r, link: link[2] })
+      i += link[0].length
+      continue
     }
     // Size and colour: <span size="L" color="red">…</span>, one at a time.
     if (spanOpen && md.startsWith('</span>', i)) {
@@ -290,20 +307,27 @@ export const fromMarkdown = (md: string): TextRun[] => {
   return normalize(runs)
 }
 
-const escapeMd = (t: string) => t.replace(/[\\*_~=`]/g, (c) => '\\' + c).replace(/<(?=\/?(?:u>|span[\s>]))/g, '\\<')
+const escapeMd = (t: string) => t.replace(/[\\*_~=`]|\[(?=[^\]\n]*\]\()/g, (c) => '\\' + c).replace(/<(?=\/?(?:u>|span[\s>]))/g, '\\<')
 
-/** Write runs as inline markdown (the inverse of fromMarkdown). */
-export const toMarkdown = (runs: readonly TextRun[]): string =>
-  normalize(runs)
-    .map((r) => {
-      if (r.code) {
-        // Code can't hold a backtick; fall back to plain escaped text for those.
-        const inner = r.t.includes('`') ? escapeMd(r.t) : '`' + r.t + '`'
-        return wrap(inner, r, true)
-      }
-      return wrap(escapeMd(r.t), r, false)
-    })
-    .join('')
+/** Write runs as inline markdown (the inverse of fromMarkdown). A link of several styles stays one link. */
+export const toMarkdown = (runs: readonly TextRun[]): string => {
+  const all = normalize(runs)
+  let out = ''
+  for (let i = 0; i < all.length; ) {
+    const { link } = all[i]
+    let inner = ''
+    do inner += pieceMd(all[i++])
+    while (link && all[i]?.link === link)
+    out += link ? `[${inner}](${link})` : inner
+  }
+  return out
+}
+
+const pieceMd = (r: TextRun) => {
+  // Code can't hold a backtick; fall back to plain escaped text for those.
+  if (r.code) return wrap(r.t.includes('`') ? escapeMd(r.t) : '`' + r.t + '`', r, true)
+  return wrap(r.link ? r.t.split(/([[\]])/).map((x) => (x === '[' || x === ']' ? '\\' + x : escapeMd(x))).join('') : escapeMd(r.t), r, false)
+}
 
 const wrap = (inner: string, r: Marks, code: boolean) => {
   // Keep spaces outside the markers, so "**bold **" never happens.

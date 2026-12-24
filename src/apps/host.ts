@@ -36,7 +36,7 @@ export class AppHost implements AppServices {
 
   constructor(private app: App) {
     app.board.onContent(() => this.soon())
-    if (app.live) app.live.onLibraryChanged = () => void this.readOthers()
+    if (app.live) app.live.onLibraryChanged.add(() => void this.readOthers())
   }
 
   // ---- What the person allows

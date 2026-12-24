@@ -1,5 +1,6 @@
 import { Extension, type AnyExtension } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
+import Link from '@tiptap/extension-link'
 import Collaboration from '@tiptap/extension-collaboration'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
@@ -9,6 +10,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import type * as Y from 'yjs'
 import { SlashMenu } from './slash'
+import { ThingLink } from './thingLink'
 import { docEditors, docUi } from './shared'
 import { looksLikeMarkdown } from '../agent/sniff'
 
@@ -130,8 +132,10 @@ export const docExtensions = (fragment: Y.XmlFragment): AnyExtension[] => [
     undoRedo: false,
     codeBlock: { languageClassPrefix: 'language-', HTMLAttributes: { spellcheck: 'false' } },
     heading: { levels: [1, 2, 3] },
-    link: { openOnClick: false, autolink: true, linkOnPaste: true, defaultProtocol: 'https', HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer nofollow' } },
+    link: false,
   }),
+  // Typing right after a link is not part of it.
+  Link.extend({ inclusive: false }).configure({ openOnClick: false, autolink: true, linkOnPaste: true, defaultProtocol: 'https', protocols: ['riff'], HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer nofollow' } }),
   CodeHighlight,
   TaskList,
   // A checkbox can be ticked without diving in or editing.
@@ -143,7 +147,7 @@ export const docExtensions = (fragment: Y.XmlFragment): AnyExtension[] => [
   Placeholder.configure({
     placeholder: ({ node, editor }) => {
       if (node.type.name === 'heading') return 'Heading'
-      return editor.isEmpty ? 'Write, or type / for headings, lists, checkboxes, code and tables' : 'Type / for blocks'
+      return editor.isEmpty ? 'Write, type / for headings, lists, code and tables, or [[ to link to a note' : 'Type / for blocks, [[ to link'
     },
     showOnlyCurrent: true,
     includeChildren: false,
@@ -151,5 +155,6 @@ export const docExtensions = (fragment: Y.XmlFragment): AnyExtension[] => [
   MarkdownPaste,
   DocKeys,
   SlashMenu,
+  ThingLink,
   Collaboration.configure({ fragment }),
 ]

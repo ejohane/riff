@@ -4,6 +4,7 @@ import { BOOKMARK_LINK, type Bookmark } from './bookmarks'
 import type { Navigator } from './navigator'
 import { NAV_ICONS } from './navigator'
 import { canShare } from '../core/things'
+import { itemLink } from '../agent/libraryTools'
 import { TYPE_LABEL, itemPath, itemTitle, marksFor, matchesQuery, queryTerms, type SearchCache, type SearchHit } from './search'
 import { searchNearby, type BoardHit } from './everywhere'
 
@@ -21,7 +22,7 @@ interface Row {
   shift?: () => void
 }
 
-const TYPE_GLYPH: Record<string, string> = {
+export const TYPE_GLYPH: Record<string, string> = {
   board: '▦',
   doc: '¶',
   note: '▤',
@@ -50,7 +51,7 @@ const marked = (text: string, marks: [number, number][]) => {
 /**
  * One place to find your way: type to search all your boards, nearest first;
  * with nothing typed it lists your bookmarks. The same panel picks where an
- * item links to, on this board, and which other board to put something on.
+ * item links to, and which other board to put something on.
  */
 export class Finder {
   readonly el: HTMLDivElement
@@ -208,7 +209,7 @@ export class Finder {
 
   private async askOthers() {
     const { boards, boardName } = this.nav.app
-    if (!boards || this.mode === 'link' || this.mode === 'place') return
+    if (!boards || this.mode === 'place') return
     const q = this.input.value.trim()
     const n = ++this.asked
     const r = await boards.search(q, boardName).catch(() => null)
@@ -230,7 +231,7 @@ export class Finder {
 
   /** Other boards haven't answered for what is typed now. */
   private waiting() {
-    return !!this.nav.app.boards && this.mode !== 'link' && this.mode !== 'place' && this.othersFor !== this.input.value.trim()
+    return !!this.nav.app.boards && this.mode !== 'place' && this.othersFor !== this.input.value.trim()
   }
 
   private pick(i: number) {
@@ -285,7 +286,7 @@ export class Finder {
 
   private itemRow(h: SearchHit, board?: string) {
     const here =
-      board !== undefined && h.id && this.nav.app.canShare && canShare(h)
+      board !== undefined && h.id && this.mode !== 'link' && this.nav.app.canShare && canShare(h)
         ? () => {
             this.close()
             void this.nav.putHere(board, h.id)
@@ -325,6 +326,7 @@ export class Finder {
       },
       () => {
         if (board === undefined) return this.choose(h.id)
+        if (this.mode === 'link') return this.chooseLink(itemLink(board, h.id || undefined), h.title)
         this.close()
         this.nav.goToBoard(board, h.id || undefined)
       },
@@ -506,9 +508,9 @@ export class Finder {
     this.nav.goToItem(id)
   }
 
-  private chooseLink(target: string) {
+  private chooseLink(target: string, name?: string) {
     this.close()
-    this.nav.linkSelection(target)
+    this.nav.linkSelection(target, name)
   }
 
   render() {
@@ -524,7 +526,7 @@ export class Finder {
     if (this.mode === 'link') {
       const what = sel.length === 1 ? `“${itemTitle(app.board, sel[0])}”` : `${sel.length} items`
       this.heading.textContent = `Link ${what} to…`
-      this.input.placeholder = 'Search for an item, board or bookmark'
+      this.input.placeholder = app.boards ? 'Search all your boards, or for a bookmark' : 'Search for an item, board or bookmark'
     } else {
       this.heading.textContent = ''
       const m = this.otherBoards
@@ -576,7 +578,7 @@ export class Finder {
       const rest = near.rest.filter(linkable)
       // Until the others answer for these words, keep what still matches from their last answer, so the list doesn't flicker.
       const waiting = this.waiting()
-      const others = this.mode === 'link' ? [] : waiting ? this.others.filter((h) => matchesQuery(`${h.title}\n${h.snippet}`, q)) : this.others
+      const others = waiting ? this.others.filter((h) => matchesQuery(`${h.title}\n${h.snippet}`, q)) : this.others
       if (bms.length) this.section('Bookmarks')
       for (const b of bms) this.bookmarkRow(b, q)
       // Nearest first: what you're inside, the rest of this board, then your other boards.
@@ -621,7 +623,7 @@ export class Finder {
         none.dataset.testid = 'finder-empty'
         none.textContent = waiting
           ? 'Searching your other boards…'
-          : this.mode === 'link' || !app.boards
+          : !app.boards
             ? `Nothing on this board or inside it matches “${q}”.`
             : `Nothing on any of your boards matches “${q}”.`
         this.list.append(none)

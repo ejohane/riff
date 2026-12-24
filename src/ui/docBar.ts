@@ -4,7 +4,7 @@ import type { App } from '../app'
 import { DOC_BLOCKS, DOC_ICONS, type DocBlock } from '../doc/blocks'
 import { runBlock } from '../doc/blocks'
 import { blockMenu } from '../doc/menu'
-import { CODE_LANGUAGES, LANG_ALIASES, docEditors, docEditorsChanged, docUi } from '../doc/shared'
+import { CODE_LANGUAGES, LANG_ALIASES, docEditors, docEditorsChanged, docUi, linkUi } from '../doc/shared'
 
 type Btn = { el: HTMLButtonElement; active?: (e: Editor) => boolean; enabled?: (e: Editor) => boolean }
 
@@ -25,6 +25,9 @@ export class DocBar {
   private linkInput: HTMLInputElement
   private linkCard: HTMLDivElement
   private queued = false
+  private docId: string | null = null
+  /** The riff:// link the card names now. */
+  private named = ''
   private off: (() => void) | null = null
 
   constructor(
@@ -49,7 +52,7 @@ export class DocBar {
     this.linkPop.className = 'riff-linkpop'
     this.linkPop.dataset.testid = 'link-editor'
     this.linkPop.hidden = true
-    this.linkPop.innerHTML = `<input type="url" placeholder="Paste or type a link" spellcheck="false" aria-label="Link address"><button type="button" class="riff-linkpop-ok">Link</button><button type="button" class="riff-linkpop-rm" title="Remove link" aria-label="Remove link">${DOC_ICONS.unlink}</button>`
+    this.linkPop.innerHTML = `<input type="text" inputmode="url" placeholder="Paste a link, or type a name on your boards" spellcheck="false" aria-label="Link address"><button type="button" class="riff-linkpop-ok">Link</button><button type="button" class="riff-linkpop-rm" title="Remove link" aria-label="Remove link">${DOC_ICONS.unlink}</button>`
     this.linkInput = this.linkPop.querySelector('input')!
     this.linkPop.addEventListener('pointerdown', (e) => e.stopPropagation())
     this.linkPop.querySelector('.riff-linkpop-ok')!.addEventListener('click', () => this.applyLink())
@@ -58,8 +61,19 @@ export class DocBar {
       this.editor?.chain().focus().extendMarkRange('link').unsetLink().run()
       this.closeLink()
     })
+    // Words, not an address: offer what they could be on your boards.
+    this.linkInput.addEventListener('input', () => {
+      const q = this.linkInput.value.trim()
+      if (!q || looksLikeUrl(q)) return linkUi.menu?.close()
+      const r = this.linkInput.getBoundingClientRect()
+      linkUi.menu?.update(q.replaceAll(']', ''), { x: r.left, y: r.bottom + 6, above: r.top }, this.docId ?? '', (link) => this.applyLink(link.href))
+    })
+    this.linkInput.addEventListener('blur', () => linkUi.menu?.close())
     this.linkInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
+      if (linkUi.menu?.key(e)) {
+        e.preventDefault()
+        e.stopPropagation()
+      } else if (e.key === 'Enter') {
         e.preventDefault()
         this.applyLink()
       } else if (e.key === 'Escape') {
@@ -83,7 +97,8 @@ export class DocBar {
       const act = (e.target as HTMLElement).closest('button')?.dataset.act
       const ed = this.editor
       if (!ed || !act) return
-      if (act === 'open') window.open(linkHref(ed), '_blank', 'noopener,noreferrer')
+      if (act === 'open' && linkHref(ed).startsWith('riff:')) docUi.follow?.(linkHref(ed))
+      else if (act === 'open') window.open(linkHref(ed), '_blank', 'noopener,noreferrer')
       else if (act === 'edit') this.openLink(ed)
       else if (act === 'unlink') ed.chain().focus().extendMarkRange('link').unsetLink().run()
     })
@@ -95,7 +110,8 @@ export class DocBar {
       const id = app.state.editing.value
       void docEditorsChanged.value
       const it = id ? app.board.get(id) : undefined
-      this.attach(it?.type === 'doc' ? id : null)
+      this.docId = it?.type === 'doc' ? id : null
+      this.attach(this.docId)
     })
     effect(() => {
       void app.camera.state.value
@@ -229,7 +245,7 @@ export class DocBar {
       stop()
       runBlock(ed, null, b)
     }
-    menu.show(DOC_BLOCKS.filter((b) => b.id !== 'table' && b.id !== 'divider'), { x: r.left, y: window.innerHeight, above: r.top }, pick, current?.id)
+    menu.show(DOC_BLOCKS.filter((b) => b.id !== 'table' && b.id !== 'divider' && b.id !== 'thing'), { x: r.left, y: window.innerHeight, above: r.top }, pick, current?.id)
     // Arrow keys and Enter drive the menu while it's open; a click elsewhere closes it.
     const onKey = (e: KeyboardEvent) => {
       if (!menu.isOpen) return stop()
@@ -279,10 +295,10 @@ export class DocBar {
     this.linkInput.select()
   }
 
-  private applyLink() {
+  private applyLink(to?: string) {
     const ed = this.editor
     if (!ed) return
-    let href = this.linkInput.value.trim()
+    let href = to ?? this.linkInput.value.trim()
     // Back to the text right away (the editor's own focus waits a frame, and a
     // quick arrow key would land in the closed link field).
     ed.view.focus()
@@ -295,6 +311,7 @@ export class DocBar {
   }
 
   private closeLink() {
+    if (!this.linkPop.hidden) linkUi.menu?.close()
     this.linkPop.hidden = true
   }
 
@@ -352,13 +369,30 @@ export class DocBar {
     if (inLink) {
       const href = linkHref(ed)
       const a = this.linkCard.querySelector('a')!
-      a.textContent = href.replace(/^https?:\/\//, '').replace(/\/$/, '')
-      a.href = href
+      if (href.startsWith('riff:')) {
+        // The thing's own name now, not its address.
+        if (this.named !== href) {
+          this.named = href
+          a.textContent = '…'
+          void docUi.linkName?.(href).then((n) => {
+            if (this.named !== href) return
+            a.textContent = n ?? 'Deleted'
+            this.placeBelowSelection(this.linkCard)
+          })
+        }
+        a.removeAttribute('href')
+      } else {
+        this.named = ''
+        a.textContent = href.replace(/^https?:\/\//, '').replace(/\/$/, '')
+        a.href = href
+      }
       this.placeBelowSelection(this.linkCard)
     }
     if (!this.linkPop.hidden) this.placeBelowSelection(this.linkPop)
   }
 }
+
+const looksLikeUrl = (s: string) => /^([a-z][a-z0-9+.-]*:|[#/])/i.test(s) || /^[^\s]+\.[^\s]{2,}$/.test(s)
 
 /** The link at the caret, also when the caret sits right at either end of it. */
 const linkHref = (ed: Editor): string => {

@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals-core'
-import { attrOn, insertText, marksAt, markOn, MARKS, normalize, plainOf, RUN_SIZES, setAttr, toggleMark, type AttrKey, type Attrs, type Mark, type Marks, type RunSize, type TextRun } from '../../core/richText'
+import { linkUi, docKeysUsed, type LinkPick } from '../../doc/shared'
+import { attrOn, insertText, isLink, marksAt, markOn, MARKS, normalize, plainOf, RUN_SIZES, setAttr, toggleMark, type AttrKey, type Attrs, type Mark, type Marks, type RunSize, type TextRun } from '../../core/richText'
 
 /**
  * Editable rich text for labels, notes and text items. The DOM is drawn from
@@ -30,6 +31,12 @@ export const renderRuns = (el: HTMLElement, runs: readonly TextRun[]) => {
       const w = document.createElement(tag)
       w.append(node)
       node = w
+    }
+    if (r.link) {
+      const a = document.createElement('a')
+      a.href = r.link
+      a.append(node)
+      node = a
     }
     // Size and colour wrap the rest. Sizes are relative (em), so they follow the item's own size.
     if (r.size || r.color) {
@@ -94,6 +101,7 @@ const marksOfElement = (e: HTMLElement, base: number): Marks => {
   if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL') m.s = true
   if (tag === 'CODE') m.code = true
   if (tag === 'MARK') m.hl = true
+  if (tag === 'A' && isLink(e.getAttribute('href'))) m.link = e.getAttribute('href')!
   const st = e.style
   if (st) {
     const w = st.fontWeight
@@ -234,6 +242,7 @@ export class RichText {
       this.runs = scan(el).runs
       this.host.change(plainOf(this.runs), this.runs)
       bump()
+      this.watchLink()
     })
     el.addEventListener('beforeinput', (e) => this.beforeInput(e))
     el.addEventListener('keydown', (e) => this.keydown(e))
@@ -269,6 +278,7 @@ export class RichText {
   setEditing(on: boolean, caret: 'all' | 'end' = 'all') {
     this.editing = on
     this.pending = null
+    if (!on && this.linking) this.endLink()
     this.el.contentEditable = on ? 'true' : 'false'
     if (on) {
       renderRuns(this.el, this.runs)
@@ -384,6 +394,54 @@ export class RichText {
     this.commit(insertText(this.runs, s.start, s.end, t, marks), at, at)
   }
 
+  // ---- [[ : link to something on any board
+
+  /** Where the [[ being typed starts. */
+  private linking: number | null = null
+  /** One the person closed with Escape: typing on doesn't bring it back. */
+  private refused: number | null = null
+
+  private endLink() {
+    this.linking = null
+    linkUi.menu?.close()
+  }
+
+  /** After typing: is the caret in a [[name being written? Then offer what it could be. */
+  private watchLink() {
+    const menu = linkUi.menu
+    if (!menu || this.host.plain) return
+    const s = this.selection()
+    const before = s && s.start === s.end ? this.text.slice(0, s.start) : ''
+    const at = before.lastIndexOf('[[')
+    const typed = at < 0 ? '' : before.slice(at)
+    if (at < 0 || typed.includes('\n') || typed.length > 80 || at === this.refused) {
+      if (this.linking !== null) this.endLink()
+      if (at < 0) this.refused = null
+      return
+    }
+    this.linking = at
+    const r = getSelection()!.getRangeAt(0).getClientRects()[0] ?? this.el.getBoundingClientRect()
+    menu.update(typed.slice(2), { x: r.left, y: r.bottom, above: r.top }, this.el.closest<HTMLElement>('.riff-item')?.dataset.id ?? '', (link, name) => this.putLink(at, `[[${name}`, link))
+  }
+
+  private putLink(at: number, typed: string, link: LinkPick) {
+    // Written on while the other boards answered: it may have moved.
+    if (!this.text.startsWith(typed, at)) at = this.text.indexOf(typed)
+    if (!this.editing || at < 0) return
+    this.linking = null
+    const caret = this.selection()?.start ?? 0
+    const marks = marksAt(this.runs, at)
+    const end = at + link.title.length
+    const runs = insertText(this.runs, at, at + typed.length, link.title, { ...marks, link: link.href })
+    // A space after it to write on, unless the name was closed by hand with ]].
+    if (typed.endsWith(']]')) {
+      const to = Math.max(end, caret + link.title.length - typed.length)
+      return this.commit(runs, to, to)
+    }
+    const spaced = /^\s/.test(plainOf(runs).slice(end)) ? runs : insertText(runs, end, end, ' ', marks)
+    this.commit(spaced, end + 1, end + 1)
+  }
+
   private beforeInput(e: InputEvent) {
     if (!this.editing) return
     const type = e.inputType
@@ -403,9 +461,22 @@ export class RichText {
       // Typing after picking a mark with nothing selected.
       e.preventDefault()
       this.replaceSelection(e.data)
+    } else if (type === 'insertText' && e.data && !e.isComposing && this.afterLink()) {
+      e.preventDefault()
+      this.replaceSelection(e.data)
+      this.watchLink()
     } else if (type === 'insertFromDrop') {
       e.preventDefault()
     }
+  }
+
+  /** Is the caret at the end of a link? The browser would type into it; Riff types after it. */
+  private afterLink() {
+    const s = this.selection()
+    if (!s || s.start !== s.end || !s.start) return false
+    let pos = 0
+    for (const r of this.runs) if ((pos += r.t.length) >= s.start) return !!r.link && pos === s.start && !marksAt(this.runs, pos).link
+    return false
   }
 
   private history(redo: boolean) {
@@ -421,6 +492,13 @@ export class RichText {
 
   private keydown(e: KeyboardEvent) {
     if (!this.editing || e.isComposing) return
+    if (this.linking !== null && linkUi.menu?.key(e)) {
+      if (e.key === 'Escape') this.refused = this.linking
+      docKeysUsed.add(e)
+      e.preventDefault()
+      e.stopPropagation()
+      return
+    }
     const mod = e.metaKey || e.ctrlKey
     if (!mod || e.altKey) return
     const step = sizeStep(e)

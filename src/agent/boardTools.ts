@@ -26,7 +26,7 @@ import { appendDocMarkdown, docMarkdown, setDocMarkdown } from './docText'
 
 export { AGENT_ORIGIN } from './origin'
 import { AGENT_ORIGIN } from './origin'
-import { fromMarkdown, isFormatted, plainOf, runsOf, storedRuns, toMarkdown, type TextRun } from '../core/richText'
+import { fromMarkdown, isFormatted, isLink, plainOf, runsOf, storedRuns, toMarkdown, type TextRun } from '../core/richText'
 
 export const NAMED_COLORS: Record<string, string> = {
   black: '#1d1d1f',
@@ -92,6 +92,7 @@ export const summarize = (board: Board, it: Item, opts: { docText?: boolean } = 
   // The same thing is on other boards: changing what it says changes it there too.
   if (it.thing) out.shared = true
   if (it.fields && Object.keys(it.fields).length) out.fields = it.fields
+  if (it.link) out.link = it.link
   switch (it.type) {
     case 'shape':
       Object.assign(out, { kind: it.kind, text: it.text, color: it.color, fill: it.fill })
@@ -269,6 +270,8 @@ export type CreateOp = {
   data?: Record<string, unknown>
   /** Put it inside this board, document or embed (coordinates become that item's own). Left out while the person is inside a nested board: it goes in that board, with x, y in top-level coordinates. null: the top level. */
   parent?: Ref | null
+  /** Where the whole item leads: an item here (id or "$ref"), or riff://<board>/<item id> on any board. null removes it. */
+  link?: Ref | null
   /** Small facts about it: {status: 'Doing', owner: 'Priya'}. */
   fields?: Record<string, FieldValue | null>
   x?: number
@@ -299,6 +302,8 @@ export type CreateOp = {
 export type UpdateOp = {
   op: 'update'
   id: Ref
+  /** Where the whole item leads: an item here (id or "$ref"), or riff://<board>/<item id> on any board. null removes it. */
+  link?: Ref | null
   /** Fields to change (null removes one); the others stay. */
   fields?: Record<string, FieldValue | null>
   x?: number
@@ -434,6 +439,7 @@ export const applyOps = (
           if (op.fill) check(FILLS.has(op.fill), `fill must be one of ${[...FILLS].join(', ')}`)
           colorOf(op.color, '#000000', op.type === 'note')
           if (op.fields !== undefined) checkFields(op.fields)
+          if (op.link) check(isLink(op.link) ? op.link.startsWith('riff://') : exists(op.link), `link must be an item on this board or riff://<board>/<item id>, not "${op.link}"`)
           if (op.ref) {
             check(/^[\w-]+$/.test(op.ref), 'ref names use letters, digits, _ and -')
             check(!names.has(op.ref), `ref "${op.ref}" used twice`)
@@ -451,6 +457,7 @@ export const applyOps = (
           for (const e of [op.from, op.to]) if (typeof e === 'string') check(exists(e), `"${e}" not found`)
           if (op.color) colorOf(op.color, '#000000', true)
           if (op.fields !== undefined) checkFields(op.fields)
+          if (op.link) check(isLink(op.link) ? op.link.startsWith('riff://') : exists(op.link), `link must be an item on this board or riff://<board>/<item id>, not "${op.link}"`)
           break
         }
         case 'move':
@@ -541,6 +548,8 @@ const textMarkdown = (md: string): TextRun[] => fromMarkdown(md).map((r) => (r.c
 
 /** Item types whose text can carry formatting (written as inline markdown by agents). */
 const FORMATTED = new Set(['shape', 'text', 'note', 'arrow', 'line'])
+
+const linkTo = (link: string, resolve: (r: Ref) => string) => (link.startsWith('riff://') ? link : resolve(link))
 
 const create = (board: Board, op: CreateOp, resolve: (r: Ref) => string, inside: string | null = null): string => {
   // Formatted text: `markdown` becomes the plain text plus its formatting.
@@ -660,6 +669,7 @@ const create = (board: Board, op: CreateOp, resolve: (r: Ref) => string, inside:
   }
   if (runs) (item! as { runs?: TextRun[] }).runs = runs
   if (op.fields) item!.fields = mergeFields(undefined, op.fields)
+  if (op.link) item!.link = linkTo(op.link, resolve)
   const newId = board.create(item!)
   if (op.type === 'doc' && op.markdown) setDocMarkdown(board.docContent(newId)!, op.markdown)
   return newId
@@ -705,6 +715,7 @@ const update = (board: Board, op: UpdateOp, resolve: (r: Ref) => string) => {
   if (op.endHead !== undefined) patch.endHead = op.endHead
   if (op.locked !== undefined) patch.locked = op.locked
   if (op.fields !== undefined) patch.fields = mergeFields(it.fields, op.fields)
+  if (op.link !== undefined) patch.link = op.link && linkTo(op.link, resolve)
   if (it.type === 'app') {
     if (op.html !== undefined) patch.html = String(op.html)
     if (op.state !== undefined) {

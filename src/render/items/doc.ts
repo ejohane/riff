@@ -106,10 +106,10 @@ export class DocView implements ItemView {
 }
 
 /** Fill an empty document fragment with a heading and paragraphs. */
-export const seedDocContent = (fragment: Y.XmlFragment, heading: string, paragraphs: string[]) => {
+export const seedDocContent = (fragment: Y.XmlFragment, heading: string, paragraphs: string[], level = 2) => {
   const nodes: Y.XmlElement[] = []
   const h = new Y.XmlElement('heading')
-  h.setAttribute('level', 2 as unknown as string)
+  h.setAttribute('level', level as unknown as string)
   h.insert(0, [new Y.XmlText(heading)])
   nodes.push(h)
   for (const p of paragraphs) {
