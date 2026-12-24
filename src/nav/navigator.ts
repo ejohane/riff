@@ -10,6 +10,7 @@ import { itemTitle } from './search'
 import { Finder } from './finder'
 import { Minimap } from './minimap'
 import { LinkBadges } from './links'
+import { FieldChips } from './fieldChips'
 import { SharedBadges } from './shared'
 import { canShare } from '../core/things'
 import { writeClipboardText } from '../core/clipboard'
@@ -67,6 +68,7 @@ export class Navigator {
     this.finder = new Finder(container, this)
     this.minimap = new Minimap(container, this)
     this.links = new LinkBadges(container, this)
+    new FieldChips(container, this)
     this.shared = new SharedBadges(container, this)
     if (app.live) app.live.onPlaced = this.shared.refresh
 

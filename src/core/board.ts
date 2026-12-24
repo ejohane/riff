@@ -5,6 +5,7 @@ import type { ElbowPath } from './elbow'
 import { arrowFrame, arrowGeometry, resolveArrow, type Anchor, type ArrowHead, type ArrowRoute, type BindTarget, type ShapeKind } from './arrows'
 import { frameAABB } from './rotation'
 import { History } from './history'
+import type { Fields } from './fields'
 import { SHARED_KEYS, canShare, copyContent, type Thing } from './things'
 // Riff's own sticky note is defined like any extension's item type.
 import '../items/note'
@@ -43,6 +44,8 @@ export interface ItemBase {
    * Following the link takes you there, through any nested boards.
    */
   link?: string | null
+  /** Small facts about it, like status or owner (see core/fields.ts). */
+  fields?: Fields
   /** Set when this is also on other boards: what it says is kept in this thing's own document (see core/things.ts). */
   thing?: string
 }
@@ -242,6 +245,8 @@ export interface AppItem extends ItemBase {
   title: string
   html: string
   state: Record<string, unknown>
+  /** What it hands to the apps its arrows point to (riff.output). */
+  output?: unknown
 }
 
 export type Item = InkItem | ShapeItem | ArrowItem | TextItem | NoteItem | EmbedItem | DocItem | BoardItem | ImageItem | PdfItem | MediaItem | FileItem | LinkItem | CustomItem | AppItem

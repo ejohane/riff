@@ -160,6 +160,8 @@ test('the agent puts the same document here, and its edits show on both boards',
   // The person can take it back where they are.
   await a.evaluate(() => (window as any).__riff.app.board.undo.undo())
   await expect.poll(() => has(b, 'Added by the agent')).toBe(false)
+  // Only that: putting the document here was a step of its own.
+  expect(await has(a, 'Link service design')).toBe(true)
   await tool('use_app', { board: 'Today', command: 'make_separate', args: { ids: r.top } })
   await expect(b.getByTestId('shared-badge')).toHaveCount(0)
 })

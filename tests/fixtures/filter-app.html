@@ -1,0 +1,19 @@
+<!doctype html>
+<style>
+  body { font: 13px system-ui, sans-serif; padding: 12px; }
+  button { font: inherit; margin: 0 4px 6px 0; padding: 5px 10px; border: 1px solid #d8d8dc; border-radius: 7px; background: #fff; cursor: pointer; }
+  button.on { background: #0b7cff; border-color: #0b7cff; color: #fff; }
+</style>
+<div id="who"></div>
+<script>
+  // Takes a list in, hands on only one person's part of it.
+  let list = []
+  const draw = () => {
+    const who = riff.state.who || 'Everyone'
+    const names = ['Everyone', ...new Set(list.map((t) => t.owner))].sort((a, b) => (b === 'Everyone') - (a === 'Everyone') || a.localeCompare(b))
+    document.getElementById('who').replaceChildren(...names.map((n) => Object.assign(document.createElement('button'), { textContent: n, className: n === who ? 'on' : '', onclick: () => riff.setState({ who: n }) })))
+    riff.output(who === 'Everyone' ? list : list.filter((t) => t.owner === who))
+  }
+  riff.onInputs((inputs) => { list = inputs.flatMap((i) => (Array.isArray(i.output) ? i.output : [])); draw() })
+  riff.onState(draw)
+</script>

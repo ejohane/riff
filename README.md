@@ -220,9 +220,12 @@ When something breaks:
 
 An app is a small web page saved inside one board: a kanban, a poll, a timeline. Ask your agent for one (in a comment, or from any harness with `apply_ops`: `{ op: "create", type: "app", title, html, state }`). It changes that board only, travels with the `.riff` file, and needs nothing in `~/.riff`.
 
-- The app runs in a sandboxed frame: scripts only, no fetch, loading, form posts or peer connections, no cookies or storage, no access to Riff or your other boards. One limit browsers leave open: a frame can navigate itself to another site, sending that one request; Riff notices, stops the app and says so.
+- The app runs in a sandboxed frame: scripts only, no fetch, loading, form posts, peer connections or going to another address, no cookies or storage, no access to Riff's page.
 - It talks to Riff through `riff.state`, `riff.setState(patch)` and `riff.onState(fn)`. Every `setState` is one undo step, syncs to other tabs, and is what agents read and change (`update` with `state` merges fields; with `html` replaces the page and keeps the state).
-- Search finds an app by the words in its state. Zoomed out, or past the limit of live frames, it shows as a card with its title. Double-click to use it; Esc leaves.
+- **It can work with what is on your board.** `riff.things({ type: "note" }, fn)` gives an app your notes, live; `riff.update` changes one and `riff.add` makes one. So a tracker isn't a second copy of your notes: move a card in the tracker and the note says so, and a dashboard beside it counts it. Things on other boards can be read (not changed) with `boards: "all"`, after you press **Allow** on the app.
+- **Fields** are the small facts they share: `status`, `owner`, `due`, anything. They show as labels on the item. Your agent sets them with `apply_ops`, apps with `riff.update`.
+- **Arrows wire apps together.** Draw an arrow into an app and it gets what is at the other end (`riff.onInputs`): a note, a document, a nested board with everything on it, or what another app puts out (`riff.output`). Nobody has to write that code: ask your agent for apps that use their inputs, then wire them as you like. An app only works while it is on screen; what it last put out stays on the board.
+- Search finds an app by the words in its state. Zoomed out, or past the limit of live frames, it shows as a card with its title. Double-click to use it: where it is when it's big enough to read, else Riff zooms in. Esc leaves.
 
 ## How it is built
 

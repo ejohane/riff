@@ -15,6 +15,7 @@ import { IndexeddbPersistence } from 'y-indexeddb'
 import { Board } from '../core/board'
 import { byRelevance, searchOtherBoards, type BoardHit, type OtherBoard } from '../nav/everywhere'
 import { Graph, type Around, type Ref } from '../graph/graph'
+import type { ThingQuery, ThingRow } from '../apps/things'
 import { checkBoardName } from './names'
 import { viaParam } from '../sync/via'
 
@@ -258,6 +259,11 @@ export class Library {
   /** Every place each of these shared things is. */
   async places(things: string[]): Promise<Record<string, Place[]>> {
     return (await this.server<{ places: Record<string, Place[]> }>(undefined, `/places?${new URLSearchParams({ things: things.join() })}`)).places
+  }
+
+  /** The things on every board but one that an app's query asks for. */
+  async things(q: ThingQuery, except: string): Promise<ThingRow[]> {
+    return (await this.server<{ things: ThingRow[] }>(undefined, `/things?${new URLSearchParams({ q: JSON.stringify(q), except })}`)).things
   }
 
   /** Put documents, notes and apps on another board too: the same things, not copies. `already`: those that were there. */

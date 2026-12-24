@@ -41,6 +41,8 @@ the folder can't do it, or when the person asks for a change to Riff itself.
 
 - `things.ts`: shared things, a document, note or app on several boards. The item keeps its place and has `thing`, the id of a small Yjs document with what it says (`SHARED_KEYS`, and `content` for documents). `Board.get`, `update` and `docContent` go through it, so nothing else needs to know; change a document's text with `board.editContent`, and listen with `board.onContent` when words matter. `board.encodeAlone()` is the board with everything written in, for files and previews. `history.ts` is undo across the board and its shared things. On disk: `.things/` in the boards folder (`server/things.ts`); in a tab: `src/sync/things.ts`, over the board's own connection (`src/sync/frames.ts`). `RiffHost.place` puts them on boards; the badge and its list are `src/nav/shared.ts`.
 
+**Apps** (`src/apps/`): what apps on the board can do beyond their own state. `things.ts` is pure (queries, rows, what arrows bring in; also run by the server at `/riff/library/things` for other boards), `host.ts` answers the app's `riff` object (`render/items/app.ts`), sends lists again when they change, and asks before an app reads other boards. An app's frame sits inside a frame that only Riff writes, whose policy stops the app going to another address. `core/fields.ts` is fields on items; `nav/fieldChips.ts` shows them.
+
 **Drawing** (`src/render/`)
 - `renderer.ts`: plain DOM, one view per item, culling, title cards below a screen width, live-embed budget, dive and page mode. Measured rule: no `will-change` on the world container.
 - `itemViews.ts` (view registry), `items/*.ts` (one view per type), `overlay.ts` (selection, handles), `liveInk.ts` (pen fast path), `pdf.ts` (lazy PDF.js).

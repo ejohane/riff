@@ -32,6 +32,7 @@ import { BoardFile } from './boardFile'
 import { ThingFiles } from './things'
 import { MSG_AGENT_UPDATE, MSG_PLACED, MSG_THING, MSG_UPDATE, frame, readThingFrame } from '../src/sync/frames'
 import { canShare, isThingId } from '../src/core/things'
+import { checkQuery, queryThings } from '../src/apps/things'
 import { itemPath, itemTitle } from '../src/nav/search'
 import { LibraryError, boardPath, createBoardFile, listSaved, renameBoardFile, restoreBoardFile, trashBoardFile } from './library'
 import { allowsFraming, bareUnfurl, parseUnfurl, type Unfurl } from '../src/core/unfurl'
@@ -110,6 +111,7 @@ class Room {
     log: (msg: string) => void,
     private things: ThingFiles,
     placed: () => void,
+    changed: (room: Room) => void,
   ) {
     this.file = new BoardFile(path, log)
     this.board.resolveThing = things.get
@@ -120,6 +122,13 @@ class Room {
     // Shared things put on this board or taken off it: every tab says how many boards a thing is on.
     const now = () => [...this.board.all()].flatMap((i) => (i.thing ? [`${i.id} ${i.thing}`] : [])).sort().join()
     let had = now()
+    let telling: NodeJS.Timeout | undefined
+    this.board.onContent(() => {
+      telling ??= setTimeout(() => {
+        telling = undefined
+        changed(this)
+      }, 300).unref()
+    })
     let timer: NodeJS.Timeout | undefined
     this.board.onChange(() => {
       timer ??= setTimeout(() => {
@@ -330,7 +339,7 @@ export class RiffHost {
   /** Handles /riff/info, /riff/tool, /riff/library and /riff/unfurl. Returns false when the request isn't ours. */
   handle(req: IncomingMessage, res: ServerResponse): boolean {
     const path = (req.url ?? '').split('?')[0]
-    if (path === '/riff/library' || path === '/riff/library/board' || path === '/riff/library/search' || path === '/riff/library/graph' || path === '/riff/library/places') return this.library(req, res, path), true
+    if (path === '/riff/library' || path === '/riff/library/board' || path === '/riff/library/search' || path === '/riff/library/graph' || path === '/riff/library/places' || path === '/riff/library/things') return this.library(req, res, path), true
     if (path === '/riff/agents' || path === '/riff/agents/models') return this.agents(req, res, path), true
     if (path === '/riff/home' || path.startsWith('/riff/home/')) return this.home.handle(req, res, path, isSafeName, hostname), true
     if (path === '/riff/unfurl') {
@@ -433,7 +442,7 @@ export class RiffHost {
     if (!r) {
       if (name.length > 120) throw new Error('That board name is too long.')
       // Encoded, so a name can never reach outside the boards folder.
-      r = new Room(name, boardPath(this.dir, name), this.log, this.things, () => this.placed())
+      r = new Room(name, boardPath(this.dir, name), this.log, this.things, () => this.placed(), (room) => this.changed(room))
       this.rooms.set(name, r)
       const room = r
       room.comments = new CommentRunner(room.board, {
@@ -510,6 +519,15 @@ export class RiffHost {
         const from = Math.max(0, Number(u.searchParams.get('from')) || 0)
         const g = this.connections()
         return send(200, { around: refs.map((r) => g.around({ board: String(r?.[0] ?? ''), id: String(r?.[1] ?? '') }, { limit, from })) })
+      } catch (e) {
+        return send(400, { error: (e as Error).message })
+      }
+    }
+    // What apps the person allowed read from their other boards.
+    if (req.method === 'GET' && path === '/riff/library/things') {
+      try {
+        const q = checkQuery(JSON.parse(u.searchParams.get('q') ?? '{}'))
+        return send(200, { things: this.libraryBoards(u.searchParams.get('except')).flatMap(({ name, board }) => (q.inside && !board.has(q.inside) ? [] : queryThings(board, name, q))).slice(0, 5000) })
       } catch (e) {
         return send(400, { error: (e as Error).message })
       }
@@ -736,6 +754,11 @@ export class RiffHost {
     for (const r of this.rooms.values()) r.say({ t: 'placed' })
   }
 
+  /** Tell the tabs on other boards that this one changed: an app there may be showing something from it. */
+  private changed(room: Room) {
+    for (const r of this.rooms.values()) if (r !== room) r.say({ t: 'library-changed' })
+  }
+
   /** Every place each of these shared things is, across the library. */
   private places(things: string[]) {
     const out: Record<string, { board: string; id: string; path: string[] }[]> = {}
@@ -849,7 +872,9 @@ export class RiffHost {
     // A board that isn't there yet is made by writing on it, as with every other tool.
     this.room(to)
     const at = args.at && typeof args.at.x === 'number' && typeof args.at.y === 'number' ? args.at : undefined
+    this.room(to).say({ t: 'step' })
     const r = this.place({ from, to, ids, shared, seen: args.board != null, inside: typeof args.inside === 'string' ? args.inside : undefined, at })
+    this.room(to).say({ t: 'step' })
     const n = Object.keys(r.created).length
     const items = `${n} item${n === 1 ? '' : 's'}`
     if (n) this.buddy.action(shared ? `Put ${items} from “${from}” here too` : `Copied ${items} from “${from}”`)
@@ -979,7 +1004,9 @@ export class RiffHost {
         // Made while the person is inside a nested board: it belongs to that board.
         const ws = room.activeView()
         const view = (ws && room.views.get(ws)) ?? room.lastView
+        room.say({ t: 'step' })
         const r = applyOps(board, input.ops as BoardOp[], AGENT_ORIGIN, { inside: view?.focus ?? null })
+        room.say({ t: 'step' })
         this.buddy.action(describeOps(input.ops as BoardOp[]))
         const touched = [...Object.values(r.created), ...r.changed]
         if (input.show && touched.length) room.ask({ t: 'show', ids: touched }, url).catch(() => {})
