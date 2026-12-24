@@ -5,10 +5,10 @@
  * when those come along, and copies that were grouped stay grouped (in a new
  * group). The source board is only read.
  */
-import * as Y from 'yjs'
 import { itemBox, type Board, type Item, type NewItem } from '../core/board'
 import { boxIntersects, boxUnion, type Box, type Vec } from '../core/geom'
 import { assetMap, assetsOf } from '../core/assets'
+import { copyContent } from '../core/things'
 import { AGENT_ORIGIN } from './origin'
 
 export interface CopyOptions {
@@ -22,6 +22,8 @@ export interface CopyOptions {
   fit?: { w: number; h: number }
   /** Boxes (world) to keep clear of: the copies land at the free spot nearest `center`. */
   avoid?: Box[]
+  /** Source id to shared thing: these land as the same thing, not a copy, without the marks made on them on the source board. */
+  things?: Map<string, string>
   origin?: unknown
 }
 
@@ -45,8 +47,10 @@ export const copyItems = (src: Board, dst: Board, ids: string[], opts: CopyOptio
   const missing = ids.filter((id) => !src.has(id))
   const wanted = ids.filter((id) => src.has(id))
   if (!wanted.length) throw new Error(missing.length ? `No item with id ${missing.map((m) => `"${m}"`).join(', ')} on that board.` : 'Nothing to copy.')
+  const same = opts.things ?? new Map<string, string>()
   const all = src
     .withDescendants(wanted)
+    .filter((id) => !src.ancestors(id).some((a) => same.has(a.id)))
     .map((id) => src.get(id))
     .filter((it): it is Item => !!it)
     .sort((a, b) => a.z - b.z)
@@ -143,11 +147,8 @@ export const copyItems = (src: Board, dst: Board, ids: string[], opts: CopyOptio
       // Links to other copied items follow them; links to things left behind would lead nowhere here.
       if (it.link) out.link = idMap.get(it.link) ?? null
       const nid = dst.create(out as NewItem)
-      if (it.type === 'doc') {
-        const content = src.docContent(id)
-        const into = dst.docContent(nid)
-        if (content && into) into.insert(0, content.toArray().map((n) => (n instanceof Y.AbstractType ? (n.clone() as Y.XmlElement | Y.XmlText) : n)))
-      }
+      if (it.type === 'doc') copyContent(src.docContent(id), dst.docContent(nid))
+      if (same.has(id)) dst.setThing(nid, same.get(id)!)
       if (!p) top.push(nid)
     }
   }, origin)

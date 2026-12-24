@@ -13,6 +13,8 @@ export class DocView implements ItemView {
   readonly el: HTMLElement
   private host: HTMLDivElement
   private editor: Editor | null = null
+  /** The text the editor is showing. It moves when the document is put on another board, or made separate. */
+  private fragment?: Y.XmlFragment
   private prev?: DocItem
   private creating = false
   private destroyed = false
@@ -34,12 +36,13 @@ export class DocView implements ItemView {
   /** Called when the card is first attached to the page. */
   ensureEditor() {
     if (this.editor || this.creating || !this.prev) return
-    const fragment = this.board.docContent(this.prev.id)
-    if (!fragment) return
+    if (!this.board.docContent(this.prev.id)) return
     this.creating = true
     void loadDocEditor().then(({ createDocEditor }) => {
       this.creating = false
-      if (this.destroyed || !this.prev) return
+      const fragment = this.prev && this.board.docContent(this.prev.id)
+      if (this.destroyed || !this.prev || !fragment) return
+      this.fragment = fragment
       this.editor = createDocEditor(this.host, fragment)
       docEditors.set(this.prev.id, this.editor)
       docEditorsChanged.value++
@@ -54,7 +57,22 @@ export class DocView implements ItemView {
   update(item: Item) {
     applyFrame(this.el, item, this.prev)
     this.prev = item as DocItem
+    if (this.editor && this.board.docContent(item.id) !== this.fragment) this.rebind()
     if (this.pageH !== null) this.applyPageHeight()
+  }
+
+  private rebind() {
+    this.dropEditor()
+    this.ensureEditor()
+  }
+
+  private dropEditor() {
+    if (this.prev && docEditors.get(this.prev.id) === this.editor) {
+      docEditors.delete(this.prev.id)
+      docEditorsChanged.value++
+    }
+    this.editor?.destroy()
+    this.editor = null
   }
 
   /** Open as a page (a height in CSS pixels), or back on the board (null). */
@@ -82,11 +100,7 @@ export class DocView implements ItemView {
 
   destroy() {
     this.destroyed = true
-    if (this.prev && docEditors.get(this.prev.id) === this.editor) {
-      docEditors.delete(this.prev.id)
-      docEditorsChanged.value++
-    }
-    this.editor?.destroy()
+    this.dropEditor()
     this.el.remove()
   }
 }

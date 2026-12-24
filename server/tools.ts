@@ -37,7 +37,7 @@ export const RIFF_GUIDE =
   'The library holds all of the person\'s boards and you can read every one of them, but only change the board they are on (it is read only across boards). ' +
   'list_boards with outline: true gives each board\'s outline; search_boards searches every board at once by words, so send several phrasings (synonyms, singular and plural, related terms); ' +
   'follow_connections walks from an item or board to what it connects to, on every board: arrows, links, mentions; ' +
-  'read_board and find_items read any board by name; copy_items brings items from another board onto the one they are on. ' +
+  'read_board and find_items read any board by name; copy_items brings items from another board onto the one they are on, as copies or (shared: true) as the same thing on both. ' +
   'When you answer with something from a board, link it as [short label](riff://<board>/<item id>) (search hits carry it as cite) so the person can click to fly there. ' +
   'The person can also leave comments on the board: list_comments shows them, reply_comment answers one. ' +
   'Beyond the board, use_app runs anything the person can do in the app (navigation, diving, tools, the pointer, keys, search, bookmarks, the library), ' +
@@ -73,6 +73,7 @@ export const RIFF_TOOLS: RiffTool[] = [
       'By default reads the top level. Pass `inside` with a board/document/embed id to read what is inside it, in its own coordinates. ' +
       'Items with `children` contain more items.',
     input: {
+      shared: z.boolean().optional().describe('Put the same documents, notes and apps there instead of copies. Default false.'),
       board: boardArg,
       inside: z.string().optional().describe('Id of a nested board, document or embed to read inside.'),
       deep: z.boolean().optional().describe('Include items at every depth, not just one level.'),
@@ -119,7 +120,7 @@ export const RIFF_TOOLS: RiffTool[] = [
       board: boardArg,
       id: z.string().optional().describe('The item to start from. Leave out to start from the board itself.'),
       steps: z.number().int().min(1).max(4).optional().describe('How many connections away to go (default 1).'),
-      kinds: z.array(z.enum(['arrow', 'link', 'mention', 'name', 'same', 'on'])).optional().describe('Only follow these. "on" is what a thing sits on or holds: leave it out to follow meaning, not layout.'),
+      kinds: z.array(z.enum(['arrow', 'link', 'mention', 'name', 'same', 'on', 'also'])).optional().describe('Only follow these. "also" is the same thing on another board. "on" is what a thing sits on or holds: leave it out to follow meaning, not layout.'),
       limit: z.number().int().positive().max(200).optional().describe('Default 40.'),
     },
   },
@@ -129,7 +130,10 @@ export const RIFF_TOOLS: RiffTool[] = [
     description:
       'Copy items (and everything inside them) from any board onto the board the person is on. The other board is not changed. ' +
       'Documents keep their text, pictures and files their bytes, arrows the shapes they join. By default the copies land in the middle of what the person ' +
-      'is looking at (inside the nested board they are in), sized to read well, and get selected so they see them. Answers with the new ids.',
+      'is looking at (inside the nested board they are in), sized to read well, and get selected so they see them. Answers with the new ids. ' +
+      'With shared: true, documents, notes and apps are not copied: the same thing is then on both boards, and a change to what it says on one shows on the other. ' +
+      'Use that when the person wants it to stay the same in both places ("put the PRD on this board too"); other items are still copied. ' +
+      'Items with shared: true in read_board are on other boards already: changing their text changes it everywhere, so say so. use_app make_separate ends that for the selection.',
     input: {
       from: z.string().describe('The board to copy from.'),
       ids: z.array(z.string()).min(1).describe('Items to copy, from read_board, find_items or search_boards.'),

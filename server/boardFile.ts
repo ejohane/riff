@@ -1,5 +1,6 @@
 /**
- * A board file that several processes can have open at once.
+ * A board file that several processes can have open at once (and the same for
+ * the file of a thing shared between boards).
  *
  * The file holds a whole Yjs document, so two copies of a board can always be
  * merged. Every save first takes in whatever is on disk, then writes the
@@ -16,8 +17,8 @@ export const FILE_ORIGIN = 'riff-file'
 const SAVE_DELAY = 250
 const STALE_LOCK = 5000
 
-export class BoardFile {
-  readonly board = new Board()
+/** Any Yjs document kept in a file. */
+export class DocFile {
   private seen = ''
   private timer: NodeJS.Timeout | null = null
   private readonly onStat = () => {
@@ -30,13 +31,15 @@ export class BoardFile {
 
   constructor(
     readonly path: string,
+    readonly doc: Y.Doc,
     private log: (msg: string) => void = () => {},
+    lookEvery = 400,
   ) {
     this.readFile()
-    this.board.doc.on('update', (_u: Uint8Array, origin: unknown) => {
+    doc.on('update', (_u: Uint8Array, origin: unknown) => {
       if (origin !== FILE_ORIGIN) this.saveSoon()
     })
-    watchFile(path, { interval: 400, persistent: false }, this.onStat)
+    watchFile(path, { interval: lookEvery, persistent: false }, this.onStat)
   }
 
   private stamp() {
@@ -45,13 +48,13 @@ export class BoardFile {
     return `${s.ino}:${s.mtimeMs}:${s.size}`
   }
 
-  /** Merge what is on disk into the open board, if it changed. Throws when the file isn't a board. */
+  /** Merge what is on disk into the open board, if it changed. Throws when the file isn't one of ours. */
   private readFile() {
     const stamp = this.stamp()
     if (stamp === this.seen) return
     if (stamp) {
       const bytes = readFileSync(this.path)
-      if (bytes.length) Y.applyUpdate(this.board.doc, new Uint8Array(bytes), FILE_ORIGIN)
+      if (bytes.length) Y.applyUpdate(this.doc, new Uint8Array(bytes), FILE_ORIGIN)
     }
     this.seen = stamp
   }
@@ -84,7 +87,7 @@ export class BoardFile {
       try {
         this.readFile()
         const tmp = `${this.path}.${process.pid}.tmp`
-        writeFileSync(tmp, this.board.encode())
+        writeFileSync(tmp, Y.encodeStateAsUpdate(this.doc))
         renameSync(tmp, this.path)
         this.seen = this.stamp()
       } finally {
@@ -110,5 +113,15 @@ export class BoardFile {
   close() {
     this.flush()
     unwatchFile(this.path, this.onStat)
+  }
+}
+
+export class BoardFile extends DocFile {
+  readonly board: Board
+
+  constructor(path: string, log: (msg: string) => void = () => {}) {
+    const board = new Board()
+    super(path, board.doc, log)
+    this.board = board
   }
 }

@@ -151,6 +151,14 @@ const announce = (e: LibraryEvent) => {
   listeners.forEach((l) => l(e))
 }
 
+/** Where a thing that is on several boards is. */
+export interface Place {
+  board: string
+  id: string
+  /** The nested boards it is inside. */
+  path: string[]
+}
+
 export class LibraryStoreError extends Error {}
 
 export class Library {
@@ -245,6 +253,16 @@ export class Library {
     const others = (await Promise.all((await localNames()).filter((n) => n !== here.name).map((n) => this.copy(n)))).filter((b) => b !== null)
     this.graph.update([here, ...others])
     return refs.map((r) => this.graph.around(r, { limit, from }))
+  }
+
+  /** Every place each of these shared things is. */
+  async places(things: string[]): Promise<Record<string, Place[]>> {
+    return (await this.server<{ places: Record<string, Place[]> }>(undefined, `/places?${new URLSearchParams({ things: things.join() })}`)).places
+  }
+
+  /** Put documents, notes and apps on another board too: the same things, not copies. `already`: those that were there. */
+  place(from: string, ids: string[], to: string): Promise<{ top: string[]; already: Record<string, string> }> {
+    return this.server({ op: 'place', from, ids, to })
   }
 
   private async taken(name: string, except?: string) {

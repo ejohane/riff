@@ -112,6 +112,8 @@ export class App {
       // Nothing here yet: wait for the server's copy, or carry on without it.
       if (this.board.size === 0) synced = await Promise.race([this.live.ready.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 3000))])
     }
+    // Things that are on other boards too: show them as they are now, not as this board last had them.
+    if (this.live) await this.live.things.ready(this.board.thingIds())
     // Loading from disk is not an undoable edit.
     this.board.undo.clear()
     // A board made in the library starts empty; only a brand-new unnamed board gets the welcome items.
@@ -902,9 +904,14 @@ export class App {
     if (this.state.focus.peek() && !this.board.has(this.state.focus.peek()!)) this.state.focus.value = null
   }
 
+  /** Whether things can be put on several boards: only where Riff keeps the boards, not in a plain browser copy. */
+  get canShare() {
+    return !!this.live && !!this.boards?.hosted
+  }
+
   /** Save the whole board, document text included, as one binary file. */
   async saveToFile() {
-    const blob = new Blob([this.board.encode() as BlobPart], { type: 'application/octet-stream' })
+    const blob = new Blob([this.board.encodeAlone() as BlobPart], { type: 'application/octet-stream' })
     const w = window as any
     if (w.showSaveFilePicker) {
       try {

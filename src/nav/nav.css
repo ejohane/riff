@@ -72,3 +72,22 @@
 /* Tablets: the map sits above the tool bar, not over its end. Short screens (a phone on its side) have no room for it. */
 @media (max-width: 1099px) { .riff-minimap { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px); } }
 @media (max-height: 500px) { .riff-minimap { display: none; } }
+
+/* Things that are on several boards. */
+.riff-viewport.fullscreen ~ .riff-shared-panel { display: none; }
+.riff-shared-badge { all: unset; position: absolute; left: 0; top: 0; pointer-events: auto; display: flex; align-items: center; gap: 3px; height: 22px; padding: 0 8px 0 5px; border-radius: 11px; background: var(--panel, #fff); color: #3a3a3c; font-size: 12px; font-weight: 600; cursor: pointer; box-shadow: 0 0 0 1px rgba(0,0,0,0.1), 0 2px 6px rgba(0,0,0,0.12); }
+.riff-shared-badge svg { width: 15px; height: 15px; }
+.riff-shared-badge:hover, .riff-shared-badge:focus-visible { color: var(--accent, #0b7cff); }
+.riff-shared-badge[hidden] { display: none; }
+.riff-shared-panel { position: absolute; left: 0; top: 0; z-index: 12; width: 260px; box-sizing: border-box; padding: 6px; background: #fff; color: #1c1c1e; border-radius: 12px; box-shadow: var(--shadow); font-size: 13px; }
+.riff-shared-panel[hidden] { display: none; }
+.riff-shared-head { padding: 5px 8px 3px; color: #6e6e73; font-size: 12px; }
+.riff-shared-panel button { all: unset; display: block; width: 100%; box-sizing: border-box; padding: 7px 8px; border-radius: 7px; cursor: pointer; }
+.riff-shared-panel button:hover, .riff-shared-panel button:focus-visible { background: rgba(0,0,0,0.06); }
+.riff-shared-panel b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.riff-shared-panel span { display: block; color: #6e6e73; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.riff-shared-panel .riff-shared-apart { margin-top: 6px; border-top: 1px solid rgba(0,0,0,0.08); border-radius: 0 0 7px 7px; padding-top: 9px; }
+.riff-finder-here { all: unset; flex: none; align-self: center; padding: 4px 9px; border-radius: 7px; font-size: 12px; font-weight: 600; color: var(--accent, #0b7cff); cursor: pointer; opacity: 0; }
+.riff-finder-row.active .riff-finder-here, .riff-finder-here:focus-visible { opacity: 1; }
+.riff-finder-here:hover { background: rgba(11,124,255,0.12); }
+@media (hover: none) { .riff-finder-here { opacity: 1; } }

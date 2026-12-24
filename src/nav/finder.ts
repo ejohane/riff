@@ -3,19 +3,22 @@ import { MARK_SVG } from '../buddy/buddy'
 import { BOOKMARK_LINK, type Bookmark } from './bookmarks'
 import type { Navigator } from './navigator'
 import { NAV_ICONS } from './navigator'
+import { canShare } from '../core/things'
 import { TYPE_LABEL, itemPath, itemTitle, marksFor, matchesQuery, queryTerms, type SearchCache, type SearchHit } from './search'
 import { searchNearby, type BoardHit } from './everywhere'
 
 /** Matches on this board shown before "Show more", when other boards have some too. */
 const NEAR_FIRST = 8
 
-export type FinderMode = 'go' | 'places' | 'link'
+export type FinderMode = 'go' | 'places' | 'link' | 'place'
 
 interface Row {
   kind: 'item' | 'bookmark' | 'action'
   id: string
   el: HTMLElement
   run: () => void
+  /** Shift+Enter, when it does something else. */
+  shift?: () => void
 }
 
 const TYPE_GLYPH: Record<string, string> = {
@@ -47,7 +50,7 @@ const marked = (text: string, marks: [number, number][]) => {
 /**
  * One place to find your way: type to search all your boards, nearest first;
  * with nothing typed it lists your bookmarks. The same panel picks where an
- * item links to, on this board.
+ * item links to, on this board, and which other board to put something on.
  */
 export class Finder {
   readonly el: HTMLDivElement
@@ -60,6 +63,8 @@ export class Finder {
   private active = 0
   private renaming: string | null = null
   isOpen = false
+  /** Your boards, for picking one to put something on. */
+  private boardList: string[] | null = null
   mode: FinderMode = 'go'
   private cache: SearchCache = new Map()
   /** What other boards had for `othersFor`. While a search for newer words is under way the two differ. */
@@ -140,7 +145,10 @@ export class Finder {
         e.preventDefault()
         // Nothing here yet, but another board may have it: go when they answer.
         if (this.waiting() && !this.picked && !this.rows.some((r) => r.id !== 'ask-buddy')) this.enterWaits = true
-        else this.rows[this.active]?.run()
+        else {
+          const r = this.rows[this.active]
+          e.shiftKey && r?.shift ? r.shift() : r?.run()
+        }
       }
     })
     nav.bookmarks.onChange(() => this.isOpen && !this.renaming && this.render())
@@ -160,6 +168,13 @@ export class Finder {
     this.renaming = opts.rename ?? null
     this.others = []
     this.othersFor = ''
+    if (mode === 'place') {
+      this.boardList = null
+      void this.nav.app.boards?.list().then((l) => {
+        this.boardList = l.map((b) => b.name).filter((n) => n !== this.nav.app.boardName)
+        if (this.isOpen && this.mode === 'place') this.render()
+      })
+    }
     this.typed()
     if (!this.renaming) {
       this.input.focus({ preventScroll: true })
@@ -193,7 +208,7 @@ export class Finder {
 
   private async askOthers() {
     const { boards, boardName } = this.nav.app
-    if (!boards || this.mode === 'link') return
+    if (!boards || this.mode === 'link' || this.mode === 'place') return
     const q = this.input.value.trim()
     const n = ++this.asked
     const r = await boards.search(q, boardName).catch(() => null)
@@ -215,7 +230,7 @@ export class Finder {
 
   /** Other boards haven't answered for what is typed now. */
   private waiting() {
-    return !!this.nav.app.boards && this.mode !== 'link' && this.othersFor !== this.input.value.trim()
+    return !!this.nav.app.boards && this.mode !== 'link' && this.mode !== 'place' && this.othersFor !== this.input.value.trim()
   }
 
   private pick(i: number) {
@@ -250,7 +265,7 @@ export class Finder {
     this.list.append(h)
   }
 
-  private addRow(kind: Row['kind'], id: string, build: (el: HTMLElement) => void, run: () => void) {
+  private addRow(kind: Row['kind'], id: string, build: (el: HTMLElement) => void, run: () => void, shift?: () => void) {
     const el = document.createElement('div')
     el.className = 'riff-finder-row'
     el.dataset.kind = kind
@@ -264,11 +279,18 @@ export class Finder {
       if ((e.target as HTMLElement).closest('button, input')) return
       run()
     })
-    this.rows.push({ kind, id, el, run })
+    this.rows.push({ kind, id, el, run, shift })
     this.list.append(el)
   }
 
   private itemRow(h: SearchHit, board?: string) {
+    const here =
+      board !== undefined && h.id && this.nav.app.canShare && canShare(h)
+        ? () => {
+            this.close()
+            void this.nav.putHere(board, h.id)
+          }
+        : undefined
     this.addRow(
       'item',
       board === undefined ? h.id : `${board}/${h.id}`,
@@ -294,12 +316,19 @@ export class Finder {
         where.textContent = board !== undefined && !h.id ? 'Board · in your library' : [TYPE_LABEL[h.type], [board ?? 'Board', ...h.path].join(' › ')].join(' · in ')
         body.append(where)
         el.append(g, body)
+        if (here) {
+          const b = Object.assign(document.createElement('button'), { className: 'riff-finder-here', textContent: 'Put here too', title: 'The same one on both boards, not a copy (Shift+Enter)' })
+          b.dataset.testid = 'put-here'
+          b.addEventListener('click', here)
+          el.append(b)
+        }
       },
       () => {
         if (board === undefined) return this.choose(h.id)
         this.close()
         this.nav.goToBoard(board, h.id || undefined)
       },
+      here,
     )
   }
 
@@ -437,6 +466,40 @@ export class Finder {
     else buddy.openChat()
   }
 
+  /** Your other boards, to put the selection on one. A name you don't have yet makes that board. */
+  private renderBoards(q: string) {
+    const items = this.nav.shareable()
+    this.heading.textContent = `Also put ${items.length === 1 ? `“${itemTitle(this.nav.app.board, items[0])}”` : `${items.length} items`} on…`
+    this.heading.hidden = false
+    this.input.placeholder = 'Which board? A new name makes a new one'
+    const all = this.boardList ?? []
+    const row = (id: string, title: string, sub: string, glyph: string, create: boolean) =>
+      this.addRow(
+        'action',
+        id,
+        (el) => {
+          el.dataset.testid = create ? 'place-new' : 'place-board'
+          const g = Object.assign(document.createElement('i'), { className: 'riff-finder-glyph', textContent: glyph })
+          g.dataset.type = create ? 'add' : 'board'
+          const body = document.createElement('div')
+          body.className = 'riff-finder-body'
+          const t = marked(title, create ? [] : marksFor(title, queryTerms(q)))
+          t.className = 'riff-finder-title'
+          body.append(t)
+          if (sub) body.append(Object.assign(document.createElement('div'), { className: 'riff-finder-path', textContent: sub }))
+          el.append(g, body)
+        },
+        () => {
+          this.close()
+          void this.nav.putOn(create ? q : id, create)
+        },
+      )
+    for (const n of all) if (!q || matchesQuery(n, q)) row(n, n, '', TYPE_GLYPH.board, false)
+    if (q && this.boardList && ![...all, this.nav.app.boardName].some((n) => n.toLowerCase() === q.toLowerCase())) row('new-board', `New board “${q}”`, 'Make it and put this there', '＋', true)
+    this.footer.innerHTML = '<span>The same one on both boards: a change on one shows on the other</span>'
+    this.setActive(Math.min(this.active, this.rows.length - 1))
+  }
+
   private choose(id: string) {
     if (this.mode === 'link') return this.chooseLink(id)
     this.close()
@@ -454,6 +517,7 @@ export class Finder {
     const app = this.nav.app
     this.list.innerHTML = ''
     this.rows = []
+    if (this.mode === 'place') return this.renderBoards(q)
     const { n, boards } = this.scope()
     const sel = app.selectedItems()
     const selIds = new Set(app.board.withDescendants(sel.map((i) => i.id)))
